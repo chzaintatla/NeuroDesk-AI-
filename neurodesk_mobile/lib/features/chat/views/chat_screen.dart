@@ -1,0 +1,517 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:neurodesk_mobile/core/theme.dart';
+import 'package:neurodesk_mobile/core/network/websocket_service.dart';
+import '../viewmodels/chat_viewmodel.dart';
+
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key});
+
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final TextEditingController _inputController = TextEditingController();
+  // false = chat mode, true = desktop execution mode
+  bool _desktopMode = true;
+  StreamSubscription<String>? _wsSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Connect WS to paired device channel so command_result events are received.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      final deviceId = prefs.getInt('paired_device_id');
+      final ws = ref.read(webSocketServiceProvider);
+      if (deviceId != null && !ws.isConnected) {
+        await ws.connect(deviceId);
+      }
+      _wsSub = ws.messages.listen(_handleWsMessage);
+    });
+  }
+
+  void _handleWsMessage(String raw) {
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final event = data['event'] as String? ?? '';
+      if (event == 'command_result') {
+        final status = data['status'] as String? ?? 'unknown';
+        final output = data['output'] as String? ?? '';
+        final fileId = data['file_id'] as String?;
+        final fileName = data['file_name'] as String?;
+        final commandId = data['command_id'] as int?;
+        // Only act on terminal states — ignore intermediate 'running' broadcasts
+        if (status == 'running') return;
+        final displayStatus = _mapStatus(status);
+        final displayOutput = fileId != null
+            ? '$output\n__file_id:$fileId\n__file_name:${fileName ?? "file"}'
+            : output;
+        ref.read(chatViewModelProvider.notifier)
+            .updateLastTaskStatus(displayStatus, displayOutput, commandId: commandId);
+      } else if (event == 'confirm_required') {
+        final commandId = data['command_id'] as int?;
+        final commandText = data['command_text'] as String? ?? 'destructive operation';
+        if (commandId != null) {
+          ref.read(chatViewModelProvider.notifier).showConfirmPrompt(commandId, commandText);
+        }
+      }
+    } catch (_) {}
+  }
+
+  String _mapStatus(String status) {
+    switch (status) {
+      case 'completed': return 'Completed';
+      case 'failed': return 'Failed';
+      case 'running': return 'Running';
+      case 'cancelled': return 'Cancelled';
+      default: return status;
+    }
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  void _handleSubmitted(String value) {
+    if (value.isEmpty) return;
+    final vm = ref.read(chatViewModelProvider.notifier);
+    if (vm.isLoading) return;
+
+    if (_desktopMode) {
+      vm.sendToDesktop(value);
+    } else if (value.toLowerCase().startsWith('/task') || value.toLowerCase().startsWith('/auto')) {
+      final prompt = value.replaceFirst(RegExp(r'/task|/auto', caseSensitive: false), '').trim();
+      vm.generateAutomation(prompt.isEmpty ? value : prompt);
+    } else {
+      vm.sendCommand(value);
+    }
+    _inputController.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messages = ref.watch(chatViewModelProvider);
+    final vm = ref.read(chatViewModelProvider.notifier);
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: const IconThemeData(color: AppTheme.textDark),
+        title: Row(
+          children: [
+            Image.asset('assets/images/app_logo.png', width: 30, height: 30, errorBuilder: (c, e, s) => const Icon(Icons.psychology, color: AppTheme.primaryBlue, size: 30)),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('NeuroDesk AI', style: TextStyle(color: AppTheme.textDark, fontSize: 16, fontWeight: FontWeight.bold)),
+                Row(
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(color: AppTheme.successGreen, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 4),
+                    const Text('Online', style: TextStyle(color: AppTheme.successGreen, fontSize: 10)),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: Colors.grey.shade200),
+        ),
+        actions: [
+          // Toggle between chat and desktop execution mode
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton.icon(
+              onPressed: () => setState(() => _desktopMode = !_desktopMode),
+              icon: Icon(
+                _desktopMode ? Icons.desktop_windows : Icons.chat_bubble_outline,
+                color: _desktopMode ? AppTheme.successGreen : AppTheme.textLight,
+                size: 16,
+              ),
+              label: Text(
+                _desktopMode ? 'Desktop' : 'Chat',
+                style: TextStyle(
+                  color: _desktopMode ? AppTheme.successGreen : AppTheme.textLight,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Mode banner
+          if (_desktopMode)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.successGreen.withOpacity(0.08),
+                border: Border(bottom: BorderSide(color: AppTheme.successGreen.withOpacity(0.2))),
+              ),
+              child: Row(
+                children: const [
+                  Icon(Icons.desktop_windows, color: AppTheme.successGreen, size: 14),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Desktop Mode: commands are sent to your paired desktop for execution.',
+                      style: TextStyle(color: AppTheme.successGreen, fontSize: 11),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: messages.isEmpty
+                ? _buildEmptyState()
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) {
+                      final msg = messages[index];
+                      if (msg.isUser) return _buildUserMessage(msg);
+                      if (msg.isTask) return _buildTaskMessage(msg);
+                      return _buildSystemMessage(
+                        msg,
+                        isLoading: index == messages.length - 1 && vm.isLoading,
+                      );
+                    },
+                  ),
+          ),
+          _buildInput(vm),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Image.asset('assets/images/app_logo.png', width: 64, height: 64, errorBuilder: (c, e, s) => const Icon(Icons.psychology, size: 64, color: AppTheme.primaryBlue)),
+          const SizedBox(height: 16),
+          const Text('NeuroDesk AI', style: TextStyle(color: AppTheme.textDark, fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text(
+            'Ask me anything or switch to Desktop Mode\nto run commands on your PC.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppTheme.textLight, fontSize: 13),
+          ),
+          const SizedBox(height: 24),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              _chip('Open Chrome'),
+              _chip('Open VS Code'),
+              _chip('Shutdown PC'),
+              _chip('System info'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label) {
+    return GestureDetector(
+      onTap: () {
+        _inputController.text = label;
+        _handleSubmitted(label);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F3F5),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Text(label, style: const TextStyle(color: AppTheme.textDark, fontSize: 12)),
+      ),
+    );
+  }
+
+  Widget _buildUserMessage(ChatMessage msg) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12, left: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: const BoxDecoration(
+          color: AppTheme.primaryBlue,
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomLeft: Radius.circular(16),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(msg.text, style: const TextStyle(color: Colors.white)),
+            const SizedBox(height: 4),
+            Text(msg.timestamp, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSystemMessage(ChatMessage msg, {bool isLoading = false}) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12, right: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F3F5),
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomRight: Radius.circular(16),
+          ),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isLoading)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryBlue),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text('Thinking...', style: TextStyle(color: AppTheme.textLight, fontStyle: FontStyle.italic)),
+                  ),
+                ],
+              )
+            else
+              Text(msg.text, style: const TextStyle(color: AppTheme.textDark)),
+            const SizedBox(height: 4),
+            Text(msg.timestamp, style: TextStyle(color: AppTheme.textLight, fontSize: 10)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTaskMessage(ChatMessage msg) {
+    final statusColor = msg.taskStatus == 'Completed'
+        ? AppTheme.successGreen
+        : msg.taskStatus == 'Failed'
+            ? Colors.red
+            : msg.taskStatus == 'Running'
+                ? Colors.orange
+                : Colors.blue;
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12, right: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(16),
+            bottomRight: Radius.circular(16),
+          ),
+          border: Border.all(color: statusColor.withOpacity(0.4)),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: const Offset(0, 2)),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.terminal, color: statusColor, size: 14),
+                const SizedBox(width: 6),
+                Text('Desktop Task',
+                    style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 12)),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: statusColor.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(msg.taskStatus ?? 'Pending',
+                      style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(msg.text, style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w500)),
+            if (msg.taskOutput != null && msg.taskOutput!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              if (msg.taskOutput!.startsWith('__confirm_id:'))
+                _buildConfirmButtons(msg.taskOutput!)
+              else if (msg.taskOutput!.contains('__file_id:'))
+                _buildFileDownloadChip(msg.taskOutput!)
+              else
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F3F5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Text(
+                    msg.taskOutput!,
+                    style: const TextStyle(color: AppTheme.textDark, fontSize: 11, fontFamily: 'monospace'),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 6),
+            Text(msg.timestamp, style: TextStyle(color: AppTheme.textLight, fontSize: 10)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFileDownloadChip(String taskOutput) {
+    // Parse __file_id: and __file_name: magic tags
+    String fileId = '';
+    String fileName = 'file';
+    String displayText = '';
+    for (final line in taskOutput.split('\n')) {
+      if (line.startsWith('__file_id:')) {
+        fileId = line.replaceFirst('__file_id:', '').trim();
+      } else if (line.startsWith('__file_name:')) {
+        fileName = line.replaceFirst('__file_name:', '').trim();
+      } else {
+        displayText += '${line.trim()}\n';
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (displayText.trim().isNotEmpty)
+          Text(displayText.trim(), style: const TextStyle(color: AppTheme.textDark, fontSize: 11)),
+        const SizedBox(height: 8),
+        ElevatedButton.icon(
+          icon: const Icon(Icons.download, size: 16),
+          label: Text('Download $fileName', style: const TextStyle(fontSize: 12)),
+          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
+          onPressed: () => ref.read(chatViewModelProvider.notifier).downloadFile(fileId, fileName),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConfirmButtons(String taskOutput) {
+    final commandId = int.tryParse(taskOutput.replaceFirst('__confirm_id:', '')) ?? 0;
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.cancel_outlined, size: 16),
+            label: const Text('Cancel', style: TextStyle(fontSize: 13)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red,
+              side: const BorderSide(color: Colors.red),
+            ),
+            onPressed: () => ref.read(chatViewModelProvider.notifier).cancelCommand(commandId),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: ElevatedButton.icon(
+            icon: const Icon(Icons.check_circle_outline, size: 16),
+            label: const Text('Confirm', style: TextStyle(fontSize: 13)),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => ref.read(chatViewModelProvider.notifier).confirmCommand(commandId),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInput(ChatViewModel vm) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F3F5),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: _desktopMode ? AppTheme.successGreen.withOpacity(0.5) : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: TextField(
+                controller: _inputController,
+                style: const TextStyle(color: AppTheme.textDark),
+                decoration: InputDecoration(
+                  hintText: _desktopMode
+                      ? 'Type a command for your desktop...'
+                      : 'Ask anything or /task <command>...',
+                  hintStyle: TextStyle(color: AppTheme.textLight),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                onSubmitted: _handleSubmitted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: _desktopMode ? AppTheme.successGreen : AppTheme.primaryBlue,
+              shape: BoxShape.circle,
+            ),
+            child: IconButton(
+              icon: vm.isLoading
+                  ? const SizedBox(
+                      width: 18, height: 18,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : Icon(_desktopMode ? Icons.desktop_windows : Icons.send, color: Colors.white, size: 18),
+              onPressed: vm.isLoading ? null : () => _handleSubmitted(_inputController.text),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,44 @@
+# Python
+venv/
+venv312/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+*.db
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# logs
+*.log
+
+# Flutter / Dart
+**/build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+*.iml
+
+# Android
+**/android/.gradle/
+**/android/local.properties
+**/android/app/*.jks
+
+# iOS
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+
+# Windows desktop build
+**/windows/flutter/ephemeral/
+
+# Node
+node_modules/
+temp_pip_inspect/

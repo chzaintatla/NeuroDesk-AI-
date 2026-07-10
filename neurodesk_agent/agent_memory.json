@@ -1,0 +1,27 @@
+{
+  "commands": [
+    {
+      "command": "echo ok",
+      "status": "success",
+      "output": "ok",
+      "timestamp": "2026-06-22T18:21:14.612584"
+    },
+    {
+      "command": "Write-Host \"E2E Test Passed\"",
+      "status": "success",
+      "output": "E2E Test Passed",
+      "timestamp": "2026-06-22T18:15:47.833163"
+    },
+    {
+      "command": "Write-Host \"NeuroDesk Agent Test OK\"",
+      "status": "success",
+      "output": "NeuroDesk Agent Test OK",
+      "timestamp": "2026-06-22T18:06:23.574329"
+    }
+  ],
+  "habits": {
+    "write-host \"neurodesk agent test ok\"": 1,
+    "write-host \"e2e test passed\"": 1,
+    "echo ok": 1
+  }
+}
