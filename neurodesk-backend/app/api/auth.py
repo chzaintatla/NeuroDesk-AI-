@@ -1,5 +1,5 @@
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func
@@ -50,7 +50,7 @@ def register(user: UserCreate, background: BackgroundTasks, db: Session = Depend
         db_user.password = hash_password(user.password)
         new_user = db_user
     else:
-        new_user = User(name=user.name, email=email, password=hash_password(user.password), is_verified=0)
+        new_user = User(name=user.name, email=email, password=hash_password(user.password), is_verified=0, created_at=datetime.utcnow())
         db.add(new_user)
 
     otp = issue_otp(new_user)
@@ -222,7 +222,8 @@ def get_profile(current_user: User = Depends(get_current_user)):
     return {
         "id": current_user.id,
         "name": current_user.name,
-        "email": current_user.email
+        "email": current_user.email,
+        "created_at": current_user.created_at.isoformat() + "Z" if current_user.created_at else None,
     }
 
 @router.put("/update-profile")

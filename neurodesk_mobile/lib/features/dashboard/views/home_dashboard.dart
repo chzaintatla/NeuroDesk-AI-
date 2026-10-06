@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
-import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/features/dashboard/widgets/emergency_stop.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show isDarkTheme;
 import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/notifications_screen.dart';
@@ -19,32 +19,6 @@ import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/tools/views/apps_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
-
-Future<void> _confirmEmergencyStop(BuildContext context, int deviceId) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Emergency Stop'),
-      content: const Text(
-        'This cancels every queued/running command on your desktop agent and '
-        'stops it from accepting new work until you resume it from the '
-        'desktop app. Continue?',
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Stop Now', style: TextStyle(color: Colors.red))),
-      ],
-    ),
-  );
-  if (confirmed != true || !context.mounted) return;
-
-  try {
-    await apiClient.post('/devices/$deviceId/stop');
-    if (context.mounted) showStatusSnackBar(context, 'Emergency stop sent to your desktop agent.');
-  } catch (e) {
-    if (context.mounted) showStatusSnackBar(context, 'Could not send the stop. Check your connection.', kind: StatusKind.failed);
-  }
-}
 
 String _ago(String createdAt) {
   final d = DateTime.tryParse(createdAt.endsWith('Z') ? createdAt : '${createdAt}Z')?.toLocal();
@@ -141,7 +115,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: Colors.red, side: const BorderSide(color: Colors.red)),
                   onPressed: () {
                     Navigator.pop(ctx);
-                    _confirmEmergencyStop(context, deviceId);
+                    confirmEmergencyStop(context, deviceId);
                   },
                   icon: const Icon(Icons.stop_circle_outlined),
                   label: const Text('Emergency Stop'),
@@ -209,34 +183,14 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: staggerList([
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('$greeting 👋${first.isEmpty ? '' : '\n$first'}', style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                            const SizedBox(height: 6),
-                            Text('Ready to automate your day?', style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
-                            const SizedBox(height: 10),
-                            GestureDetector(
-                              onTap: () => _openDesktopSheet(context, deviceId, wsConnected, deviceName, deviceOs),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(color: (wsConnected ? AppTheme.successGreen : Colors.red).withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
-                                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Icon(Icons.circle, size: 9, color: wsConnected ? AppTheme.successGreen : Colors.red),
-                                  const SizedBox(width: 6),
-                                  Flexible(child: Text(wsConnected ? '$deviceName connected' : 'PC not connected', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: wsConnected ? AppTheme.successGreen : Colors.red))),
-                                  const SizedBox(width: 4),
-                                  Icon(Icons.keyboard_arrow_down, size: 16, color: AppTheme.textLight),
-                                ]),
-                              ),
-                            ),
-                          ],
+                      Builder(
+                        builder: (context) => Container(
+                          decoration: BoxDecoration(color: AppTheme.surface.withOpacity(0.85), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
+                          child: IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu_rounded, size: 26), onPressed: () => Scaffold.of(context).openDrawer()),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const Spacer(),
                       Stack(
                         clipBehavior: Clip.none,
                         children: [
@@ -264,6 +218,37 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                             ),
                           ),
                         ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('$greeting 👋${first.isEmpty ? '' : '\n$first'}', style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                            const SizedBox(height: 6),
+                            Text('Ready to automate your day?', style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
+                            const SizedBox(height: 10),
+                            GestureDetector(
+                              onTap: () => _openDesktopSheet(context, deviceId, wsConnected, deviceName, deviceOs),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(color: (wsConnected ? AppTheme.successGreen : Colors.red).withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Icon(Icons.circle, size: 9, color: wsConnected ? AppTheme.successGreen : Colors.red),
+                                  const SizedBox(width: 6),
+                                  Flexible(child: Text(wsConnected ? '$deviceName connected' : 'PC not connected', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: wsConnected ? AppTheme.successGreen : Colors.red))),
+                                  const SizedBox(width: 4),
+                                  Icon(Icons.keyboard_arrow_down, size: 16, color: AppTheme.textLight),
+                                ]),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),

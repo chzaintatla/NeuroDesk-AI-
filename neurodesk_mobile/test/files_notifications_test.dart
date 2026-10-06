@@ -7,6 +7,7 @@ import 'package:neurodesk/core/widgets/permission_actions.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:neurodesk/features/files/file_viewer_screen.dart';
 import 'package:neurodesk/features/files/office_text.dart';
+import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 
 Uint8List zipOf(Map<String, String> files) {
   final a = Archive();
@@ -51,6 +52,20 @@ void main() {
         ['Name', '', 'Qty'],
         ['Pens & ink', '', '12'],
       ]);
+    });
+  });
+
+  group('pairing code', () {
+    test('the desktop app code is accepted', () {
+      final c = parsePairingCode('{"server_url":"https://neurodeskai-backend.onrender.com","device_id":7}');
+      expect(c?.deviceId, 7);
+      expect(c?.serverUrl, startsWith('https://'));
+    });
+
+    test('anything else is rejected', () {
+      for (final raw in ['12345', 'https://example.com', '{"device_id":7}', '{"server_url":"https://x","device_id":"7"}', '{"server_url":"ftp://x","device_id":7}', 'not json', '[]', '']) {
+        expect(parsePairingCode(raw), isNull, reason: raw);
+      }
     });
   });
 

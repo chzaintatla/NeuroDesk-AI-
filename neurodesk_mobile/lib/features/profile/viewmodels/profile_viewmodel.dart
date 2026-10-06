@@ -5,14 +5,16 @@ class UserProfile {
   final int id;
   final String name;
   final String email;
+  final DateTime? createdAt; // null for accounts made before the server recorded it
 
-  UserProfile({required this.id, required this.name, required this.email});
+  UserProfile({required this.id, required this.name, required this.email, this.createdAt});
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     return UserProfile(
       id: json['id'],
       name: json['name'],
       email: json['email'],
+      createdAt: DateTime.tryParse('${json['created_at'] ?? ''}')?.toLocal(),
     );
   }
 }

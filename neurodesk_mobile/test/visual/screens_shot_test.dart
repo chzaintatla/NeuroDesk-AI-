@@ -24,6 +24,9 @@ import 'package:neurodesk/features/tasks/task_screens.dart';
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
 import 'package:neurodesk/features/tools/views/tools_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screen.dart';
+import 'package:neurodesk/features/profile/views/edit_profile_screen.dart';
+import 'package:neurodesk/features/profile/views/account_info_screen.dart';
+import 'package:neurodesk/features/profile/views/settings_screens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../apps_schedules_test.dart' show FakeServer;
@@ -42,6 +45,8 @@ void main() {
 
   setUpAll(() async {
     AppTheme.useGoogleFonts = false;
+    // permission_handler has no platform in tests: answer 'granted' (1)
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('flutter.baseflow.com/permissions/methods'), (call) async => call.method == 'checkPermissionStatus' ? 1 : null);
     await _loadFont('Roboto', '$sdk/bin/cache/artifacts/material_fonts/roboto-regular.ttf');
     await _loadFont('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/materialicons-regular.otf');
     await Directory(_shotDir).create(recursive: true);
@@ -52,7 +57,7 @@ void main() {
     server = FakeServer();
     final now = DateTime.now().toUtc();
     String ts(int minutesAgo) => now.subtract(Duration(minutes: minutesAgo)).toIso8601String();
-    server.routes['GET /auth/profile'] = (o) => {'id': 1, 'name': 'Zain Ul Abidin', 'email': 'zain@example.com'};
+    server.routes['GET /auth/profile'] = (o) => {'id': 123, 'name': 'Zain Ul Abidin', 'email': 'zain@example.com', 'created_at': '2024-01-10T08:00:00Z'};
     server.routes['GET /devices/'] = (o) => [
           {'id': 1, 'device_name': 'ZAIN-PC', 'os': 'Windows 11', 'user_id': 1}
         ];
@@ -61,7 +66,11 @@ void main() {
           {'id': 2, 'user_id': 1, 'device_id': 1, 'command': 'Organize Downloads folder by file type and date', 'status': 'completed', 'created_at': ts(25), 'result': 'ok'},
           {'id': 1, 'user_id': 1, 'device_id': 1, 'command': 'Web Research: best laptops 2026', 'status': 'failed', 'created_at': ts(70), 'result': 'x'},
         ];
-    server.routes['GET /notifications/'] = (o) => [];
+    server.routes['GET /notifications/'] = (o) => [
+          {'id': 1, 'title': 'Task completed', 'message': 'Open VS Code', 'kind': 'task', 'is_read': false, 'created_at': ts(2)},
+          {'id': 2, 'title': 'Approval needed', 'message': 'Shut down', 'kind': 'permission', 'is_read': false, 'created_at': ts(5)},
+          {'id': 3, 'title': 'Schedule ran', 'message': 'Standup', 'kind': 'schedule', 'is_read': true, 'created_at': ts(50)},
+        ];
     server.routes['GET /actions/catalog'] = (o) => {'groups': []};
     server.routes['GET /commands/1/result'] = (o) => {'command_id': 1, 'status': 'completed', 'output': '', 'started_at': ts(3), 'ended_at': DateTime.now().toUtc().subtract(const Duration(minutes: 2)).subtract(const Duration(seconds: 36)).toIso8601String()};
     server.routes['GET /commands/1'] = (o) => {'id': 1, 'command': 'Open VS Code and create project'};
@@ -70,7 +79,7 @@ void main() {
     ApiClient().useAdapterForTesting(server);
   });
 
-  Future<void> shoot(WidgetTester t, String name, Widget screen, {required ThemeMode mode, void Function(ProviderContainer)? seed}) async {
+  Future<void> shoot(WidgetTester t, String name, Widget screen, {required ThemeMode mode, void Function(ProviderContainer)? seed, Future<void> Function(WidgetTester)? act}) async {
     t.view.physicalSize = const Size(390 * 2, 844 * 2);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
@@ -97,6 +106,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });
     if (seed != null) seed(container);
+    if (act != null) await act(t);
     await t.pump(const Duration(milliseconds: 1500));
     await t.pump(const Duration(milliseconds: 1500));
     // the fake server answers on real time: let it, then let the entrance animations finish
@@ -131,6 +141,11 @@ void main() {
     'task_done': () => const TaskResultScreen(commandId: 1, command: 'Open VS Code and create project'),
     'history': () => const HistoryScreen(),
     'profile': () => const ProfileScreen(),
+    'edit_profile': () => const EditProfileScreen(),
+    'account_info': () => const AccountInfoScreen(),
+    'settings': () => const SettingsScreen(),
+    'notif_prefs': () => const NotificationPrefsScreen(),
+    'drawer': () => const MainLayout(),
     'splash': () => const SplashScreen(),
     'onboarding': () => const OnboardingScreen(),
     'login': () => const LoginScreen(),
@@ -143,7 +158,7 @@ void main() {
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     for (final e in screens.entries) {
       testWidgets('${e.key} (${mode.name})', (t) async {
-        await shoot(t, '${e.key}_${mode.name}', e.value(), mode: mode, seed: seeds[e.key]);
+        await shoot(t, '${e.key}_${mode.name}', e.value(), mode: mode, seed: seeds[e.key], act: e.key == 'drawer' ? (t) async { t.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer(); await t.pump(const Duration(milliseconds: 600)); } : null);
         // leave the splash's navigation timer and others to finish
         await t.pump(const Duration(seconds: 6));
         await t.pumpWidget(const SizedBox());

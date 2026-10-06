@@ -20,6 +20,7 @@ class User(Base):
     reset_expires_at = Column(DateTime, nullable=True)
     reset_sent_at = Column(DateTime, nullable=True)
     reset_attempts = Column(Integer, default=0)
+    created_at = Column(DateTime, nullable=True)  # accounts made before this column existed have no value
 
     devices = relationship("Device", back_populates="owner")
     commands = relationship("Command", back_populates="owner")

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/notifications/notification_service.dart';
+import 'package:neurodesk/core/notifications/notification_prefs.dart';
 
 class NotificationModel {
   final int id;
@@ -88,7 +89,7 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
     final item = NotificationModel.fromJson({...payload, 'is_read': false, 'created_at': DateTime.now().toUtc().toIso8601String()});
     final current = state.value ?? const <NotificationModel>[];
     if (!current.any((n) => n.id == item.id)) state = AsyncValue.data([item, ...current]);
-    await NotificationService.instance.show(item.title, item.message);
+    if (await NotificationPrefs.allows(item.kind)) await NotificationService.instance.show(item.title, item.message);
     await _remember(item.id);
   }
 
@@ -111,7 +112,7 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
       }
       final fresh = all.where((n) => n.id > seen && !n.isRead).toList().reversed.take(5);
       for (final n in fresh) {
-        await NotificationService.instance.show(n.title, n.message, onlyInBackground: false);
+        if (await NotificationPrefs.allows(n.kind)) await NotificationService.instance.show(n.title, n.message, onlyInBackground: false);
       }
       if (all.isNotEmpty && all.first.id > seen) await prefs.setInt('last_notif_seen', all.first.id);
     } catch (_) {}

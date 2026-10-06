@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/features/dashboard/widgets/app_drawer.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
@@ -65,6 +66,8 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
     ref.listen(mainTabProvider, (_, __) => _tabFade.forward(from: 0));
     return DoubleBackExitWrapper(
       child: Scaffold(
+        drawer: const AppDrawer(),
+        drawerEnableOpenDragGesture: _currentIndex == 0, // swiping from the edge is for Home only
         // IndexedStack keeps every tab alive: the chat tab must keep listening for
         // results from the desktop while another tab is showing.
         body: FadeTransition(
