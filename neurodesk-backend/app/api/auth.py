@@ -1,6 +1,6 @@
 import re
 from datetime import timedelta
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -32,7 +32,7 @@ def _normalize_email(email: str) -> str:
     return (email or "").strip().lower()
 
 @router.post("/register")
-def register(user: UserCreate, db: Session = Depends(get_db)):
+def register(user: UserCreate, background: BackgroundTasks, db: Session = Depends(get_db)):
     email = _normalize_email(user.email)
     if not re.match(EMAIL_REGEX, email):
         raise HTTPException(status_code=400, detail="Invalid email format")
@@ -57,12 +57,13 @@ def register(user: UserCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_user)
 
-    email_sent = send_verification_email(email, otp)
+    # Sent after the response goes out, so the app moves to the code screen instantly.
+    # If delivery fails the user taps "Resend" (failures are logged server-side).
+    background.add_task(send_verification_email, email, otp)
     return {
-        "message": "User registered. Please verify your email." if email_sent
-                   else "User registered, but the verification email could not be sent. Use resend to try again.",
+        "message": "User registered. A verification code is on its way to your email.",
         "user_id": new_user.id,
-        "email_sent": email_sent,
+        "email_queued": True,
         "expires_in_minutes": settings.OTP_EXPIRE_MINUTES,
     }
 
@@ -93,7 +94,7 @@ def verify_otp(req: OTPVerifyRequest, db: Session = Depends(get_db)):
     return {"message": "Email verified successfully. You can now login."}
 
 @router.post("/resend-otp")
-def resend_otp(req: ResendOTPRequest, db: Session = Depends(get_db)):
+def resend_otp(req: ResendOTPRequest, background: BackgroundTasks, db: Session = Depends(get_db)):
     generic = {"message": "If this email has a pending registration, a new verification code has been sent."}
     user = db.query(User).filter(User.email == _normalize_email(req.email)).first()
     if not user or user.is_verified:
@@ -105,9 +106,7 @@ def resend_otp(req: ResendOTPRequest, db: Session = Depends(get_db)):
 
     otp = issue_otp(user)
     db.commit()
-    email_sent = send_verification_email(user.email, otp)
-    if not email_sent:
-        raise HTTPException(status_code=503, detail="Could not send the verification email right now. Please try again shortly.")
+    background.add_task(send_verification_email, user.email, otp)
     return {**generic, "expires_in_minutes": settings.OTP_EXPIRE_MINUTES}
 
 @router.post("/login")

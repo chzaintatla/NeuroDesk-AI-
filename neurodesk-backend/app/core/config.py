@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     EMAIL_PASSWORD: Optional[str] = None
     EMAIL_FROM: Optional[str] = None
     SMTP_USER: Optional[str] = None
+    # HTTPS email provider (works on hosts that block SMTP ports, e.g. Render free tier)
+    BREVO_API_KEY: Optional[str] = None
     SMTP_PASSWORD: Optional[str] = None
 
     OTP_EXPIRE_MINUTES: int = 5
