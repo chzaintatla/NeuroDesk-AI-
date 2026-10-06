@@ -23,6 +23,11 @@ def _credentials():
     return user, password, sender
 
 
+def _brevo_key() -> str:
+    # Tolerate a key pasted with spaces, a newline or surrounding quotes.
+    return (settings.BREVO_API_KEY or "").strip().strip("\"'").strip()
+
+
 def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: str) -> bool:
     """Brevo transactional email over HTTPS (port 443), so it works where SMTP is blocked."""
     body = json.dumps({
@@ -35,7 +40,7 @@ def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: s
     req = urllib.request.Request(
         "https://api.brevo.com/v3/smtp/email",
         data=body,
-        headers={"api-key": settings.BREVO_API_KEY, "content-type": "application/json", "accept": "application/json"},
+        headers={"api-key": _brevo_key(), "content-type": "application/json", "accept": "application/json"},
         method="POST",
     )
     try:
@@ -44,6 +49,12 @@ def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: s
     except urllib.error.HTTPError as exc:
         # 401 = bad API key, 400 = sender address not verified in Brevo, etc.
         log.error("Brevo rejected the email to %s: HTTP %s %s", to_email, exc.code, exc.read()[:300])
+        if exc.code == 401:
+            key = _brevo_key()
+            hint = ("This looks like an SMTP key (xsmtpsib-...). Create an API key instead: Brevo > SMTP & API > API Keys."
+                    if key.startswith("xsmtpsib-") else
+                    "The key is not valid. Create a new API key in Brevo (SMTP & API > API Keys, starts with xkeysib-) and update BREVO_API_KEY.")
+            log.error("Brevo 401 hint: %s (key starts with %r, length %d)", hint, key[:9], len(key))
     except Exception as exc:
         log.error("Brevo request failed for %s: %s: %s", to_email, type(exc).__name__, exc)
     return False
