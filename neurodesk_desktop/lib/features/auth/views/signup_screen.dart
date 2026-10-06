@@ -66,10 +66,6 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           Text('Join NeuroDesk AI and unlock the power of AI on your desktop.',
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15, height: 1.4)),
           const SizedBox(height: 26),
-          SocialButtons(p: p, onTap: () => showStatusSnackBar(context, 'Social sign-in is coming soon. Please use email for now.', kind: StatusKind.loading)),
-          const SizedBox(height: 18),
-          OrDivider(p: p),
-          const SizedBox(height: 18),
           AuthField(label: 'Full Name', hint: 'Enter your full name', icon: Icons.person_outline, controller: _name, p: p, action: TextInputAction.next),
           const SizedBox(height: 16),
           AuthField(

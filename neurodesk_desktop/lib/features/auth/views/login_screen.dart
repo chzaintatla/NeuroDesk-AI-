@@ -76,13 +76,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           Text('Sign in to your NeuroDesk AI account',
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15)),
           const SizedBox(height: 28),
-          SocialButtons(
-              p: p,
-              githubFirst: false,
-              onTap: () => showStatusSnackBar(context, 'Social sign-in is coming soon. Please use email for now.', kind: StatusKind.loading)),
-          const SizedBox(height: 20),
-          OrDivider(p: p),
-          const SizedBox(height: 20),
           AuthField(
               label: 'Email Address',
               hint: 'Enter your email address',
