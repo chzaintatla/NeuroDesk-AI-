@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/config/app_config.dart';
 
 class AgentServerService {
   ServerSocket? _serverSocket;
@@ -253,7 +254,7 @@ if (\$found) { Write-Output \$found } else { Write-Output "NOT_FOUND" }
       // Upload to backend
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('access_token') ?? '';
-      const backendUrl = 'http://127.0.0.1:8001';
+      const backendUrl = AppConfig.backendUrl;
 
       final uri = Uri.parse('$backendUrl/files/upload');
       final request = http.MultipartRequest('POST', uri)

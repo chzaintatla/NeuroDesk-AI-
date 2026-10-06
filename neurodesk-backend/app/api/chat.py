@@ -8,7 +8,7 @@ router = APIRouter(prefix="/chat", tags=["Chat"])
 
 class ChatRequest(BaseModel):
     input: str
-    model: str = "llama-3.1-8b-instant"
+    model: str = settings.GROQ_MODEL
 
 @router.post("/groq")
 def chat_with_groq(request: ChatRequest):
@@ -72,7 +72,7 @@ The JSON object must have this exact structure:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": request.prompt}
             ],
-            model="llama-3.1-8b-instant", # default fast model on groq
+            model=settings.GROQ_MODEL,
             response_format={"type": "json_object"}
         )
         # return the raw JSON string that Groq outputted

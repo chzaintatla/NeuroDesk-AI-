@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk_mobile/core/network/network_config.dart';
 
 class WebSocketService {
@@ -18,7 +19,11 @@ class WebSocketService {
 
     try {
       final httpUrl = await getServerUrl();
-      final wsUrl = Uri.parse('${wsFromHttp(httpUrl)}/ws/$deviceId');
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('access_token') ?? '';
+      // The backend rejects the handshake without a token that owns this
+      // device_id (see app/main.py _authenticate_ws).
+      final wsUrl = Uri.parse('${wsFromHttp(httpUrl)}/ws/$deviceId?token=$token');
       _channel = WebSocketChannel.connect(wsUrl);
       
       _isConnected = true;

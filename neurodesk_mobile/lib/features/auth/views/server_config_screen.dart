@@ -145,7 +145,7 @@ class _ServerConfigScreenState extends State<ServerConfigScreen> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Enter your PC\'s IP address or public URL where the NeuroDesk backend is running.',
+                        'Enter the URL of your NeuroDesk server. Your phone and PC do not need to be on the same network.',
                         style: TextStyle(fontSize: 13, color: Colors.grey),
                       ),
                       const SizedBox(height: 16),
@@ -154,7 +154,7 @@ class _ServerConfigScreenState extends State<ServerConfigScreen> {
                         keyboardType: TextInputType.url,
                         autocorrect: false,
                         decoration: const InputDecoration(
-                          hintText: 'e.g. http://192.168.1.5:8001',
+                          hintText: 'e.g. https://api.yourdomain.com',
                           prefixIcon: Icon(Icons.link),
                           border: OutlineInputBorder(),
                         ),
@@ -244,18 +244,13 @@ class _ServerConfigScreenState extends State<ServerConfigScreen> {
                       ),
                       SizedBox(height: 12),
                       _HintRow(
-                        icon: Icons.wifi,
-                        text: 'Same WiFi: use your PC\'s local IP\n(e.g. http://192.168.1.X:8001)',
-                      ),
-                      SizedBox(height: 8),
-                      _HintRow(
                         icon: Icons.public,
-                        text: 'From internet: use ngrok or your router\'s public IP with port 8001 forwarded',
+                        text: 'Hosted server: use its public URL\n(e.g. https://api.yourdomain.com)',
                       ),
                       SizedBox(height: 8),
                       _HintRow(
-                        icon: Icons.info_outline,
-                        text: 'On Windows: run "ipconfig" in Command Prompt to find your IPv4 address',
+                        icon: Icons.qr_code_scanner,
+                        text: 'Or scan the QR code in the NeuroDesk desktop app to fill this in',
                       ),
                     ],
                   ),

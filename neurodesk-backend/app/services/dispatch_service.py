@@ -1,0 +1,91 @@
+"""
+Single funnel every tool execution goes through, regardless of where the plan
+came from: a natural-language chat command (app/api/commands.py, via the AI
+Brain), a structured button/API action (app/api/automation.py), or a saved
+workflow step (app/api/workflows.py). All three used to build a Command row
+and notify the device independently — automation.py and workflows.py never
+even called the Permission Engine, so a "close this app" button bypassed
+risk scoring and the audit log entirely. This module is the fix: whoever
+calls it hands over an already-authenticated user and a plan dict, and gets
+back a Command that has been through Permission -> Risk -> dispatch exactly
+once, the same way every time.
+"""
+import json
+from sqlalchemy.orm import Session
+
+from app.database.models import Command, TaskExecution, Notification, User
+from app.security import permission_service
+from app.websocket.manager import manager
+from app.websocket.protocol import build_message
+
+
+async def create_and_dispatch(db: Session, user: User, device_id: int, command_text: str, plan: dict) -> Command:
+    """Creates the Command row, runs it through the Permission Engine, and
+    either dispatches it, holds it awaiting the user's decision, or denies it
+    — mirroring exactly what app/api/commands.py's send_command does for
+    chat-originated commands. Also the single place a Notification row gets
+    created for a dispatched command, so chat/automation/workflow commands
+    all notify the same way instead of each call site deciding for itself."""
+    command = Command(
+        user_id=user.id,
+        device_id=device_id,
+        command=command_text,
+        status="pending",
+        execution_plan=json.dumps(plan),
+    )
+    db.add(command)
+    db.add(Notification(user_id=user.id, message=f"Command queued: {command_text[:50]}", is_read=0))
+    db.commit()
+    db.refresh(command)
+
+    db.add(TaskExecution(command_id=command.id, status="pending"))
+    db.commit()
+
+    # Permission Engine gate: Authentication (already done by the caller's
+    # Depends(get_current_user)) -> Permission -> Risk Analysis -> Execution.
+    verdict = permission_service.evaluate(db, user.id, plan, command)
+
+    if verdict["decision"] == "deny":
+        command.status = "denied"
+        db.commit()
+        await manager.send_to_device(
+            build_message(
+                "permission.response",
+                {"command_id": command.id, "decision": "denied", "category": verdict["category"]},
+                task_id=str(command.id),
+            ),
+            device_id,
+        )
+    elif verdict["decision"] == "ask":
+        command.status = "awaiting_permission"
+        db.commit()
+        await manager.send_to_device(
+            build_message(
+                "permission.request",
+                {
+                    "command_id": command.id,
+                    "request_id": verdict["request"].id,
+                    "command_text": command_text,
+                    "execution_plan": plan,
+                    "category": verdict["category"],
+                    "risk_level": verdict["risk"],
+                },
+                task_id=str(command.id),
+            ),
+            device_id,
+        )
+    else:
+        permission_service.log_audit(
+            db, user.id, "command_dispatched", result="allowed",
+            category=verdict["category"], command_id=command.id, device_id=device_id,
+        )
+        await manager.send_to_device(
+            build_message(
+                "task.execute",
+                {"command_id": command.id, "command_text": command_text, "execution_plan": plan, "status": "pending"},
+                task_id=str(command.id),
+            ),
+            device_id,
+        )
+
+    return command

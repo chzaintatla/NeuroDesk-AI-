@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_config.dart';
 
 class ApiClient {
-  static const String baseUrl = 'http://127.0.0.1:8001'; // Local backend running on port 8001
+  static const String baseUrl = AppConfig.backendUrl;
 
   Future<Map<String, String>> _getHeaders({bool isFormData = false}) async {
     final prefs = await SharedPreferences.getInstance();

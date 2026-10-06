@@ -157,3 +157,68 @@ class Purchase(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
     item_name = Column(String)
+
+
+class Permission(Base):
+    """A user's standing policy for one resource category: ask_every_time | always_allow | deny."""
+    __tablename__ = "permissions"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    category = Column(String)  # files | applications | browser | email | terminal | system
+    mode = Column(String, default="ask_every_time")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PermissionRequest(Base):
+    """A pending ask-every-time prompt tied to a specific command awaiting the user's decision."""
+    __tablename__ = "permission_requests"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    command_id = Column(Integer, ForeignKey("commands.id"))
+    category = Column(String)
+    risk_level = Column(String)  # safe | low | medium | high | critical
+    reason = Column(Text, nullable=True)
+    status = Column(String, default="pending")  # pending | allowed_once | always_allowed | denied
+    created_at = Column(DateTime, default=datetime.utcnow)
+    resolved_at = Column(DateTime, nullable=True)
+
+
+class SystemInventory(Base):
+    """One row per device: the latest system-discovery snapshot (OS, hardware,
+    available terminals). Refreshed by the agent, not the LLM — per the plan,
+    the assistant answers "what OS am I on" from this table on request rather
+    than pushing the whole inventory to mobile unprompted."""
+    __tablename__ = "system_inventory"
+    id = Column(Integer, primary_key=True, index=True)
+    device_id = Column(Integer, ForeignKey("devices.id"), unique=True)
+    os_name = Column(String, nullable=True)
+    os_version = Column(String, nullable=True)
+    architecture = Column(String, nullable=True)
+    hostname = Column(String, nullable=True)
+    cpu_count = Column(Integer, nullable=True)
+    memory_total_gb = Column(String, nullable=True)
+    disk_total_gb = Column(String, nullable=True)
+    terminals = Column(Text, nullable=True)  # JSON list, e.g. ["cmd","powershell","pwsh"]
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class InstalledApplication(Base):
+    __tablename__ = "installed_applications"
+    id = Column(Integer, primary_key=True, index=True)
+    device_id = Column(Integer, ForeignKey("devices.id"))
+    name = Column(String)
+    discovered_at = Column(DateTime, default=datetime.utcnow)
+
+
+class AuditLog(Base):
+    """Immutable record of every permission decision and sensitive action taken."""
+    __tablename__ = "audit_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    device_id = Column(Integer, ForeignKey("devices.id"), nullable=True)
+    command_id = Column(Integer, ForeignKey("commands.id"), nullable=True)
+    category = Column(String, nullable=True)
+    action = Column(String)  # e.g. "permission_check", "permission_granted", "permission_denied"
+    detail = Column(Text, nullable=True)
+    result = Column(String, nullable=True)  # allowed | denied | asked
+    created_at = Column(DateTime, default=datetime.utcnow)

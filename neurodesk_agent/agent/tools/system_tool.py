@@ -1,6 +1,12 @@
+import shutil
 import subprocess
+import threading
+import time
 import psutil
 import platform
+import socket
+
+from agent.services import stop_control
 
 
 def get_system_info() -> dict:
@@ -9,6 +15,8 @@ def get_system_info() -> dict:
     return {
         "os": platform.system(),
         "os_version": platform.version(),
+        "architecture": platform.machine(),
+        "hostname": socket.gethostname(),
         "cpu_count": psutil.cpu_count(),
         "cpu_percent": psutil.cpu_percent(interval=0.5),
         "memory": {
@@ -24,27 +32,114 @@ def get_system_info() -> dict:
     }
 
 
-def execute_command(cmd: str, shell: str = "powershell") -> dict:
+def detect_terminals() -> list:
+    """Which shells are actually available on this machine — the plan calls
+    this out explicitly (system.terminals) so the Terminal Tool knows what it
+    can offer before trying to run anything."""
+    candidates = {"cmd": "cmd.exe", "powershell": "powershell.exe", "pwsh": "pwsh.exe"}
+    return [name for name, exe in candidates.items() if shutil.which(exe)]
+
+
+def run_discovery() -> dict:
+    """Full system-discovery snapshot: OS/hardware info, available terminals,
+    and installed applications. This is what gets pushed up to the backend's
+    system_inventory table (see neurodesk-backend app/api/devices.py
+    PUT /devices/{id}/inventory) — not sent unprompted to mobile, per the
+    plan's "don't send everything automatically" guidance; it's stored so the
+    AI Brain can answer "what's my OS/RAM/installed apps" on request."""
+    from agent.tools import application_tool
+
+    info = get_system_info()
     try:
-        if shell == "powershell":
-            result = subprocess.run(
-                ["powershell", "-NonInteractive", "-Command", cmd],
-                capture_output=True, text=True, timeout=60
-            )
-        else:
-            result = subprocess.run(
-                cmd, shell=True, capture_output=True, text=True, timeout=60
-            )
+        apps = application_tool.list_installed().get("apps", [])
+    except Exception:
+        apps = []
+
+    return {
+        "os_name": info["os"],
+        "os_version": info["os_version"],
+        "architecture": info["architecture"],
+        "hostname": info["hostname"],
+        "cpu_count": info["cpu_count"],
+        "memory_total_gb": info["memory"]["total_gb"],
+        "disk_total_gb": info["disk"]["total_gb"],
+        "terminals": detect_terminals(),
+        "installed_applications": apps,
+    }
+
+
+def _drain(pipe, sink: list):
+    """Continuously reads a pipe into `sink` on its own thread. Without this,
+    a command that writes more than the OS pipe buffer (~64KB on Windows)
+    before exiting deadlocks: the child blocks on a full pipe, poll() never
+    returns, and the process never reaches the communicate() call that would
+    have read it — so the timeout never even fires. Draining as it's
+    produced avoids that entirely."""
+    try:
+        for line in iter(pipe.readline, ""):
+            sink.append(line)
+    except Exception:
+        pass
+    finally:
+        try:
+            pipe.close()
+        except Exception:
+            pass
+
+
+def execute_command(cmd: str, shell: str = "powershell", timeout: int = 60) -> dict:
+    """Runs via Popen + a polling wait (instead of subprocess.run) so Emergency
+    Stop can actually kill this process mid-flight — see
+    agent/services/stop_control.py. A blocking subprocess.run() call ignores
+    everything happening outside it until it finishes on its own; this
+    doesn't."""
+    if stop_control.is_stopped():
+        return {"error": "Emergency stop is active", "status": "cancelled", "exit_code": -1}
+
+    args = ["powershell", "-NonInteractive", "-Command", cmd] if shell == "powershell" else cmd
+    proc = subprocess.Popen(
+        args, shell=(shell != "powershell"),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    stop_control.register(proc)
+
+    stdout_lines: list = []
+    stderr_lines: list = []
+    stdout_thread = threading.Thread(target=_drain, args=(proc.stdout, stdout_lines), daemon=True)
+    stderr_thread = threading.Thread(target=_drain, args=(proc.stderr, stderr_lines), daemon=True)
+    stdout_thread.start()
+    stderr_thread.start()
+
+    def _join_readers():
+        stdout_thread.join(timeout=5)
+        stderr_thread.join(timeout=5)
+
+    try:
+        waited = 0.0
+        poll_interval = 0.2
+        while proc.poll() is None:
+            if stop_control.is_stopped():
+                proc.terminate()
+                _join_readers()
+                return {"error": "Cancelled by emergency stop", "status": "cancelled", "exit_code": -1}
+            if waited >= timeout:
+                proc.terminate()
+                _join_readers()
+                return {"error": "Command timed out", "status": "error", "exit_code": -1}
+            time.sleep(poll_interval)
+            waited += poll_interval
+
+        _join_readers()
         return {
-            "stdout": result.stdout.strip(),
-            "stderr": result.stderr.strip(),
-            "exit_code": result.returncode,
-            "status": "success" if result.returncode == 0 else "error",
+            "stdout": "".join(stdout_lines).strip(),
+            "stderr": "".join(stderr_lines).strip(),
+            "exit_code": proc.returncode,
+            "status": "success" if proc.returncode == 0 else "error",
         }
-    except subprocess.TimeoutExpired:
-        return {"error": "Command timed out", "status": "error", "exit_code": -1}
     except Exception as e:
         return {"error": str(e), "status": "error", "exit_code": -1}
+    finally:
+        stop_control.unregister(proc)
 
 
 def shutdown(delay_seconds: int = 5) -> dict:

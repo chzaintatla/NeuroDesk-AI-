@@ -129,6 +129,32 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       }
     }
   }
+
+  /// Show clarification options when the AI Brain wasn't confident it understood the command.
+  void showClarificationPrompt(int commandId, String intent, List<String> options) {
+    final t = _timeStr();
+    addMessage(ChatMessage(
+      text: 'I need a little clarification. What did you mean?',
+      isUser: false,
+      timestamp: t,
+      isTask: true,
+      taskStatus: 'Clarify',
+      taskOutput: '__clarify:${jsonEncode({'commandId': commandId, 'options': options})}',
+    ));
+  }
+
+  /// User clicked one of the clarification options — resend it as the real command.
+  Future<void> selectClarificationOption(int commandId, String option) async {
+    for (int i = state.length - 1; i >= 0; i--) {
+      if (state[i].isTask && (state[i].taskOutput ?? '').startsWith('__clarify:')) {
+        final newState = [...state];
+        newState[i] = state[i].copyWith(taskStatus: 'Resolved', taskOutput: 'Selected: $option');
+        state = newState;
+        break;
+      }
+    }
+    await sendCommand(option);
+  }
 }
 
 final chatViewModelProvider = NotifierProvider<ChatViewModel, List<ChatMessage>>(() {

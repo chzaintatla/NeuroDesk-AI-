@@ -4,12 +4,54 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
-from app.database.models import User, Command, Device, Notification, TaskExecution, CommandHistory
+from app.database.models import User, Command, Device, TaskExecution, CommandHistory, SystemInventory
 from app.schemas.command_schema import CommandCreate, CommandOut
-from app.services.ai_service import generate_execution_plan
+from app.agents.langchain_agent import run_agent_loop
+from app.services.dispatch_service import create_and_dispatch
+from app.services.learning_service import record_outcome
 from app.websocket.manager import manager
+from app.websocket.protocol import build_message
 
 router = APIRouter(prefix="/commands", tags=["Commands"])
+
+
+async def _try_answer_from_inventory(db: Session, user_id: int, device_id: int, command: Command) -> bool:
+    """Answers a system.info request straight from the stored SystemInventory
+    row instead of dispatching to the device. Returns False (and does
+    nothing) if there's no inventory yet, so the caller falls back to the
+    normal permission+dispatch path — the agent hasn't discovered anything
+    for a brand-new device until it's actually run once."""
+    inventory = db.query(SystemInventory).filter(SystemInventory.device_id == device_id).first()
+    if not inventory:
+        return False
+
+    terminals = json.loads(inventory.terminals) if inventory.terminals else []
+    lines = []
+    if inventory.os_name:
+        lines.append(f"OS: {inventory.os_name} {inventory.os_version or ''}".strip())
+    if inventory.architecture:
+        lines.append(f"Architecture: {inventory.architecture}")
+    if inventory.hostname:
+        lines.append(f"Hostname: {inventory.hostname}")
+    if inventory.cpu_count:
+        lines.append(f"CPU cores: {inventory.cpu_count}")
+    if inventory.memory_total_gb:
+        lines.append(f"RAM: {inventory.memory_total_gb} GB")
+    if inventory.disk_total_gb:
+        lines.append(f"Disk: {inventory.disk_total_gb} GB")
+    if terminals:
+        lines.append(f"Available terminals: {', '.join(terminals)}")
+    answer = "\n".join(lines) if lines else "No system information recorded for this device yet."
+
+    command.status = "completed"
+    db.commit()
+
+    await manager.send_to_device(
+        build_message("task.result", {"command_id": command.id, "status": "completed", "output": answer},
+                      task_id=str(command.id)),
+        device_id,
+    )
+    return True
 
 
 @router.post("/send", response_model=CommandOut)
@@ -25,63 +67,67 @@ async def send_command(
     if not device:
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
 
-    execution_plan = generate_execution_plan(command_in.command)
+    # AI Brain: intent detection -> (clarify, or) context -> plan -> tool selection.
+    result = run_agent_loop(db, current_user.id, command_in.command)
 
-    new_command = Command(
-        user_id=current_user.id,
-        device_id=command_in.device_id,
-        command=command_in.command,
-        status="pending",
-        execution_plan=execution_plan
-    )
-    db.add(new_command)
-    db.commit()
-    db.refresh(new_command)
-
-    execution = TaskExecution(command_id=new_command.id, status="pending")
-    db.add(execution)
-    notification = Notification(
-        user_id=current_user.id,
-        message=f"Command queued for {device.device_name}: {command_in.command[:50]}",
-        is_read=0
-    )
-    db.add(notification)
-    db.commit()
-
-    # Parse plan to extract the powershell command for the desktop agent
-    try:
-        plan = json.loads(execution_plan)
-    except Exception:
-        plan = {"tool": "general", "action": "execute", "target": command_in.command, "powershell_command": ""}
-
-    requires_confirmation = plan.get("requires_confirmation", False)
-
-    if requires_confirmation:
-        # Don't send to desktop yet — ask mobile user to confirm first
-        new_command.status = "awaiting_confirmation"
+    if result["type"] == "clarification":
+        new_command = Command(
+            user_id=current_user.id,
+            device_id=command_in.device_id,
+            command=command_in.command,
+            status="clarification_needed",
+            execution_plan=json.dumps({
+                "type": "clarification",
+                "intent": result["intent"],
+                "options": result["options"],
+            }),
+        )
+        db.add(new_command)
         db.commit()
+        db.refresh(new_command)
         await manager.send_to_device(
-            {
-                "event": "confirm_required",
-                "command_id": new_command.id,
-                "command_text": command_in.command,
-                "execution_plan": plan,
-            },
-            command_in.device_id
+            build_message(
+                "clarification",
+                {"command_id": new_command.id, "intent": result["intent"], "options": result["options"]},
+                task_id=str(new_command.id),
+            ),
+            command_in.device_id,
         )
-    else:
-        await manager.send_to_device(
-            {
-                "event": "new_command",
-                "command_id": new_command.id,
-                "command_text": command_in.command,
-                "execution_plan": plan,
-                "status": "pending",
-            },
-            command_in.device_id
-        )
+        return new_command
 
-    return new_command
+    plan = result["plan"]
+
+    # "What OS/RAM/apps do I have" doesn't need a round trip to the desktop —
+    # the agent already pushed a discovery snapshot on startup (see
+    # neurodesk_desktop main.dart _pushSystemInventory), so answer from that
+    # instead of waking the device for something we already know. Per the
+    # plan's own guidance: don't send/fetch more than the user actually asked
+    # for, and don't make the agent do work the backend can already answer.
+    # This is the one path that deliberately skips the Permission Engine —
+    # reading back our own cached, already-known system facts is safe by
+    # construction, not something that needs a risk check.
+    if plan.get("tool") == "system" and plan.get("action") == "info":
+        pending_command = Command(
+            user_id=current_user.id,
+            device_id=command_in.device_id,
+            command=command_in.command,
+            status="pending",
+            execution_plan=json.dumps(plan),
+        )
+        db.add(pending_command)
+        db.commit()
+        db.refresh(pending_command)
+        db.add(TaskExecution(command_id=pending_command.id, status="pending"))
+        db.commit()
+
+        answered = await _try_answer_from_inventory(db, current_user.id, command_in.device_id, pending_command)
+        if answered:
+            return pending_command
+
+    # Every tool execution — chat-originated or otherwise — goes through the
+    # same Permission Engine gate (which also creates the Notification row).
+    # See app/services/dispatch_service.py.
+    return await create_and_dispatch(db, current_user, command_in.device_id, command_in.command, plan)
 
 
 @router.post("/{id}/confirm")
@@ -103,13 +149,11 @@ async def confirm_command(
     db.commit()
 
     await manager.send_to_device(
-        {
-            "event": "new_command",
-            "command_id": command.id,
-            "command_text": command.command,
-            "execution_plan": plan,
-            "status": "pending",
-        },
+        build_message(
+            "task.execute",
+            {"command_id": command.id, "command_text": command.command, "execution_plan": plan, "status": "pending"},
+            task_id=str(command.id),
+        ),
         command.device_id
     )
     return {"message": "Command confirmed and dispatched"}
@@ -164,16 +208,15 @@ async def update_command_status(
         history = CommandHistory(command_id=id, result=update.output)
         db.add(history)
         db.commit()
+        record_outcome(db, command, update.status)
 
     # Broadcast status back to device channel (mobile is listening)
     await manager.send_to_device(
-        {
-            "event": "command_result",
-            "command_id": id,
-            "status": update.status,
-            "output": update.output,
-            "exit_code": update.exit_code,
-        },
+        build_message(
+            "task.result",
+            {"command_id": id, "status": update.status, "output": update.output, "exit_code": update.exit_code},
+            task_id=str(id),
+        ),
         command.device_id
     )
 

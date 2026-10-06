@@ -25,7 +25,7 @@ class AuthRepository {
         return data['detail'] ?? 'Registration failed';
       }
     } catch (e) {
-      return 'Cannot reach server at http://127.0.0.1:8001 — make sure the backend is running (python run.py)';
+      return 'Cannot reach server at ${ApiClient.baseUrl} —make sure the backend is running (python run.py)';
     }
   }
 
@@ -46,7 +46,7 @@ class AuthRepository {
         return data['detail'] ?? 'Verification failed';
       }
     } catch (e) {
-      return 'Cannot reach server at http://127.0.0.1:8001 — make sure the backend is running (python run.py)';
+      return 'Cannot reach server at ${ApiClient.baseUrl} —make sure the backend is running (python run.py)';
     }
   }
 
@@ -66,7 +66,13 @@ class AuthRepository {
         
         if (token != null) {
           final prefs = await SharedPreferences.getInstance();
+          // Saved under both keys: 'auth_token' is what login-state checks
+          // (splash, main.dart bootstrap) read; 'access_token' is what
+          // api_client.dart, agent_provider.dart and agent_server_service.dart
+          // read for authenticated requests. They drifted apart — keep both
+          // in sync here instead of picking one and fixing every call site.
           await prefs.setString('auth_token', token);
+          await prefs.setString('access_token', token);
           return null; // Success
         }
         return 'Invalid token received';
@@ -75,7 +81,7 @@ class AuthRepository {
         return data['detail'] ?? 'Login failed';
       }
     } catch (e) {
-      return 'Cannot reach server at http://127.0.0.1:8001 — make sure the backend is running (python run.py)';
+      return 'Cannot reach server at ${ApiClient.baseUrl} —make sure the backend is running (python run.py)';
     }
   }
 
@@ -86,6 +92,7 @@ class AuthRepository {
     
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
+    await prefs.remove('access_token');
   }
 
   Future<bool> isLoggedIn() async {

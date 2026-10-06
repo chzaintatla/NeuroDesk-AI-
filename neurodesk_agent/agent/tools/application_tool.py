@@ -35,6 +35,11 @@ def uninstall_app(name: str) -> dict:
 
 def list_installed() -> dict:
     result = _powershell('winget list --accept-source-agreements')
+    if result.get("status") != "success":
+        # winget failing (no internet, not installed, source unavailable, ...)
+        # prints its error to stdout, not stderr — without this check that
+        # error text gets parsed as if each line were an installed app name.
+        return {"apps": [], "error": result.get("stdout") or result.get("stderr") or "winget failed"}
     apps = [line.strip() for line in result.get("stdout", "").splitlines() if line.strip()]
     return {"apps": apps[:50]}
 

@@ -6,14 +6,15 @@ Receives task requests from the Flutter Desktop app or backend.
 import json
 import subprocess
 from datetime import datetime
+import requests
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
 
-from agent.models.task import TaskRequest, TaskResult, CommandRequest
-from agent.services.execution_service import execute
-from agent.services import memory_service
+from agent.models.task import TaskRequest, TaskResult, CommandRequest, PlanStep, PlanRequest, PlanResult, StepResult
+from agent.services.execution_service import execute, execute_plan
+from agent.services import memory_service, stop_control
 
 app = FastAPI(title="NeuroDesk Agent", version="1.0.0")
 
@@ -26,13 +27,21 @@ app.add_middleware(
 
 # ─── Running task tracker ────────────────────────────────────────────────────
 _running_tasks: dict = {}   # task_id -> {status, result, started_at}
+_running_plans: dict = {}   # plan_id -> {status, steps, command_id, started_at}
 _task_counter = 0
+_plan_counter = 0
 
 
 def _next_id() -> int:
     global _task_counter
     _task_counter += 1
     return _task_counter
+
+
+def _next_plan_id() -> int:
+    global _plan_counter
+    _plan_counter += 1
+    return _plan_counter
 
 
 # ─── Endpoints ───────────────────────────────────────────────────────────────
@@ -124,6 +133,102 @@ def list_tasks():
     return [{"task_id": tid, **info} for tid, info in _running_tasks.items()]
 
 
+# ─── Multi-step plan execution ───────────────────────────────────────────────
+
+def _report_progress(report_url: Optional[str], command_id: Optional[int], device_id: Optional[int],
+                      status: str, step_result: Optional[StepResult] = None):
+    """Best-effort push of progress to whoever asked for it (e.g. the desktop
+    app or backend). Never raises — a dead webhook must not abort the plan."""
+    if not report_url:
+        return
+    payload = {
+        "command_id": command_id,
+        "device_id": device_id,
+        "status": status,
+        "step": step_result.dict() if step_result else None,
+    }
+    try:
+        requests.post(report_url, json=payload, timeout=5)
+    except Exception:
+        pass
+
+
+def _run_plan_bg(plan_id: int, req: PlanRequest):
+    def on_step(step_result: StepResult):
+        _running_plans[plan_id]["steps"].append(step_result.dict())
+        _report_progress(req.report_url, req.command_id, req.device_id, "running", step_result)
+
+    try:
+        result = execute_plan(req.steps, stop_on_error=req.stop_on_error, on_step_complete=on_step)
+        _running_plans[plan_id].update({
+            "status": result.status,
+            "completed_steps": result.completed_steps,
+            "total_steps": result.total_steps,
+            "completed_at": datetime.utcnow().isoformat(),
+        })
+        _report_progress(req.report_url, req.command_id, req.device_id, result.status)
+        summary = " | ".join(f"[{s.index}] {s.tool}.{s.action}: {s.status}" for s in result.steps)
+        memory_service.record_command(
+            f"plan({len(req.steps)} steps)", result.status, summary[:300],
+        )
+    except Exception as e:
+        _running_plans[plan_id].update({"status": "error", "error": str(e),
+                                         "completed_at": datetime.utcnow().isoformat()})
+        _report_progress(req.report_url, req.command_id, req.device_id, "error")
+
+
+@app.post("/plan/execute")
+def plan_execute(req: PlanRequest, background_tasks: BackgroundTasks):
+    """Execute a full multi-step plan (the `step_details` array produced by the
+    backend's AI Brain) in order, reporting progress after every step."""
+    if not req.steps:
+        raise HTTPException(status_code=400, detail="Plan has no steps")
+
+    plan_id = _next_plan_id()
+    _running_plans[plan_id] = {
+        "status": "running",
+        "command_id": req.command_id,
+        "device_id": req.device_id,
+        "steps": [],
+        "total_steps": len(req.steps),
+        "started_at": datetime.utcnow().isoformat(),
+    }
+
+    if req.async_exec:
+        background_tasks.add_task(_run_plan_bg, plan_id, req)
+        return {"plan_id": plan_id, "status": "running", "total_steps": len(req.steps)}
+
+    def on_step(step_result: StepResult):
+        _running_plans[plan_id]["steps"].append(step_result.dict())
+        _report_progress(req.report_url, req.command_id, req.device_id, "running", step_result)
+
+    result = execute_plan(req.steps, stop_on_error=req.stop_on_error, on_step_complete=on_step)
+    _running_plans[plan_id].update({
+        "status": result.status,
+        "completed_steps": result.completed_steps,
+        "total_steps": result.total_steps,
+        "completed_at": datetime.utcnow().isoformat(),
+    })
+    memory_service.record_command(
+        f"plan({len(req.steps)} steps)", result.status,
+        " | ".join(f"[{s.index}] {s.tool}.{s.action}: {s.status}" for s in result.steps)[:300],
+    )
+    return PlanResult(command_id=req.command_id, **result.dict(exclude={"command_id"}))
+
+
+@app.get("/plans/{plan_id}")
+def get_plan_status(plan_id: int):
+    plan = _running_plans.get(plan_id)
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    return {"plan_id": plan_id, **plan}
+
+
+@app.get("/plans")
+def list_plans():
+    return [{"plan_id": pid, **info} for pid, info in _running_plans.items()]
+
+
 # ─── Tool-specific convenience endpoints ─────────────────────────────────────
 
 @app.post("/file/search")
@@ -172,6 +277,35 @@ def browser_search(query: str):
 def system_info():
     from agent.tools.system_tool import get_system_info
     return get_system_info()
+
+
+@app.post("/agent/stop")
+def agent_stop():
+    """Emergency Stop: refuse new work and kill whatever's currently running
+    (see agent/services/stop_control.py). Called by the desktop app, either
+    directly (local stop button) or relayed from the backend's agent.stop
+    WebSocket message (mobile-triggered stop)."""
+    stop_control.request_stop()
+    return {"status": "stopped"}
+
+
+@app.post("/agent/resume")
+def agent_resume():
+    stop_control.resume()
+    return {"status": "resumed"}
+
+
+@app.get("/agent/stop-status")
+def agent_stop_status():
+    return {"stopped": stop_control.is_stopped()}
+
+
+@app.get("/system/discover")
+def system_discover():
+    """Full inventory snapshot (OS/hardware/terminals/installed apps) for the
+    desktop app to relay to the backend's system_inventory table."""
+    from agent.tools.system_tool import run_discovery
+    return run_discovery()
 
 
 @app.post("/system/run")

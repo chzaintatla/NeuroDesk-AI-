@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk_mobile/core/theme.dart';
+import 'package:neurodesk_mobile/core/network/api_client.dart';
 import 'package:neurodesk_mobile/features/dashboard/views/notifications_screen.dart';
 import 'package:neurodesk_mobile/features/dashboard/views/desktop_pairing_screen.dart';
 import 'package:neurodesk_mobile/features/dashboard/views/qr_scanner_screen.dart';
@@ -9,6 +10,44 @@ import 'package:neurodesk_mobile/features/dashboard/viewmodels/device_viewmodel.
 import 'package:neurodesk_mobile/features/history/viewmodels/history_viewmodel.dart';
 import 'package:neurodesk_mobile/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk_mobile/core/network/websocket_service.dart';
+
+Future<void> _confirmEmergencyStop(BuildContext context, int deviceId) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Emergency Stop'),
+      content: const Text(
+        'This cancels every queued/running command on your desktop agent and '
+        'stops it from accepting new work until you resume it from the '
+        'desktop app. Continue?',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Stop Now', style: TextStyle(color: Colors.red)),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  if (!context.mounted) return;
+
+  try {
+    await apiClient.post('/devices/$deviceId/stop');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Emergency stop sent to desktop agent.')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to send stop: $e')),
+      );
+    }
+  }
+}
 
 class HomeDashboard extends ConsumerWidget {
   const HomeDashboard({super.key});
@@ -163,6 +202,18 @@ class HomeDashboard extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  if (deviceId != null) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => _confirmEmergencyStop(context, deviceId),
+                        icon: const Icon(Icons.stop_circle_outlined, size: 18, color: Colors.red),
+                        label: const Text('Emergency Stop', style: TextStyle(color: Colors.red)),
+                        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)),
+                      ),
+                    ),
+                  ],
                   // Stats removed to match mockup
                 ],
               ),

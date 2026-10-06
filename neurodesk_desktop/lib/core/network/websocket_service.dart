@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
-
-const String _backendWsBase = 'ws://127.0.0.1:8001';
+import '../config/app_config.dart';
 
 class DesktopWebSocketService {
   WebSocketChannel? _channel;
@@ -24,9 +24,13 @@ class DesktopWebSocketService {
     _doConnect(deviceId);
   }
 
-  void _doConnect(int deviceId) {
+  Future<void> _doConnect(int deviceId) async {
     try {
-      final uri = Uri.parse('$_backendWsBase/ws/$deviceId');
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('access_token') ?? '';
+      // The backend rejects the handshake without a token that owns this
+      // device_id (see app/main.py _authenticate_ws).
+      final uri = Uri.parse('${AppConfig.backendWsUrl}/ws/$deviceId?token=$token');
       _channel = WebSocketChannel.connect(uri);
       _isConnected = true;
       debugPrint('[DesktopWS] Connected to device $deviceId');

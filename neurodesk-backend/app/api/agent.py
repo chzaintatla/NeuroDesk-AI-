@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.database.models import Command, TaskExecution, ExecutionLogs, Notification, Device, User
 from app.schemas.master_schemas import AgentReport
+from app.services.learning_service import record_outcome
 
 router = APIRouter(prefix="/agent", tags=["Agent"])
 
@@ -36,6 +37,7 @@ def agent_report(report: AgentReport, user: User = Depends(get_current_user), db
     db.add(notification)
     db.commit()
     db.refresh(command)
+    record_outcome(db, command, report.status)
 
     device = db.query(Device).filter(Device.id == report.device_id).first()
     if device:

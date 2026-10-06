@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import '../../../core/theme.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/responsive_layout.dart';
 import '../../agent/viewmodels/agent_provider.dart';
 
@@ -20,7 +21,7 @@ class DesktopConnectionScreen extends ConsumerStatefulWidget {
 }
 
 class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScreen> {
-  static const _baseUrl = 'http://127.0.0.1:8001';
+  static const _baseUrl = AppConfig.backendUrl;
 
   String? _error;
   String _deviceName = 'Desktop Agent';
@@ -117,7 +118,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
   }
 
   String get _qrData => jsonEncode({
-    'server_url': 'http://${_localIp ?? '127.0.0.1'}:8001',
+    'server_url': AppConfig.publicBackendUrl(_localIp),
     'device_id': _deviceId,
   });
 
@@ -237,7 +238,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
                   ),
                   SizedBox(height: responsive.paddingMargin15),
                   Text(
-                    'Server: http://${_localIp ?? "..."}:8001  •  Device: #$_deviceId',
+                    'Server: ${AppConfig.publicBackendUrl(_localIp)}  •  Device: #$_deviceId',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppTheme.textLight, fontSize: responsive.baseFontSize * 0.85),
                   ),

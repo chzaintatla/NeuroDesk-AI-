@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/agent_server_service.dart';
 import '../../../core/network/websocket_service.dart';
+import '../../../core/config/app_config.dart';
 
 class AgentState {
   final bool isRunning;
@@ -14,6 +15,7 @@ class AgentState {
   final String aesKey;
   final String ipAddress;
   final int? deviceId;
+  final bool stopped;
 
   AgentState({
     required this.isRunning,
@@ -21,6 +23,7 @@ class AgentState {
     required this.aesKey,
     required this.ipAddress,
     this.deviceId,
+    this.stopped = false,
   });
 
   AgentState copyWith({
@@ -29,6 +32,7 @@ class AgentState {
     String? aesKey,
     String? ipAddress,
     int? deviceId,
+    bool? stopped,
   }) {
     return AgentState(
       isRunning: isRunning ?? this.isRunning,
@@ -36,6 +40,7 @@ class AgentState {
       aesKey: aesKey ?? this.aesKey,
       ipAddress: ipAddress ?? this.ipAddress,
       deviceId: deviceId ?? this.deviceId,
+      stopped: stopped ?? this.stopped,
     );
   }
 }
@@ -43,7 +48,7 @@ class AgentState {
 class AgentNotifier extends Notifier<AgentState> {
   AgentServerService? _service;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
-  static const String _baseUrl = 'http://127.0.0.1:8001';
+  static const String _baseUrl = AppConfig.backendUrl;
 
   @override
   AgentState build() {
@@ -80,19 +85,90 @@ class AgentNotifier extends Notifier<AgentState> {
     debugPrint('[Agent] Connected to backend WS as device $deviceId');
   }
 
-  Future<void> _handleBackendMessage(Map<String, dynamic> msg) async {
-    final event = msg['event'] as String? ?? '';
-    if (event != 'new_command') return;
+  static const String _pythonAgentUrl = 'http://127.0.0.1:8002';
 
-    final commandId = msg['command_id'] as int?;
+  /// Builds one message in the shared envelope used on /ws/{device_id}:
+  /// {message_id, type, task_id, timestamp, payload}.
+  Map<String, dynamic> _buildMessage(String type, Map<String, dynamic> payload, {String? taskId}) {
+    return {
+      'message_id': 'msg_${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}',
+      'type': type,
+      'task_id': taskId,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+      'payload': payload,
+    };
+  }
+
+  /// Emergency Stop: refuse new work and kill whatever the Python agent has
+  /// in flight. [fromRemote] is true when this was triggered by the backend
+  /// relaying a mobile-initiated stop over WS, rather than a local button —
+  /// either way the effect is the same.
+  Future<void> emergencyStop({bool fromRemote = false}) async {
+    state = state.copyWith(stopped: true);
+    debugPrint('[Agent] Emergency stop engaged${fromRemote ? ' (remote)' : ''}');
+    try {
+      await http.post(Uri.parse('$_pythonAgentUrl/agent/stop')).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('[Agent] Could not reach Python agent to stop it: $e');
+    }
+  }
+
+  Future<void> resumeAgent({bool fromRemote = false}) async {
+    state = state.copyWith(stopped: false);
+    debugPrint('[Agent] Resumed${fromRemote ? ' (remote)' : ''}');
+    try {
+      await http.post(Uri.parse('$_pythonAgentUrl/agent/resume')).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('[Agent] Could not reach Python agent to resume it: $e');
+    }
+  }
+
+  Future<void> _handleBackendMessage(Map<String, dynamic> msg) async {
+    final type = msg['type'] as String? ?? '';
+
+    if (type == 'agent.stop') {
+      await emergencyStop(fromRemote: true);
+      return;
+    }
+    if (type == 'agent.resume') {
+      await resumeAgent(fromRemote: true);
+      return;
+    }
+    if (type != 'task.execute') return;
+
+    final payload = (msg['payload'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final commandId = payload['command_id'] as int?;
     if (commandId == null) return;
 
-    final plan = msg['execution_plan'] as Map<String, dynamic>? ?? {};
+    if (state.stopped) {
+      debugPrint('[Agent] Ignoring command $commandId — emergency stop is active');
+      await _reportStatus(commandId, 'cancelled', 'Emergency stop is active. Resume the agent to run commands again.');
+      ref.read(desktopWsServiceProvider).send(_buildMessage(
+        'task.result',
+        {'command_id': commandId, 'status': 'cancelled', 'output': 'Emergency stop is active'},
+        taskId: commandId.toString(),
+      ));
+      return;
+    }
+
+    final plan = payload['execution_plan'] as Map<String, dynamic>? ?? {};
     final psCommand = plan['powershell_command'] as String? ?? '';
-    final commandText = msg['command_text'] as String? ?? psCommand;
+    final commandText = payload['command_text'] as String? ?? psCommand;
 
     debugPrint('[Agent] Executing remote command $commandId: $commandText');
     await _reportStatus(commandId, 'running', '');
+
+    // Multi-step plans (from the AI Brain's decomposition) go through the
+    // Python automation agent's /plan/execute, which runs the steps in order
+    // and reconciles benign per-step failures. Single-step commands keep
+    // using the desktop app's own local executor below.
+    final stepDetails = (plan['step_details'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+    if (stepDetails.length > 1) {
+      final handled = await _executeMultiStepPlan(commandId, stepDetails);
+      if (handled) return;
+      // Python agent unreachable — fall through and run just the first/primary
+      // step locally so the command isn't silently dropped.
+    }
 
     final agentType = plan['agent_type'] as String? ?? 'powershell';
     final target = plan['target'] as String? ?? '';
@@ -166,14 +242,83 @@ class AgentNotifier extends Notifier<AgentState> {
     await _reportStatus(commandId, status, output, exitCode: exitCode);
 
     // Notify via WS (include file_id if present so mobile can download)
-    ref.read(desktopWsServiceProvider).send({
-      'event': 'command_result',
-      'command_id': commandId,
-      'status': status,
-      'output': output,
-      if (fileId != null) 'file_id': fileId,
-      if (fileName != null) 'file_name': fileName,
-    });
+    ref.read(desktopWsServiceProvider).send(_buildMessage(
+      'task.result',
+      {
+        'command_id': commandId,
+        'status': status,
+        'output': output,
+        if (fileId != null) 'file_id': fileId,
+        if (fileName != null) 'file_name': fileName,
+      },
+      taskId: commandId.toString(),
+    ));
+  }
+
+  /// Send a decomposed multi-step plan to the local Python automation agent's
+  /// POST /plan/execute, then report the aggregated result the same way a
+  /// single-step command would be reported. Returns false if the Python
+  /// agent isn't reachable, so the caller can fall back gracefully.
+  Future<bool> _executeMultiStepPlan(int commandId, List<Map<String, dynamic>> stepDetails) async {
+    final steps = stepDetails
+        .map((s) => {
+              'tool': s['tool'] ?? 'general',
+              'action': s['action'] ?? 'execute',
+              'target': s['target'] ?? '',
+              'powershell_command': s['powershell_command'] ?? '',
+              'requires_confirmation': s['requires_confirmation'] ?? false,
+              'category': s['category'],
+              'risk_level': s['risk_level'],
+            })
+        .toList();
+
+    http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$_pythonAgentUrl/plan/execute'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'steps': steps,
+              'command_id': commandId,
+              'device_id': state.deviceId,
+              'stop_on_error': true,
+              'async_exec': false,
+            }),
+          )
+          .timeout(const Duration(seconds: 90));
+    } catch (e) {
+      debugPrint('[Agent] Python agent unreachable, falling back to local step: $e');
+      return false;
+    }
+
+    if (response.statusCode != 200) {
+      debugPrint('[Agent] /plan/execute returned ${response.statusCode}: ${response.body}');
+      return false;
+    }
+
+    final result = jsonDecode(response.body) as Map<String, dynamic>;
+    final planStatus = result['status'] as String? ?? 'failed'; // completed | partial | failed
+    final status = planStatus == 'completed' ? 'completed' : 'failed';
+    final stepResults = (result['steps'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+    final completed = result['completed_steps'] ?? 0;
+    final total = result['total_steps'] ?? stepResults.length;
+
+    final output = StringBuffer('Plan: $completed/$total steps completed\n');
+    for (final s in stepResults) {
+      output.writeln('[${s['index']}] ${s['tool']}.${s['action']} (${s['target']}) — ${s['status']}');
+      final out = (s['output'] ?? '').toString();
+      if (out.isNotEmpty) output.writeln('    $out');
+    }
+
+    await _reportStatus(commandId, status, output.toString().trim());
+
+    ref.read(desktopWsServiceProvider).send(_buildMessage(
+      'task.result',
+      {'command_id': commandId, 'status': status, 'output': output.toString().trim()},
+      taskId: commandId.toString(),
+    ));
+    return true;
   }
 
   Future<void> _reportStatus(int commandId, String status, String output, {int exitCode = 0}) async {

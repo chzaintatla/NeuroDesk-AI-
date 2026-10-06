@@ -1,9 +1,14 @@
+import json
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
-from app.database.models import User, Device
+from app.database.models import User, Device, SystemInventory, InstalledApplication, Command
 from app.schemas.device_schema import DeviceCreate, DeviceUpdate, DeviceOut
+from app.schemas.system_inventory_schema import SystemInventoryIn, SystemInventoryOut
+from app.security import permission_service
+from app.websocket.manager import manager
+from app.websocket.protocol import build_message
 
 router = APIRouter(
     prefix="/devices",
@@ -59,3 +64,115 @@ def delete_device(id: int, db: Session = Depends(get_db), current_user: User = D
 def get_devices_status(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     devices = db.query(Device).filter(Device.user_id == current_user.id).all()
     return [{"id": d.id, "status": d.status, "last_seen": d.last_seen} for d in devices]
+
+
+@router.post("/{id}/stop")
+async def emergency_stop(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Emergency Stop: cancel every in-flight/queued command for this device
+    and tell the agent to abort whatever it's currently running and drop
+    anything still in its queue. Available from both mobile and desktop, per
+    the plan — this is the one button that has to work even if everything
+    else about the permission/planning pipeline is misbehaving."""
+    device = _get_owned_device(id, db, current_user)
+
+    cancelled = (
+        db.query(Command)
+        .filter(Command.device_id == id, Command.status.in_(["pending", "awaiting_permission", "running"]))
+        .all()
+    )
+    cancelled_ids = [c.id for c in cancelled]
+    for c in cancelled:
+        c.status = "cancelled"
+    db.commit()
+
+    permission_service.log_audit(
+        db, current_user.id, "emergency_stop", result="allowed",
+        device_id=id, detail=f"cancelled_commands={cancelled_ids}",
+    )
+
+    await manager.send_to_device(
+        build_message("agent.stop", {"reason": "user_requested", "cancelled_command_ids": cancelled_ids}),
+        id,
+    )
+    return {"status": "stopped", "cancelled_command_ids": cancelled_ids}
+
+
+@router.post("/{id}/resume")
+async def resume_agent(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Clears the Emergency Stop on the agent so it accepts new commands again."""
+    _get_owned_device(id, db, current_user)
+
+    permission_service.log_audit(db, current_user.id, "agent_resume", result="allowed", device_id=id)
+
+    await manager.send_to_device(build_message("agent.resume", {}), id)
+    return {"status": "resumed"}
+
+
+def _get_owned_device(id: int, db: Session, current_user: User) -> Device:
+    device = db.query(Device).filter(Device.id == id, Device.user_id == current_user.id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    return device
+
+
+@router.put("/{id}/inventory", response_model=SystemInventoryOut)
+def submit_inventory(
+    id: int,
+    inventory: SystemInventoryIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Pushed by the desktop app after it runs a system-discovery pass against
+    the local agent (GET /system/discover on the Python agent). Upserts the
+    single inventory row for this device and replaces its installed-app list."""
+    _get_owned_device(id, db, current_user)
+
+    row = db.query(SystemInventory).filter(SystemInventory.device_id == id).first()
+    if not row:
+        row = SystemInventory(device_id=id)
+        db.add(row)
+
+    row.os_name = inventory.os_name
+    row.os_version = inventory.os_version
+    row.architecture = inventory.architecture
+    row.hostname = inventory.hostname
+    row.cpu_count = inventory.cpu_count
+    row.memory_total_gb = str(inventory.memory_total_gb) if inventory.memory_total_gb is not None else None
+    row.disk_total_gb = str(inventory.disk_total_gb) if inventory.disk_total_gb is not None else None
+    row.terminals = json.dumps(inventory.terminals)
+    row.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(row)
+
+    db.query(InstalledApplication).filter(InstalledApplication.device_id == id).delete()
+    for name in inventory.installed_applications[:500]:
+        db.add(InstalledApplication(device_id=id, name=name))
+    db.commit()
+
+    return _inventory_to_out(row, inventory.installed_applications)
+
+
+@router.get("/{id}/inventory", response_model=SystemInventoryOut)
+def get_inventory(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _get_owned_device(id, db, current_user)
+    row = db.query(SystemInventory).filter(SystemInventory.device_id == id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="No inventory recorded for this device yet")
+    apps = [a.name for a in db.query(InstalledApplication).filter(InstalledApplication.device_id == id).all()]
+    return _inventory_to_out(row, apps)
+
+
+def _inventory_to_out(row: SystemInventory, apps: list) -> SystemInventoryOut:
+    return SystemInventoryOut(
+        device_id=row.device_id,
+        os_name=row.os_name,
+        os_version=row.os_version,
+        architecture=row.architecture,
+        hostname=row.hostname,
+        cpu_count=row.cpu_count,
+        memory_total_gb=row.memory_total_gb,
+        disk_total_gb=row.disk_total_gb,
+        terminals=json.loads(row.terminals) if row.terminals else [],
+        installed_applications=apps,
+        updated_at=row.updated_at,
+    )

@@ -1,9 +1,13 @@
 import json
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from typing import Optional
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files
-from app.database.db import Base, engine
+from app.api import auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
+from app.core.security import decode_access_token
+from app.database.db import Base, engine, SessionLocal
+from app.database.models import User, Device
 from app.websocket.manager import manager
+from app.websocket.protocol import build_message
 
 Base.metadata.create_all(bind=engine)
 
@@ -32,36 +36,68 @@ app.include_router(task_executions.router)
 app.include_router(agent.router)
 app.include_router(chat.router)
 app.include_router(files.router)
+app.include_router(permissions.router)
+
+
+def _authenticate_ws(token: Optional[str], device_id: int) -> bool:
+    """Every socket connection must present a valid JWT (as ?token=) for a
+    user who actually owns this device_id — otherwise anyone who guesses a
+    device_id could attach to its channel and see/inject task/permission
+    traffic for someone else's machine."""
+    if not token:
+        return False
+    payload = decode_access_token(token)
+    if not payload or not payload.get("sub"):
+        return False
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == payload["sub"]).first()
+        if not user:
+            return False
+        device = db.query(Device).filter(Device.id == device_id, Device.user_id == user.id).first()
+        return device is not None
+    finally:
+        db.close()
 
 
 @app.websocket("/ws/{device_id}")
-async def websocket_endpoint(websocket: WebSocket, device_id: int):
-    # Accept without user auth for simplicity; production should validate token via query param
+async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Optional[str] = None):
+    """One socket per device carries every message type — commands, permission
+    prompts, task results, heartbeats — each wrapped in the common envelope
+    from app.websocket.protocol (message_id/type/task_id/timestamp/payload).
+    Requires ?token=<JWT> for a user who owns device_id."""
+    if not _authenticate_ws(token, device_id):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     await manager.connect(websocket, device_id)
     try:
         while True:
             raw = await websocket.receive_text()
             try:
                 msg = json.loads(raw)
-                event = msg.get("event", "")
+                msg_type = msg.get("type", "")
+                payload = msg.get("payload", {}) or {}
+                task_id = msg.get("task_id")
 
-                if event == "command_result":
+                if msg_type == "task.result":
                     # Desktop reporting execution result back — broadcast to all connections for this device
-                    await manager.send_to_device({
-                        "event": "command_result",
-                        "command_id": msg.get("command_id"),
-                        "status": msg.get("status"),
-                        "output": msg.get("output", ""),
-                        "device_id": device_id,
-                    }, device_id)
-                elif event == "ping":
-                    await websocket.send_text(json.dumps({"event": "pong"}))
+                    await manager.send_to_device(
+                        build_message(
+                            "task.result",
+                            {**payload, "device_id": device_id},
+                            task_id=task_id,
+                        ),
+                        device_id,
+                    )
+                elif msg_type == "heartbeat":
+                    await websocket.send_text(json.dumps(build_message("heartbeat", {"ack": True})))
                 else:
-                    # Forward raw message to same device channel (mobile → desktop on same device_id)
+                    # Forward as-is to the same device channel (mobile <-> desktop on the same device_id)
                     await manager.send_to_device(msg, device_id)
             except json.JSONDecodeError:
-                # Plain text — echo back
-                await websocket.send_text(json.dumps({"event": "echo", "data": raw}))
+                await websocket.send_text(json.dumps(build_message("error", {"detail": "invalid JSON", "raw": raw})))
     except WebSocketDisconnect:
         manager.disconnect(websocket, device_id)
 

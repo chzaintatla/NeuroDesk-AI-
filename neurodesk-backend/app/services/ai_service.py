@@ -64,9 +64,9 @@ def generate_execution_plan(command: str) -> str:
                     {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
                     {"role": "user", "content": command}
                 ],
-                model="llama-3.1-8b-instant",
+                model=settings.GROQ_MODEL,
                 response_format={"type": "json_object"},
-                max_tokens=512,
+                max_tokens=2048,
                 temperature=0.1,
             )
             plan_str = response.choices[0].message.content
@@ -116,6 +116,29 @@ def _rule_based_plan(command: str) -> str:
                 "powershell_command": "",
                 "requires_confirmation": False,
             })
+
+    # System info questions (OS, RAM, CPU, disk, installed apps) — route to
+    # tool=system/action=info so the backend can answer straight from the
+    # cached SystemInventory instead of dispatching to the device at all
+    # (see app/api/commands.py _try_answer_from_inventory). Without this
+    # rule, these questions fell through to the generic "general" bucket and
+    # never got the inventory short-circuit whenever the LLM planner isn't
+    # configured (no API key) and this fallback is doing the planning.
+    _SYSTEM_INFO_PHRASES = (
+        "operating system", "what os", "which os", "windows version",
+        "how much ram", "how much memory", "memory do i have", "ram do i have",
+        "cpu do i have", "how many cores", "disk space", "storage do i have",
+        "system info", "system information", "my specs", "installed apps",
+        "installed applications", "installed programs", "what's my os", "whats my os",
+    )
+    if any(p in lower for p in _SYSTEM_INFO_PHRASES):
+        return json.dumps({
+            "tool": "system", "action": "info", "target": text,
+            "agent_type": "powershell",
+            "steps": ["Read cached system inventory"],
+            "powershell_command": "",
+            "requires_confirmation": False,
+        })
 
     # File retrieval (fetch/get/send me a file)
     if any(w in lower for w in ("get me", "give me", "send me", "find me", "fetch", "retrieve")):

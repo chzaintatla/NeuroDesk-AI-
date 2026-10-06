@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/network_config.dart';
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -199,6 +201,69 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     }
   }
 
+  /// Show clarification options when the AI Brain wasn't confident it understood the command.
+  void showClarificationPrompt(int commandId, String intent, List<String> options) {
+    final t = _timeStr();
+    addMessage(ChatMessage(
+      text: 'I need a little clarification. What did you mean?',
+      isUser: false,
+      timestamp: t,
+      isTask: true,
+      taskStatus: 'Clarify',
+      taskOutput: '__clarify:${jsonEncode({'commandId': commandId, 'options': options})}',
+    ));
+  }
+
+  /// User tapped one of the clarification options — resend it as the real command.
+  Future<void> selectClarificationOption(int commandId, String option) async {
+    for (int i = state.length - 1; i >= 0; i--) {
+      if (state[i].isTask && (state[i].taskOutput ?? '').startsWith('__clarify:')) {
+        final newState = [...state];
+        newState[i] = state[i].copyWith(taskStatus: 'Resolved', taskOutput: 'Selected: $option');
+        state = newState;
+        break;
+      }
+    }
+    await sendToDesktop(option);
+  }
+
+  /// Show a permission prompt (Allow Once / Always Allow / Deny) for a
+  /// command the user's policy says to ask about.
+  void showPermissionPrompt(int requestId, int commandId, String category, String riskLevel, String commandText) {
+    final t = _timeStr();
+    addMessage(ChatMessage(
+      text: 'NeuroDesk wants permission for: $category ($riskLevel risk)\n"$commandText"',
+      isUser: false,
+      timestamp: t,
+      isTask: true,
+      taskStatus: 'Permission Required',
+      taskOutput: '__permission:${jsonEncode({'requestId': requestId, 'commandId': commandId})}',
+    ));
+  }
+
+  /// Send the user's decision back for a pending permission request.
+  Future<void> respondToPermission(int requestId, String decision) async {
+    final t = _timeStr();
+    for (int i = state.length - 1; i >= 0; i--) {
+      if (state[i].isTask && (state[i].taskOutput ?? '').contains('"requestId":$requestId')) {
+        final newState = [...state];
+        newState[i] = state[i].copyWith(taskStatus: 'Resolved', taskOutput: 'Decision: $decision');
+        state = newState;
+        break;
+      }
+    }
+    try {
+      await apiClient.post('/permissions/requests/$requestId/respond', body: {'decision': decision});
+      if (decision != 'deny') {
+        addMessage(ChatMessage(text: 'Permission granted. Executing…', isUser: false, timestamp: t, isTask: true, taskStatus: 'Running'));
+      } else {
+        addMessage(ChatMessage(text: 'Permission denied.', isUser: false, timestamp: t));
+      }
+    } catch (e) {
+      addMessage(ChatMessage(text: 'Failed to send decision: $e', isUser: false, timestamp: t));
+    }
+  }
+
   /// Show a confirm-required prompt for destructive commands.
   void showConfirmPrompt(int commandId, String commandText) {
     final t = _timeStr();
@@ -240,7 +305,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     addMessage(ChatMessage(text: 'Downloading $fileName…', isUser: false, timestamp: t));
     try {
       final prefs = await SharedPreferences.getInstance();
-      final serverUrl = prefs.getString('server_url') ?? '';
+      final serverUrl = await getServerUrl();
       final token = prefs.getString('access_token') ?? '';
 
       final dio = Dio();

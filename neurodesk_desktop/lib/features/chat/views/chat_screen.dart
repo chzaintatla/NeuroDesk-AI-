@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
@@ -26,10 +27,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _handleWsMessage(Map<String, dynamic> msg) {
-    final event = msg['event'] as String? ?? '';
-    if (event == 'command_result') {
-      final status = msg['status'] as String? ?? 'unknown';
-      final output = msg['output'] as String? ?? '';
+    // Backend messages are wrapped in {message_id, type, task_id, timestamp,
+    // payload}; fall back to the older flat {event, ...} shape too.
+    final type = msg['type'] as String? ?? msg['event'] as String? ?? '';
+    final payload = (msg['payload'] as Map?)?.cast<String, dynamic>() ?? msg;
+
+    if (type == 'task.result' || type == 'command_result') {
+      final status = payload['status'] as String? ?? 'unknown';
+      final output = payload['output'] as String? ?? '';
       final displayStatus = status == 'completed'
           ? 'Completed'
           : status == 'failed'
@@ -38,7 +43,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ? 'Cancelled'
                   : status;
       ref.read(chatViewModelProvider.notifier).updateLastTaskStatus(displayStatus, output);
+    } else if (type == 'clarification') {
+      final commandId = payload['command_id'] as int?;
+      final intent = payload['intent'] as String? ?? '';
+      final options = (payload['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+      if (commandId != null) {
+        ref.read(chatViewModelProvider.notifier).showClarificationPrompt(commandId, intent, options);
+      }
     }
+    // permission.request isn't handled here: the desktop app is the control
+    // center, not where the user approves/denies — that prompt goes to the
+    // mobile app. See app/api/commands.py send_command() / dispatch_service.py.
   }
 
   @override
@@ -54,7 +69,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       screenWidth: MediaQuery.of(context).size.width,
       screenHeight: MediaQuery.of(context).size.height,
     );
-    
+
     final messages = ref.watch(chatViewModelProvider);
     final vm = ref.read(chatViewModelProvider.notifier);
 
@@ -92,7 +107,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   _historyItem('Open Chrome', '10:34 AM', true),
                   _historyItem('Find project report', '10:32 AM', false),
                   _historyItem('Email to supervisor', '10:21 AM', false),
-                  
+
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                     child: Text('Yesterday', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textLight)),
@@ -164,7 +179,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                       const SizedBox(height: 8),
                                       Text(msg.text, style: const TextStyle(color: AppTheme.textDark)),
                                       const SizedBox(height: 16),
-                                      if (msg.isTask)
+                                      if (msg.isTask && msg.taskStatus == 'Clarify')
+                                        _buildClarificationOptions(msg.taskOutput ?? '')
+                                      else if (msg.isTask)
                                         Container(
                                           padding: const EdgeInsets.all(12),
                                           decoration: BoxDecoration(
@@ -181,9 +198,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                   crossAxisAlignment: CrossAxisAlignment.start,
                                                   children: [
                                                     const Text('PowerShell Execution', style: TextStyle(fontWeight: FontWeight.bold)),
-                                                    Text(msg.taskOutput != null && msg.taskOutput!.isNotEmpty 
-                                                        ? msg.taskOutput! 
-                                                        : 'Running automation sequence...', 
+                                                    Text(msg.taskOutput != null && msg.taskOutput!.isNotEmpty
+                                                        ? msg.taskOutput!
+                                                        : 'Running automation sequence...',
                                                         style: const TextStyle(fontSize: 12, color: AppTheme.textLight),
                                                         maxLines: 2,
                                                         overflow: TextOverflow.ellipsis),
@@ -195,10 +212,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                 children: [
                                                   Row(
                                                     children: [
-                                                      Icon(msg.taskStatus == 'Completed' ? Icons.check_circle : (msg.taskStatus == 'Failed' ? Icons.error : Icons.sync), 
+                                                      Icon(msg.taskStatus == 'Completed' ? Icons.check_circle : (msg.taskStatus == 'Failed' ? Icons.error : Icons.sync),
                                                            color: msg.taskStatus == 'Failed' ? Colors.red : AppTheme.successGreen, size: 12),
                                                       const SizedBox(width: 4),
-                                                      Text(msg.taskStatus ?? 'Pending', 
+                                                      Text(msg.taskStatus ?? 'Pending',
                                                            style: TextStyle(color: msg.taskStatus == 'Failed' ? Colors.red : AppTheme.successGreen, fontSize: 10)),
                                                     ],
                                                   ),
@@ -261,7 +278,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           shape: BoxShape.circle,
                         ),
                         child: IconButton(
-                          icon: vm.isLoading 
+                          icon: vm.isLoading
                             ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: AppTheme.backgroundWhite, strokeWidth: 2))
                             : const Icon(Icons.send, color: AppTheme.backgroundWhite, size: 18),
                           onPressed: vm.isLoading ? null : () {
@@ -281,6 +298,35 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           )
         ],
       ),
+    );
+  }
+
+  Widget _buildClarificationOptions(String taskOutput) {
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(taskOutput.replaceFirst('__clarify:', '')) as Map<String, dynamic>;
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final commandId = data['commandId'] as int? ?? 0;
+    final options = (data['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: options
+          .map((option) => OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.purple,
+                  side: const BorderSide(color: Colors.purple),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                ),
+                onPressed: () => ref
+                    .read(chatViewModelProvider.notifier)
+                    .selectClarificationOption(commandId, option),
+                child: Text(option, style: const TextStyle(fontSize: 12)),
+              ))
+          .toList(),
     );
   }
 

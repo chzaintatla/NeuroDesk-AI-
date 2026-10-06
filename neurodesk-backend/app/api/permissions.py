@@ -1,0 +1,134 @@
+import json
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_db, get_current_user
+from app.database.models import User, Permission, PermissionRequest, Command, AuditLog
+from app.schemas.permission_schema import (
+    PermissionOut, PermissionUpdate, PermissionRequestOut, PermissionDecision, AuditLogOut,
+)
+from app.security import permission_service
+from app.websocket.manager import manager
+from app.websocket.protocol import build_message
+
+router = APIRouter(prefix="/permissions", tags=["Permissions"])
+
+
+@router.get("/settings", response_model=list[PermissionOut])
+def get_settings(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Current policy for every resource category, falling back to system defaults
+    for categories the user hasn't customized yet."""
+    stored = {
+        p.category: p.mode
+        for p in db.query(Permission).filter(Permission.user_id == current_user.id).all()
+    }
+    return [
+        PermissionOut(category=c, mode=stored.get(c, permission_service.DEFAULT_MODES[c]))
+        for c in permission_service.CATEGORIES
+    ]
+
+
+@router.put("/settings", response_model=PermissionOut)
+def update_settings(
+    update: PermissionUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if update.category not in permission_service.CATEGORIES:
+        raise HTTPException(status_code=400, detail="Unknown category")
+    if update.mode not in permission_service.VALID_MODES:
+        raise HTTPException(status_code=400, detail="Unknown mode")
+    row = permission_service.set_mode(db, current_user.id, update.category, update.mode)
+    return PermissionOut(category=row.category, mode=row.mode)
+
+
+@router.get("/requests/pending", response_model=list[PermissionRequestOut])
+def get_pending_requests(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.user_id == current_user.id, PermissionRequest.status == "pending")
+        .order_by(PermissionRequest.created_at.desc())
+        .all()
+    )
+
+
+@router.post("/requests/{request_id}/respond")
+async def respond_to_request(
+    request_id: int,
+    decision: PermissionDecision,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """User answers an Allow Once / Always Allow / Deny prompt from the mobile or
+    desktop app. Allowing dispatches the command to the target device over the
+    same WebSocket used for everything else."""
+    request = (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.id == request_id, PermissionRequest.user_id == current_user.id)
+        .first()
+    )
+    if not request:
+        raise HTTPException(status_code=404, detail="Permission request not found")
+    if request.status != "pending":
+        raise HTTPException(status_code=409, detail=f"Request already resolved as {request.status}")
+
+    command = db.query(Command).filter(Command.id == request.command_id).first()
+    if not command:
+        raise HTTPException(status_code=404, detail="Command not found")
+
+    if decision.decision == "deny":
+        request.status = "denied"
+        command.status = "denied"
+        permission_service.log_audit(
+            db, current_user.id, "permission_denied", result="denied",
+            category=request.category, command_id=command.id,
+        )
+    elif decision.decision in ("allow_once", "always_allow"):
+        request.status = "allowed_once" if decision.decision == "allow_once" else "always_allowed"
+        if decision.decision == "always_allow":
+            permission_service.set_mode(db, current_user.id, request.category, "always_allow")
+
+        command.status = "pending"
+        permission_service.log_audit(
+            db, current_user.id, "permission_granted", result="allowed",
+            category=request.category, command_id=command.id, detail=decision.decision,
+        )
+        try:
+            plan = json.loads(command.execution_plan or "{}")
+        except Exception:
+            plan = {}
+        await manager.send_to_device(
+            build_message(
+                "task.execute",
+                {
+                    "command_id": command.id,
+                    "command_text": command.command,
+                    "execution_plan": plan,
+                    "status": "pending",
+                },
+                task_id=str(command.id),
+            ),
+            command.device_id,
+        )
+    else:
+        raise HTTPException(status_code=400, detail="decision must be allow_once, always_allow or deny")
+
+    request.resolved_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Permission request resolved", "status": request.status}
+
+
+@router.get("/audit-log", response_model=list[AuditLogOut])
+def get_audit_log(
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return (
+        db.query(AuditLog)
+        .filter(AuditLog.user_id == current_user.id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(min(limit, 500))
+        .all()
+    )

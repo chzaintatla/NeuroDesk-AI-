@@ -180,6 +180,7 @@ class DashboardShell extends ConsumerWidget {
     if (confirm != true) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
+    await prefs.remove('access_token');
     await prefs.remove('device_id');
     if (context.mounted) context.go('/login');
   }

@@ -1,6 +1,42 @@
 {
   "commands": [
     {
+      "command": "powershell",
+      "status": "cancelled",
+      "output": "",
+      "timestamp": "2026-09-15T12:35:12.130254"
+    },
+    {
+      "command": "powershell",
+      "status": "error",
+      "output": "",
+      "timestamp": "2026-09-15T12:34:16.167255"
+    },
+    {
+      "command": "Start-Sleep -Seconds 5; Write-Output done",
+      "status": "success",
+      "output": "done",
+      "timestamp": "2026-09-15T12:33:59.287870"
+    },
+    {
+      "command": "powershell",
+      "status": "error",
+      "output": "",
+      "timestamp": "2026-09-15T12:32:41.661807"
+    },
+    {
+      "command": "plan(2 steps)",
+      "status": "completed",
+      "output": "[0] powershell.execute: success | [1] powershell.execute: success",
+      "timestamp": "2026-09-15T12:32:28.036091"
+    },
+    {
+      "command": "Write-Output hello-from-neurodesk",
+      "status": "success",
+      "output": "hello-from-neurodesk",
+      "timestamp": "2026-09-15T12:31:34.224982"
+    },
+    {
       "command": "echo ok",
       "status": "success",
       "output": "ok",
@@ -22,6 +58,10 @@
   "habits": {
     "write-host \"neurodesk agent test ok\"": 1,
     "write-host \"e2e test passed\"": 1,
-    "echo ok": 1
+    "echo ok": 1,
+    "write-output hello-from-neurodesk": 1,
+    "plan(2 steps)": 1,
+    "powershell": 3,
+    "start-sleep -seconds 5; write-output done": 1
   }
 }

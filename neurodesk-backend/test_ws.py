@@ -2,38 +2,46 @@
 WebSocket smoke test for NeuroDesk AI backend.
 
 Verifies:
-  - ping -> pong
-  - command_result event is broadcast back to the same device channel
+  - heartbeat -> heartbeat ack
+  - task.result is broadcast back to the same device channel
+
+The socket now requires ?token=<JWT> for a user who owns the device_id (see
+app/main.py _authenticate_ws) — get one via POST /auth/login and pass it in.
 
 Run (backend serving on 8001):
-    venv\\Scripts\\python.exe test_ws.py
+    venv\\Scripts\\python.exe test_ws.py <device_id> <jwt_token>
 """
 import asyncio
 import json
 import sys
 import websockets
 
-URI = "ws://127.0.0.1:8001/ws/1"
-
 
 async def main():
+    if len(sys.argv) < 3:
+        print("Usage: python test_ws.py <device_id> <jwt_token>")
+        sys.exit(2)
+    device_id, token = sys.argv[1], sys.argv[2]
+    uri = f"ws://127.0.0.1:8001/ws/{device_id}?token={token}"
+
     failures = 0
-    async with websockets.connect(URI) as ws:
-        # ping -> pong
-        await ws.send(json.dumps({"event": "ping"}))
+    async with websockets.connect(uri) as ws:
+        # heartbeat -> heartbeat ack
+        await ws.send(json.dumps({"type": "heartbeat", "payload": {}}))
         resp = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
-        ok = resp.get("event") == "pong"
-        print(f"[{'PASS' if ok else 'FAIL'}] ping -> pong  got={resp}")
+        ok = resp.get("type") == "heartbeat" and resp.get("payload", {}).get("ack") is True
+        print(f"[{'PASS' if ok else 'FAIL'}] heartbeat -> ack  got={resp}")
         failures += 0 if ok else 1
 
-        # command_result is broadcast back to this same connection
+        # task.result is broadcast back to this same connection
         await ws.send(json.dumps({
-            "event": "command_result", "command_id": 99,
-            "status": "completed", "output": "hello"
+            "type": "task.result",
+            "task_id": "99",
+            "payload": {"command_id": 99, "status": "completed", "output": "hello"},
         }))
         resp = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
-        ok = resp.get("event") == "command_result" and resp.get("command_id") == 99
-        print(f"[{'PASS' if ok else 'FAIL'}] command_result broadcast  got={resp}")
+        ok = resp.get("type") == "task.result" and resp.get("payload", {}).get("command_id") == 99
+        print(f"[{'PASS' if ok else 'FAIL'}] task.result broadcast  got={resp}")
         failures += 0 if ok else 1
 
     print(f"\nWS test: {'ALL PASS' if failures == 0 else str(failures) + ' FAIL'}")

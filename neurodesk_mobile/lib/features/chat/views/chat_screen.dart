@@ -38,13 +38,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _handleWsMessage(String raw) {
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      final event = data['event'] as String? ?? '';
-      if (event == 'command_result') {
-        final status = data['status'] as String? ?? 'unknown';
-        final output = data['output'] as String? ?? '';
-        final fileId = data['file_id'] as String?;
-        final fileName = data['file_name'] as String?;
-        final commandId = data['command_id'] as int?;
+      // Backend messages are wrapped in {message_id, type, task_id, timestamp,
+      // payload}; fall back to the older flat {event, ...} shape too.
+      final type = data['type'] as String? ?? data['event'] as String? ?? '';
+      final payload = (data['payload'] as Map?)?.cast<String, dynamic>() ?? data;
+
+      if (type == 'task.result' || type == 'command_result') {
+        final status = payload['status'] as String? ?? 'unknown';
+        final output = payload['output'] as String? ?? '';
+        final fileId = payload['file_id'] as String?;
+        final fileName = payload['file_name'] as String?;
+        final commandId = payload['command_id'] as int?;
         // Only act on terminal states — ignore intermediate 'running' broadcasts
         if (status == 'running') return;
         final displayStatus = _mapStatus(status);
@@ -53,11 +57,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             : output;
         ref.read(chatViewModelProvider.notifier)
             .updateLastTaskStatus(displayStatus, displayOutput, commandId: commandId);
-      } else if (event == 'confirm_required') {
-        final commandId = data['command_id'] as int?;
-        final commandText = data['command_text'] as String? ?? 'destructive operation';
+      } else if (type == 'confirm_required') {
+        final commandId = payload['command_id'] as int?;
+        final commandText = payload['command_text'] as String? ?? 'destructive operation';
         if (commandId != null) {
           ref.read(chatViewModelProvider.notifier).showConfirmPrompt(commandId, commandText);
+        }
+      } else if (type == 'clarification') {
+        final commandId = payload['command_id'] as int?;
+        final intent = payload['intent'] as String? ?? '';
+        final options = (payload['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+        if (commandId != null) {
+          ref.read(chatViewModelProvider.notifier).showClarificationPrompt(commandId, intent, options);
+        }
+      } else if (type == 'permission.request') {
+        final commandId = payload['command_id'] as int?;
+        final requestId = payload['request_id'] as int?;
+        final commandText = payload['command_text'] as String? ?? 'this action';
+        final category = payload['category'] as String? ?? 'general';
+        final riskLevel = payload['risk_level'] as String? ?? 'sensitive';
+        if (commandId != null && requestId != null) {
+          ref.read(chatViewModelProvider.notifier)
+              .showPermissionPrompt(requestId, commandId, category, riskLevel, commandText);
+        }
+      } else if (type == 'permission.response') {
+        final decision = payload['decision'] as String? ?? 'denied';
+        if (decision == 'denied') {
+          ref.read(chatViewModelProvider.notifier)
+              .updateLastTaskStatus('Denied', 'This action was blocked by your permission settings.');
         }
       }
     } catch (_) {}
@@ -330,7 +357,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ? Colors.red
             : msg.taskStatus == 'Running'
                 ? Colors.orange
-                : Colors.blue;
+                : msg.taskStatus == 'Clarify'
+                    ? Colors.purple
+                    : msg.taskStatus == 'Permission Required'
+                        ? Colors.deepOrange
+                        : Colors.blue;
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -378,6 +409,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               const SizedBox(height: 10),
               if (msg.taskOutput!.startsWith('__confirm_id:'))
                 _buildConfirmButtons(msg.taskOutput!)
+              else if (msg.taskOutput!.startsWith('__clarify:'))
+                _buildClarificationOptions(msg.taskOutput!)
+              else if (msg.taskOutput!.startsWith('__permission:'))
+                _buildPermissionButtons(msg.taskOutput!)
               else if (msg.taskOutput!.contains('__file_id:'))
                 _buildFileDownloadChip(msg.taskOutput!)
               else
@@ -428,6 +463,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           label: Text('Download $fileName', style: const TextStyle(fontSize: 12)),
           style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
           onPressed: () => ref.read(chatViewModelProvider.notifier).downloadFile(fileId, fileName),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildClarificationOptions(String taskOutput) {
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(taskOutput.replaceFirst('__clarify:', '')) as Map<String, dynamic>;
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final commandId = data['commandId'] as int? ?? 0;
+    final options = (data['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: options
+          .map((option) => OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.purple,
+                  side: const BorderSide(color: Colors.purple),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                ),
+                onPressed: () => ref
+                    .read(chatViewModelProvider.notifier)
+                    .selectClarificationOption(commandId, option),
+                child: Text(option, style: const TextStyle(fontSize: 12)),
+              ))
+          .toList(),
+    );
+  }
+
+  Widget _buildPermissionButtons(String taskOutput) {
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(taskOutput.replaceFirst('__permission:', '')) as Map<String, dynamic>;
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final requestId = data['requestId'] as int? ?? 0;
+    final vm = ref.read(chatViewModelProvider.notifier);
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.red, side: const BorderSide(color: Colors.red)),
+                onPressed: () => vm.respondToPermission(requestId, 'deny'),
+                child: const Text('Deny', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => vm.respondToPermission(requestId, 'allow_once'),
+                child: const Text('Allow Once', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
+            onPressed: () => vm.respondToPermission(requestId, 'always_allow'),
+            child: const Text('Always Allow', style: TextStyle(fontSize: 12)),
+          ),
         ),
       ],
     );

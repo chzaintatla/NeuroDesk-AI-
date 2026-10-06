@@ -1,11 +1,14 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _serverUrlKey = 'server_url';
-const String _defaultServerUrl = 'http://192.168.1.100:8001';
+/// Hosted backend baked in at build time, so users don't have to type a URL:
+///   flutter build apk --release --dart-define=BACKEND_URL=https://api.example.com
+/// Users can still override it on the Server Config screen.
+const String _defaultServerUrl = String.fromEnvironment('BACKEND_URL');
 
 Future<String> getServerUrl() async {
   final prefs = await SharedPreferences.getInstance();
-  return prefs.getString(_serverUrlKey) ?? '';
+  return prefs.getString(_serverUrlKey) ?? _defaultServerUrl;
 }
 
 Future<void> setServerUrl(String url) async {

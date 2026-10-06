@@ -6,6 +6,29 @@ import '../viewmodels/dashboard_viewmodel.dart';
 import '../../agent/viewmodels/agent_provider.dart';
 import '../../chat/viewmodels/chat_viewmodel.dart';
 
+Future<void> _confirmStop(BuildContext context, WidgetRef ref) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Emergency Stop'),
+      content: const Text(
+        'This cancels every queued/running command for this device and stops '
+        'the agent from accepting new work until you resume it. Continue?',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Stop Now', style: TextStyle(color: Colors.red)),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) {
+    await ref.read(agentProvider.notifier).emergencyStop();
+  }
+}
+
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -47,38 +70,60 @@ class DashboardScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
-                // Agent status badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: agentState.isRunning
-                        ? AppTheme.successGreen.withOpacity(0.1)
-                        : Colors.red.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: agentState.isRunning ? AppTheme.successGreen : Colors.red,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        agentState.isRunning ? Icons.circle : Icons.circle_outlined,
-                        size: 10,
-                        color: agentState.isRunning ? AppTheme.successGreen : Colors.red,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        agentState.isRunning
-                            ? 'Agent Running (:${agentState.port})'
-                            : 'Agent Stopped',
-                        style: TextStyle(
+                // Agent status badge + Emergency Stop
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: agentState.isRunning
+                            ? AppTheme.successGreen.withOpacity(0.1)
+                            : Colors.red.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
                           color: agentState.isRunning ? AppTheme.successGreen : Colors.red,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ],
-                  ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            agentState.isRunning ? Icons.circle : Icons.circle_outlined,
+                            size: 10,
+                            color: agentState.isRunning ? AppTheme.successGreen : Colors.red,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            agentState.isRunning
+                                ? 'Agent Running (:${agentState.port})'
+                                : 'Agent Stopped',
+                            style: TextStyle(
+                              color: agentState.isRunning ? AppTheme.successGreen : Colors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    if (agentState.stopped)
+                      ElevatedButton.icon(
+                        onPressed: () => ref.read(agentProvider.notifier).resumeAgent(),
+                        icon: const Icon(Icons.play_arrow, size: 16),
+                        label: const Text('Resume Agent'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.successGreen,
+                          foregroundColor: Colors.white,
+                        ),
+                      )
+                    else
+                      OutlinedButton.icon(
+                        onPressed: () => _confirmStop(context, ref),
+                        icon: const Icon(Icons.stop_circle_outlined, size: 16, color: Colors.red),
+                        label: const Text('Emergency Stop', style: TextStyle(color: Colors.red)),
+                        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)),
+                      ),
+                  ],
                 ),
               ],
             ),

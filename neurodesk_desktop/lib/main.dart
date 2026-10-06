@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,8 +6,10 @@ import 'package:network_info_plus/network_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'core/theme.dart';
+import 'core/config/app_config.dart';
 import 'core/routing/app_router.dart';
 import 'features/agent/viewmodels/agent_provider.dart';
+import 'features/agent/services/python_agent_launcher.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,11 +34,22 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
+  @override
+  void dispose() {
+    ref.read(pythonAgentLauncherProvider).stop();
+    super.dispose();
+  }
+
   Future<void> _bootstrap() async {
     // Auto-start local agent server
     final info = NetworkInfo();
     final ip = await info.getWifiIP() ?? '127.0.0.1';
     await ref.read(agentProvider.notifier).startServer(ip);
+
+    // Auto-start the Python multi-step plan executor (neurodesk_agent), if it
+    // isn't already running. Best-effort: single-step commands work fine
+    // without it, so a failure here is logged, not fatal.
+    unawaited(ref.read(pythonAgentLauncherProvider).ensureRunning());
 
     // If already logged in, register device and connect WebSocket
     final prefs = await SharedPreferences.getInstance();
@@ -47,7 +61,7 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> {
 
   Future<void> _registerAndConnect(String token) async {
     try {
-      const baseUrl = 'http://127.0.0.1:8001';
+      const baseUrl = AppConfig.backendUrl;
       final prefs = await SharedPreferences.getInstance();
       // Try to get existing devices
       final listResp = await http.get(
@@ -89,9 +103,41 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> {
         await prefs.setInt('device_id', deviceId);
         // Connect WebSocket and start listening for remote commands
         ref.read(agentProvider.notifier).connectToBackend(deviceId);
+        unawaited(_pushSystemInventory(baseUrl, token, deviceId));
       }
     } catch (e) {
       debugPrint('[Bootstrap] Error: $e');
+    }
+  }
+
+  /// Best-effort system-discovery pass: ask the local Python agent for an OS/
+  /// hardware/installed-apps snapshot and push it to the backend's
+  /// system_inventory table. Retries a few times since this races the Python
+  /// agent's own startup (PythonAgentLauncher.ensureRunning takes up to 15s
+  /// on a cold start) — gives up quietly if it's still not up after that.
+  Future<void> _pushSystemInventory(String baseUrl, String token, int deviceId) async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      try {
+        final discoverResp = await http
+            .get(Uri.parse('http://127.0.0.1:8002/system/discover'))
+            .timeout(const Duration(seconds: 10));
+        if (discoverResp.statusCode != 200) return;
+
+        final inventory = jsonDecode(discoverResp.body) as Map<String, dynamic>;
+        await http.put(
+          Uri.parse('$baseUrl/devices/$deviceId/inventory'),
+          headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+          body: jsonEncode(inventory),
+        );
+        debugPrint('[Bootstrap] System inventory pushed for device $deviceId');
+        return;
+      } catch (e) {
+        if (attempt == 4) {
+          debugPrint('[Bootstrap] Inventory push skipped after retries: $e');
+          return;
+        }
+        await Future.delayed(const Duration(seconds: 4));
+      }
     }
   }
 
