@@ -8,6 +8,7 @@ import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/features/dashboard/views/home_dashboard.dart';
 import 'package:neurodesk/features/chat/views/chat_screen.dart';
 import 'package:neurodesk/features/history/views/history_screen.dart';
+import 'package:neurodesk/features/tools/views/tools_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screen.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
 
@@ -53,6 +54,7 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
   final List<Widget> _screens = [
     const HomeDashboard(),
     const ChatScreen(),
+    const ToolsScreen(),
     const HistoryScreen(),
     const ProfileScreen(),
   ];
@@ -71,6 +73,25 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
             child: IndexedStack(index: _currentIndex, children: _screens),
           ),
         ),
+        // Quick way into Chat from Home; it slides away on the other tabs.
+        floatingActionButton: AnimatedScale(
+          scale: _currentIndex == 0 ? 1 : 0,
+          duration: kAnimFast,
+          curve: Curves.easeOutBack,
+          child: FloatingActionButton(
+            heroTag: 'home_chat_fab',
+            tooltip: 'Chat',
+            backgroundColor: AppTheme.primaryBlue,
+            foregroundColor: Colors.white,
+            onPressed: _currentIndex == 0
+                ? () {
+                    setState(() => _currentIndex = 1);
+                    _tabFade.forward(from: 0);
+                  }
+                : null,
+            child: const Icon(Icons.chat_bubble),
+          ),
+        ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _currentIndex,
           animationDuration: kAnimMedium,
@@ -84,6 +105,7 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
           destinations: const [
             NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
             NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Chat'),
+            NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: 'Tools'),
             NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_toggle_off), label: 'History'),
             NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
           ],

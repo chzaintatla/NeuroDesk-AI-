@@ -1,4 +1,3 @@
-import 'package:neurodesk/features/tools/views/tools_screen.dart';
 import 'package:neurodesk/features/tools/views/apps_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 import 'package:flutter/material.dart';
@@ -118,15 +117,6 @@ class ProfileScreen extends ConsumerWidget {
                                   'Schedules',
                                   onTap: () {
                                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()));
-                                  },
-                                ),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                                _buildMenuTile(
-                                  context,
-                                  Icons.handyman_outlined,
-                                  'Desktop Tools',
-                                  onTap: () {
-                                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ToolsScreen()));
                                   },
                                 ),
                                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
