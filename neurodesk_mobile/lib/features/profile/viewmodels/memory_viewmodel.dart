@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 
 class MemoryModel {
   final int id;
@@ -30,7 +30,7 @@ class MemoryViewModel extends Notifier<AsyncValue<List<MemoryModel>>> {
 
   Future<void> _fetchMemories(String query) async {
     try {
-      final response = await apiClient.get('/memory/search?query=\$query');
+      final response = await apiClient.get('/memory/search?query=${Uri.encodeQueryComponent(query)}');
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data['results'];
         final memories = data.map((json) => MemoryModel.fromJson(json)).toList();

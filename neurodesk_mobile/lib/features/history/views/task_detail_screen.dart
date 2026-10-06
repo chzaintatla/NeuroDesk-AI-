@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
+import 'package:neurodesk/core/theme.dart';
 
-import 'package:neurodesk_mobile/features/history/viewmodels/history_viewmodel.dart';
+import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
 
 class TaskDetailScreen extends StatelessWidget {
   final CommandModel? command;

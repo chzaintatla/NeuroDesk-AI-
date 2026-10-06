@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void _logReport(String message) {

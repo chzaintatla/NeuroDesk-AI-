@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/auth/viewmodels/auth_viewmodel.dart';
-import 'package:neurodesk_mobile/features/auth/views/login_screen.dart';
-import 'package:neurodesk_mobile/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
+import 'package:neurodesk/features/auth/views/login_screen.dart';
+import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
 
 class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String email;
@@ -20,6 +21,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   Timer? _timer;
   int _secondsLeft = _resendCooldown; // a code was just sent when this screen opened
   bool _resending = false;
+  int _failures = 0;
 
   @override
   void initState() {
@@ -51,9 +53,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     setState(() => _resending = false);
     if (error == null) {
       _startCooldown();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A new code has been sent to your email.')));
+      showStatusSnackBar(context, 'A new code has been sent to your email.');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showStatusSnackBar(context, error, kind: StatusKind.failed);
     }
   }
 
@@ -62,11 +64,12 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     if (otp.isNotEmpty) {
       final success = await ref.read(authViewModelProvider.notifier).verifyOtp(widget.email, otp);
       if (success && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Email verified! Please login.')));
+        showStatusSnackBar(context, 'Email verified! Please login.');
         Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
       } else if (mounted) {
         final error = ref.read(authViewModelProvider).error;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'Verification failed')));
+        setState(() => _failures++);
+        showStatusSnackBar(context, error ?? 'Verification failed', kind: StatusKind.failed);
       }
     }
   }
@@ -83,23 +86,32 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
-      body: Padding(
+      body: Stack(
+        children: [
+        const Positioned.fill(child: AnimatedBackdrop()),
+        Padding(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+          children: staggerList([
+            Center(child: ScaleIn(child: Floating(child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.1), shape: BoxShape.circle),
+              child: const Icon(Icons.mark_email_read_outlined, size: 48, color: AppTheme.primaryBlue),
+            )))),
+            const SizedBox(height: 24),
             Text('Enter OTP', style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32)),
             const SizedBox(height: 8),
             Text('We sent a verification code to ${widget.email}', style: Theme.of(context).textTheme.bodyMedium),
             const SizedBox(height: 32),
-            TextFormField(
+            Shake(trigger: _failures, child: TextFormField(
               controller: _otpController,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 hintText: '123456',
                 prefixIcon: Icon(Icons.security),
               ),
-            ),
+            )),
             const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
@@ -123,8 +135,10 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                 ),
               ),
             ),
-          ],
+          ]),
         ),
+      ),
+        ],
       ),
     ));
   }

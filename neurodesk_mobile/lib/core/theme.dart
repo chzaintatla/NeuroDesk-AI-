@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'animations.dart';
 
 class AppTheme {
   static const Color primaryBlue = Color(0xFF0052FF);
@@ -13,6 +14,7 @@ class AppTheme {
     return ThemeData(
       primaryColor: primaryBlue,
       scaffoldBackgroundColor: backgroundWhite,
+      pageTransitionsTheme: kNeuroPageTransitions,
       colorScheme: const ColorScheme.light(
         primary: primaryBlue,
         secondary: primaryBlue,

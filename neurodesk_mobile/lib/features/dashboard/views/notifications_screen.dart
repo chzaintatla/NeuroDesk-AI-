@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/dashboard/viewmodels/notifications_viewmodel.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});

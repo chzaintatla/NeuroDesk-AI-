@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
-import 'package:neurodesk_mobile/core/network/network_config.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/auth/views/login_screen.dart';
+import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/core/network/network_config.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/features/auth/views/login_screen.dart';
 
 class ServerConfigScreen extends StatefulWidget {
   /// When true, saving navigates to LoginScreen (used during onboarding).

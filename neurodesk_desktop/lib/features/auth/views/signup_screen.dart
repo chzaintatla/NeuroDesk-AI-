@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/login_viewmodel.dart';
 
@@ -22,14 +23,16 @@ class SignupScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
-      body: Center(
+      body: Stack(children: [
+ const Positioned.fill(child: AnimatedBackdrop()),
+ Center(
         child: Container(
           width: responsive.isWeb ? 500 : double.infinity,
           padding: EdgeInsets.all(responsive.paddingMargin40),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            children: staggerList([
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -95,7 +98,7 @@ class SignupScreen extends ConsumerWidget {
               
               SizedBox(
                 height: responsive.buttonStyle,
-                child: ElevatedButton(
+                child: PressScale(child: ElevatedButton(
                   onPressed: isLoading ? null : () async {
                     final email = emailController.text;
                     final password = passwordController.text;
@@ -131,7 +134,7 @@ class SignupScreen extends ConsumerWidget {
                   child: isLoading
                       ? const CircularProgressIndicator(color: AppTheme.backgroundWhite)
                       : Text('Sign Up', style: TextStyle(fontSize: responsive.fontButton)),
-                ),
+                )),
               ),
               SizedBox(height: responsive.paddingMargin30),
               Row(
@@ -146,10 +149,11 @@ class SignupScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-            ],
+            ]),
           ),
         ),
       ),
+ ]),
     );
   }
 }

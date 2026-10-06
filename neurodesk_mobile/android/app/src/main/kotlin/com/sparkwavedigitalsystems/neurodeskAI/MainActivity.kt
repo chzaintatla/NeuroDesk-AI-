@@ -1,4 +1,4 @@
-package com.neurodesk.neurodesk_mobile
+package com.sparkwavedigitalsystems.neurodeskAI
 
 import io.flutter.embedding.android.FlutterActivity
 

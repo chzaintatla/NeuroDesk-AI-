@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 import 'package:intl/intl.dart';
 
 class CommandModel {

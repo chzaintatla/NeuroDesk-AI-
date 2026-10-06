@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/auth/views/login_screen.dart';
-import 'package:neurodesk_mobile/features/auth/views/otp_verification_screen.dart';
-import 'package:neurodesk_mobile/features/auth/utils/password_validator.dart' show passwordValidationMessage, emailRegExp;
-import 'package:neurodesk_mobile/features/auth/viewmodels/auth_viewmodel.dart';
-import 'package:neurodesk_mobile/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/features/auth/views/login_screen.dart';
+import 'package:neurodesk/features/auth/views/otp_verification_screen.dart';
+import 'package:neurodesk/features/auth/utils/password_validator.dart' show passwordValidationMessage, emailRegExp;
+import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
+import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -89,11 +90,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ),
         ),
       ),
-      body: SingleChildScrollView(
+      body: Stack(
+        children: [
+        const Positioned.fill(child: AnimatedBackdrop()),
+        SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+          children: staggerList([
             const SizedBox(height: 16),
             Text(
               'Create Account',
@@ -187,7 +191,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               ],
             ),
             const SizedBox(height: 32),
-            SizedBox(
+            PressScale(child: SizedBox(
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: _agreedToTerms && !authState.isLoading ? _register : null,
@@ -195,7 +199,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text('Register', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
-            ),
+            )),
             const SizedBox(height: 32),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -214,8 +218,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 ),
               ],
             ),
-          ],
+          ]),
         ),
+      ),
+        ],
       ),
     ));
   }

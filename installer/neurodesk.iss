@@ -19,7 +19,7 @@
 AppId={{2E5D6CEC-CC99-441E-B66C-B2F69A7D10E8}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppPublisher=NeuroDesk AI
+AppPublisher=Sparkwave Digital Systems
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -66,11 +67,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
-      body: Center(
+      body: Stack(children: [
+ const Positioned.fill(child: AnimatedBackdrop()),
+ Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Image.asset('assets/images/applogo.png', width: 120, height: 120),
+          children: staggerList([
+            ScaleIn(child: PulseGlow(color: AppTheme.primaryBlue, child: Image.asset('assets/images/applogo.png', width: 120, height: 120))),
             SizedBox(height: responsive.paddingMargin20),
             Text(
               'NeuroDesk AI',
@@ -95,9 +98,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
             ),
             SizedBox(height: responsive.paddingMargin15),
             Text(_status, style: TextStyle(fontSize: responsive.baseFontSize, color: AppTheme.textLight)),
-          ],
+          ]),
         ),
       ),
+ ]),
     );
   }
 }

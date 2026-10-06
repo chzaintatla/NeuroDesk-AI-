@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/login_viewmodel.dart';
 
@@ -21,19 +22,21 @@ class LoginScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
-      body: Center(
+      body: Stack(children: [
+ const Positioned.fill(child: AnimatedBackdrop()),
+ Center(
         child: Container(
           width: responsive.isWeb ? 500 : double.infinity,
           padding: EdgeInsets.all(responsive.paddingMargin40),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            children: staggerList([
               // Logo and Title
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.asset('assets/images/applogo.png', width: responsive.iconSize1, height: responsive.iconSize1),
+                  ScaleIn(child: Image.asset('assets/images/applogo.png', width: responsive.iconSize1, height: responsive.iconSize1)),
                   SizedBox(width: responsive.paddingMargin8),
                   Text(
                     'NeuroDesk AI',
@@ -110,7 +113,7 @@ class LoginScreen extends ConsumerWidget {
               // Login Button
               SizedBox(
                 height: responsive.buttonStyle,
-                child: ElevatedButton(
+                child: PressScale(child: ElevatedButton(
                   onPressed: isLoading ? null : () async {
                     final email = emailController.text;
                     final password = passwordController.text;
@@ -134,7 +137,7 @@ class LoginScreen extends ConsumerWidget {
                   child: isLoading
                       ? const CircularProgressIndicator(color: AppTheme.backgroundWhite)
                       : Text('Login', style: TextStyle(fontSize: responsive.fontButton)),
-                ),
+                )),
               ),
               SizedBox(height: responsive.paddingMargin30),
               
@@ -176,10 +179,11 @@ class LoginScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-            ],
+            ]),
           ),
         ),
       ),
+ ]),
     );
   }
 

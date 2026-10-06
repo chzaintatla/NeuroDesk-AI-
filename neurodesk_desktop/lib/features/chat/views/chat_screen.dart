@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../../../core/network/websocket_service.dart';
 import '../viewmodels/chat_viewmodel.dart';
@@ -129,7 +130,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     itemBuilder: (context, index) {
                       final msg = messages[index];
                       if (msg.isUser) {
-                        return Padding(
+                        return FadeSlideIn(key: ValueKey('u$index'), offset: const Offset(36, 0), duration: kAnimFast * 1.5, child: Padding(
                           padding: const EdgeInsets.only(bottom: 20),
                           child: Align(
                             alignment: Alignment.centerRight,
@@ -151,9 +152,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               ),
                             ),
                           ),
-                        );
+                        ));
                       } else {
-                        return Padding(
+                        return FadeSlideIn(key: ValueKey('a$index'), offset: const Offset(-36, 0), duration: kAnimFast * 1.5, child: Padding(
                           padding: const EdgeInsets.only(bottom: 20),
                           child: Align(
                             alignment: Alignment.centerLeft,
@@ -212,8 +213,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                                 children: [
                                                   Row(
                                                     children: [
-                                                      Icon(msg.taskStatus == 'Completed' ? Icons.check_circle : (msg.taskStatus == 'Failed' ? Icons.error : Icons.sync),
-                                                           color: msg.taskStatus == 'Failed' ? Colors.red : AppTheme.successGreen, size: 12),
+                                                      AnimatedStatusIcon(kind: statusKindOf(msg.taskStatus), size: 18),
                                                       const SizedBox(width: 4),
                                                       Text(msg.taskStatus ?? 'Pending',
                                                            style: TextStyle(color: msg.taskStatus == 'Failed' ? Colors.red : AppTheme.successGreen, fontSize: 10)),
@@ -233,7 +233,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               ],
                             ),
                           ),
-                        );
+                        ));
                       }
                     },
                   ),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/profile/viewmodels/memory_viewmodel.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/features/profile/viewmodels/memory_viewmodel.dart';
 
 class NeuroMemoryScreen extends ConsumerWidget {
   const NeuroMemoryScreen({super.key});
@@ -28,7 +28,7 @@ class NeuroMemoryScreen extends ConsumerWidget {
         onRefresh: () => ref.read(memoryViewModelProvider.notifier).refresh(),
         child: memoryState.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, s) => Center(child: Text('Error: \$e', style: const TextStyle(color: Colors.red))),
+          error: (e, s) => Center(child: Text('Error: $e', style: const TextStyle(color: Colors.red))),
           data: (memories) {
             if (memories.isEmpty) {
               return const Center(child: Text('No memory stored yet.'));

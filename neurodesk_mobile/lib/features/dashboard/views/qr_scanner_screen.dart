@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
-import 'package:neurodesk_mobile/core/network/network_config.dart';
-import 'package:neurodesk_mobile/core/network/websocket_service.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/main_layout.dart';
+import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/core/network/network_config.dart';
+import 'package:neurodesk/core/network/websocket_service.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/features/dashboard/views/main_layout.dart';
 
 class QRScannerScreen extends ConsumerStatefulWidget {
   const QRScannerScreen({super.key});

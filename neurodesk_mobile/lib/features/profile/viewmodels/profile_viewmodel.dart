@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 
 class UserProfile {
   final int id;
@@ -39,7 +39,7 @@ class ProfileViewModel extends Notifier<AsyncValue<UserProfile?>> {
 
   Future<bool> updateProfile(String newName) async {
     try {
-      final response = await apiClient.put('/auth/update-profile?name=\$newName');
+      final response = await apiClient.put('/auth/update-profile?name=${Uri.encodeQueryComponent(newName)}');
       if (response.statusCode == 200) {
         _fetchProfile(); // refresh data
         return true;

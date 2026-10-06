@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/task_history_viewmodel.dart';
 
@@ -128,7 +129,7 @@ class TaskHistoryScreen extends ConsumerWidget {
 
     return Row(
       children: [
-        Icon(icon, color: statusColor),
+        AnimatedStatusIcon(kind: statusKindOf(cmd.status), size: 24),
         const SizedBox(width: 16),
         Expanded(
           child: Row(

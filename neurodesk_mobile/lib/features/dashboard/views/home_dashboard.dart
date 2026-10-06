@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/notifications_screen.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/desktop_pairing_screen.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/qr_scanner_screen.dart';
-import 'package:neurodesk_mobile/features/dashboard/viewmodels/dashboard_viewmodel.dart';
-import 'package:neurodesk_mobile/features/dashboard/viewmodels/device_viewmodel.dart';
-import 'package:neurodesk_mobile/features/history/viewmodels/history_viewmodel.dart';
-import 'package:neurodesk_mobile/features/profile/viewmodels/profile_viewmodel.dart';
-import 'package:neurodesk_mobile/core/network/websocket_service.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/features/dashboard/views/notifications_screen.dart';
+import 'package:neurodesk/features/dashboard/views/desktop_pairing_screen.dart';
+import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
+import 'package:neurodesk/features/dashboard/viewmodels/dashboard_viewmodel.dart';
+import 'package:neurodesk/features/dashboard/viewmodels/device_viewmodel.dart';
+import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
+import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
+import 'package:neurodesk/core/network/websocket_service.dart';
 
 Future<void> _confirmEmergencyStop(BuildContext context, int deviceId) async {
   final confirmed = await showDialog<bool>(
@@ -95,7 +96,7 @@ class HomeDashboard extends ConsumerWidget {
           padding: const EdgeInsets.all(24.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: staggerList([
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -252,11 +253,15 @@ class HomeDashboard extends ConsumerWidget {
                   return Column(
                     children: [
                       for (int i = 0; i < recentTasks.length; i++) ...[
-                        _buildTaskItem(
-                          recentTasks[i].command, 
-                          recentTasks[i].formattedTime, 
-                          recentTasks[i].status == 'completed' ? Icons.check_circle : Icons.access_time, 
-                          recentTasks[i].status == 'completed' ? AppTheme.successGreen : Colors.orange
+                        FadeSlideIn.stagger(
+                          index: i,
+                          offset: const Offset(24, 0),
+                          child: _buildTaskItem(
+                            recentTasks[i].command,
+                            recentTasks[i].formattedTime,
+                            recentTasks[i].status == 'completed' ? Icons.check_circle : Icons.access_time,
+                            recentTasks[i].status == 'completed' ? AppTheme.successGreen : Colors.orange,
+                          ),
                         ),
                         if (i < recentTasks.length - 1)
                           const Divider(height: 1, color: Color(0xFFE2E8F0)),
@@ -350,7 +355,7 @@ class HomeDashboard extends ConsumerWidget {
               },
             ),
             const SizedBox(height: 32),
-            ],
+            ]),
           ),
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/apps_viewmodel.dart';
 
@@ -152,7 +153,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
         separatorBuilder: (_, __) => const Divider(height: 1, color: AppTheme.borderGrey),
         itemBuilder: (context, i) {
           final app = filtered[i];
-          return ListTile(
+          return FadeSlideIn.stagger(index: i, offset: const Offset(20, 0), child: HoverLift(lift: 1, child: ListTile(
             leading: const Icon(Icons.apps, color: AppTheme.primaryBlue),
             title: Text(app.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             subtitle: Text(
@@ -164,7 +165,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
               tooltip: 'Open',
               onPressed: () => ref.read(appsProvider.notifier).openApp(app.name),
             ),
-          );
+          )));
         },
       ),
     );
@@ -195,7 +196,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
         separatorBuilder: (_, __) => const Divider(height: 1, color: AppTheme.borderGrey),
         itemBuilder: (context, i) {
           final proc = filtered[i];
-          return ListTile(
+          return FadeSlideIn.stagger(index: i, offset: const Offset(20, 0), child: HoverLift(lift: 1, child: ListTile(
             leading: Container(
               width: 36,
               height: 36,
@@ -216,7 +217,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
               tooltip: 'Close / Kill',
               onPressed: () => _confirmKill(context, proc),
             ),
-          );
+          )));
         },
       ),
     );

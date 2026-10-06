@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/auth/views/splash_screen.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/notifications/notification_service.dart';
+import 'package:neurodesk/features/auth/views/splash_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.instance.init();
   runApp(const ProviderScope(child: NeuroDeskApp()));
 }
 

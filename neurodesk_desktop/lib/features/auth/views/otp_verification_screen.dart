@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/login_viewmodel.dart';
 
@@ -72,14 +73,16 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
-      body: Center(
+      body: Stack(children: [
+ const Positioned.fill(child: AnimatedBackdrop()),
+ Center(
         child: Container(
           width: responsive.isWeb ? 500 : double.infinity,
           padding: EdgeInsets.all(responsive.paddingMargin40),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            children: staggerList([
               Icon(Icons.mark_email_read, size: responsive.iconSize1 * 1.5, color: AppTheme.primaryBlue),
               SizedBox(height: responsive.paddingMargin20),
               Text(
@@ -121,7 +124,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
               
               SizedBox(
                 height: responsive.buttonStyle,
-                child: ElevatedButton(
+                child: PressScale(child: ElevatedButton(
                   onPressed: isLoading ? null : () async {
                     final otp = otpController.text.trim();
                     if (otp.length != 6) {
@@ -144,7 +147,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                   child: isLoading
                       ? const CircularProgressIndicator(color: AppTheme.backgroundWhite)
                       : Text('Verify & Continue', style: TextStyle(fontSize: responsive.fontButton)),
-                ),
+                )),
               ),
               SizedBox(height: responsive.paddingMargin15),
               TextButton(
@@ -158,10 +161,11 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                   style: TextStyle(fontSize: responsive.baseFontSize),
                 ),
               ),
-            ],
+            ]),
           ),
         ),
       ),
+ ]),
     );
   }
 }

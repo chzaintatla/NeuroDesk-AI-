@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/core/network/websocket_service.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/core/notifications/notification_service.dart';
+import 'package:neurodesk/core/network/websocket_service.dart';
 import '../viewmodels/chat_viewmodel.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -57,11 +59,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             : output;
         ref.read(chatViewModelProvider.notifier)
             .updateLastTaskStatus(displayStatus, displayOutput, commandId: commandId);
+        NotificationService.instance.show(
+          status == 'completed' ? 'Task completed' : 'Task ${displayStatus.toLowerCase()}',
+          output.isNotEmpty ? output : 'Your computer finished the task.',
+        );
       } else if (type == 'confirm_required') {
         final commandId = payload['command_id'] as int?;
         final commandText = payload['command_text'] as String? ?? 'destructive operation';
         if (commandId != null) {
           ref.read(chatViewModelProvider.notifier).showConfirmPrompt(commandId, commandText);
+          NotificationService.instance.show('Confirm action', commandText);
         }
       } else if (type == 'clarification') {
         final commandId = payload['command_id'] as int?;
@@ -79,6 +86,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (commandId != null && requestId != null) {
           ref.read(chatViewModelProvider.notifier)
               .showPermissionPrompt(requestId, commandId, category, riskLevel, commandText);
+          NotificationService.instance.show('Approval needed', commandText);
         }
       } else if (type == 'permission.response') {
         final decision = payload['decision'] as String? ?? 'denied';
@@ -215,11 +223,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final msg = messages[index];
-                      if (msg.isUser) return _buildUserMessage(msg);
-                      if (msg.isTask) return _buildTaskMessage(msg);
-                      return _buildSystemMessage(
-                        msg,
-                        isLoading: index == messages.length - 1 && vm.isLoading,
+                      if (msg.isUser) {
+                        return FadeSlideIn(
+                          key: ValueKey('u$index'),
+                          offset: const Offset(36, 0),
+                          duration: kAnimFast * 1.5,
+                          child: _buildUserMessage(msg),
+                        );
+                      }
+                      if (msg.isTask) {
+                        return FadeSlideIn(key: ValueKey('t$index'), duration: kAnimFast * 1.5, child: _buildTaskMessage(msg));
+                      }
+                      return FadeSlideIn(
+                        key: ValueKey('s$index'),
+                        offset: const Offset(-36, 0),
+                        duration: kAnimFast * 1.5,
+                        child: _buildSystemMessage(
+                          msg,
+                          isLoading: index == messages.length - 1 && vm.isLoading,
+                        ),
                       );
                     },
                   ),
@@ -329,11 +351,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryBlue),
-                  ),
+                  const TypingDots(color: AppTheme.primaryBlue, size: 6),
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text('Thinking...', style: TextStyle(color: AppTheme.textLight, fontStyle: FontStyle.italic)),
@@ -363,9 +381,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         ? Colors.deepOrange
                         : Colors.blue;
 
+    final isActiveTaskState = msg.taskStatus == 'Completed' ||
+        msg.taskStatus == 'Failed' ||
+        msg.taskStatus == 'Running' ||
+        msg.taskStatus == 'Pending' ||
+        msg.taskStatus == null;
+
     return Align(
       alignment: Alignment.centerLeft,
-      child: Container(
+      child: AnimatedContainer(
+        duration: kAnimMedium,
+        curve: Curves.easeOut,
         margin: const EdgeInsets.only(bottom: 12, right: 8),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -387,7 +413,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.terminal, color: statusColor, size: 14),
+                if (isActiveTaskState)
+                  AnimatedStatusIcon(kind: statusKindOf(msg.taskStatus), size: 20)
+                else
+                  Icon(Icons.terminal, color: statusColor, size: 14),
                 const SizedBox(width: 6),
                 Text('Desktop Task',
                     style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 12)),
@@ -398,8 +427,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     color: statusColor.withOpacity(0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(msg.taskStatus ?? 'Pending',
-                      style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold)),
+                  child: AnimatedSwitcher(duration: kAnimFast, child: Text(msg.taskStatus ?? 'Pending', key: ValueKey(msg.taskStatus),
+                      style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold))),
                 ),
               ],
             ),

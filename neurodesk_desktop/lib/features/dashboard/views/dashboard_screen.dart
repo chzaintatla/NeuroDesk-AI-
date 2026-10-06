@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
 import '../../agent/viewmodels/agent_provider.dart';
@@ -47,7 +48,7 @@ class DashboardScreen extends ConsumerWidget {
         padding: EdgeInsets.all(responsive.paddingMargin30),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+          children: staggerList([
             // Header
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -144,12 +145,12 @@ class DashboardScreen extends ConsumerWidget {
                     crossAxisSpacing: 16,
                     childAspectRatio: 2.5,
                     children: [
-                      _metricCard('CPU Usage', stats.cpuUsage, Icons.memory, AppTheme.primaryBlue),
-                      _metricCard('Memory', stats.memoryUsage, Icons.storage, Colors.purple),
-                      _metricCard('Agent Status', agentState.isRunning ? 'Running' : 'Stopped',
-                          Icons.bolt, agentState.isRunning ? AppTheme.successGreen : Colors.red),
-                      _metricCard('WS Connected', agentState.deviceId != null ? 'Yes' : 'No',
-                          Icons.wifi, agentState.deviceId != null ? AppTheme.successGreen : Colors.orange),
+                      FadeSlideIn.stagger(index: 1, child: HoverLift(child: _metricCard('CPU Usage', stats.cpuUsage, Icons.memory, AppTheme.primaryBlue))),
+                      FadeSlideIn.stagger(index: 2, child: HoverLift(child: _metricCard('Memory', stats.memoryUsage, Icons.storage, Colors.purple))),
+                      FadeSlideIn.stagger(index: 3, child: HoverLift(child: _metricCard('Agent Status', agentState.isRunning ? 'Running' : 'Stopped',
+                          Icons.bolt, agentState.isRunning ? AppTheme.successGreen : Colors.red))),
+                      FadeSlideIn.stagger(index: 4, child: HoverLift(child: _metricCard('WS Connected', agentState.deviceId != null ? 'Yes' : 'No',
+                          Icons.wifi, agentState.deviceId != null ? AppTheme.successGreen : Colors.orange))),
                     ],
                   );
                 },
@@ -163,17 +164,17 @@ class DashboardScreen extends ConsumerWidget {
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(flex: 3, child: _quickActions(context, ref)),
+                      Expanded(flex: 3, child: FadeSlideIn(delay: const Duration(milliseconds: 350), child: _quickActions(context, ref))),
                       SizedBox(width: responsive.paddingMargin30),
-                      Expanded(flex: 2, child: _systemOverview(ref, responsive)),
+                      Expanded(flex: 2, child: FadeSlideIn(delay: const Duration(milliseconds: 450), child: _systemOverview(ref, responsive))),
                     ],
                   )
                 : Column(children: [
-                    _quickActions(context, ref),
+                    FadeSlideIn(delay: const Duration(milliseconds: 350), child: _quickActions(context, ref)),
                     SizedBox(height: responsive.paddingMargin30),
-                    _systemOverview(ref, responsive),
+                    FadeSlideIn(delay: const Duration(milliseconds: 450), child: _systemOverview(ref, responsive)),
                   ]),
-          ],
+          ]),
         ),
       ),
     );

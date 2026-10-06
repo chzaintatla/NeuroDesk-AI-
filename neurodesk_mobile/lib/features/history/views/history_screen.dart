@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/history/viewmodels/history_viewmodel.dart';
-import 'package:neurodesk_mobile/features/history/views/task_detail_screen.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
+import 'package:neurodesk/features/history/views/task_detail_screen.dart';
 
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
@@ -63,7 +64,7 @@ class HistoryScreen extends ConsumerWidget {
                 onRefresh: () => ref.read(historyViewModelProvider.notifier).refresh(),
                 child: historyState.when(
                   loading: () => const Center(child: CircularProgressIndicator()),
-                  error: (e, s) => Center(child: Text('Error: \$e', style: const TextStyle(color: Colors.red))),
+                  error: (e, s) => Center(child: Text('Error: $e', style: const TextStyle(color: Colors.red))),
                   data: (commands) {
                     if (commands.isEmpty) {
                       return const Center(child: Text('No command history found.'));
@@ -107,13 +108,16 @@ class HistoryScreen extends ConsumerWidget {
                           }
                         }
 
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildSectionHeader(key),
-                            _buildHistoryCard(rows),
-                            const SizedBox(height: 24),
-                          ],
+                        return FadeSlideIn.stagger(
+                          index: index,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildSectionHeader(key),
+                              _buildHistoryCard(rows),
+                              const SizedBox(height: 24),
+                            ],
+                          ),
                         );
                       },
                     );
@@ -170,10 +174,10 @@ class HistoryScreen extends ConsumerWidget {
                 color: iconBgColor,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(iconData, color: iconColor ?? Colors.white, size: 20),
+              child: AnimatedSwitcher(duration: kAnimMedium, transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c), child: Icon(iconData, key: ValueKey(iconData), color: iconColor ?? Colors.white, size: 20)),
             )
           else
-            Icon(iconData, color: iconColor, size: 32),
+            AnimatedSwitcher(duration: kAnimMedium, transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c), child: Icon(iconData, key: ValueKey(iconData), color: iconColor, size: 32)),
           const SizedBox(width: 16),
           Expanded(
             child: Text(

@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 import 'package:intl/intl.dart';
 
 class NotificationModel {
@@ -30,11 +30,11 @@ class NotificationModel {
       final now = DateTime.now();
       final diff = now.difference(date);
       if (diff.inMinutes < 60) {
-        return '\${diff.inMinutes}m ago';
+        return '${diff.inMinutes}m ago';
       } else if (diff.inHours < 24) {
-        return '\${diff.inHours}h ago';
+        return '${diff.inHours}h ago';
       } else {
-        return '\${diff.inDays}d ago';
+        return '${diff.inDays}d ago';
       }
     } catch (e) {
       return '';
@@ -71,7 +71,7 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
 
   Future<void> markAsRead(int id) async {
     try {
-      await apiClient.put('/notifications/read?notification_id=\$id');
+      await apiClient.put('/notifications/read?notification_id=$id');
       await _fetchNotifications();
     } catch (e) {
       // Ignore

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
+import 'package:neurodesk/core/theme.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});

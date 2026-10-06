@@ -1,14 +1,15 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
-import 'package:neurodesk_mobile/core/network/network_config.dart';
-import 'package:neurodesk_mobile/features/auth/views/onboarding_screen.dart';
-import 'package:neurodesk_mobile/features/auth/views/login_screen.dart';
-import 'package:neurodesk_mobile/features/auth/views/server_config_screen.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/main_layout.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/qr_scanner_screen.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/core/network/network_config.dart';
+import 'package:neurodesk/features/auth/views/onboarding_screen.dart';
+import 'package:neurodesk/features/auth/views/login_screen.dart';
+import 'package:neurodesk/features/auth/views/server_config_screen.dart';
+import 'package:neurodesk/features/dashboard/views/main_layout.dart';
+import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -83,16 +84,24 @@ class _SplashScreenState extends State<SplashScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.cardDark,
-      body: SafeArea(
+      body: Stack(
+        children: [
+        const Positioned.fill(child: AnimatedBackdrop()),
+        SafeArea(
         child: Column(
           children: [
             const Spacer(flex: 2),
-            Image.asset(
-              'assets/images/app_logo.png',
-              height: 180,
+            ScaleIn(
+              child: PulseGlow(
+                color: AppTheme.primaryBlue,
+                child: Image.asset(
+                  'assets/images/app_logo.png',
+                  height: 180,
+                ),
+              ),
             ),
             const SizedBox(height: 32),
-            Row(
+            FadeSlideIn(delay: const Duration(milliseconds: 350), child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
@@ -110,14 +119,17 @@ class _SplashScreenState extends State<SplashScreen> {
                       ),
                 ),
               ],
-            ),
+            )),
             const SizedBox(height: 16),
-            Text(
-              'Think. Command. Done.',
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    color: Colors.white,
-                    fontSize: 20,
-                  ),
+            FadeSlideIn(
+              delay: const Duration(milliseconds: 600),
+              child: Text(
+                'Think. Command. Done.',
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: Colors.white,
+                      fontSize: 20,
+                    ),
+              ),
             ),
             const Spacer(flex: 3),
             SizedBox(
@@ -134,6 +146,8 @@ class _SplashScreenState extends State<SplashScreen> {
             const SizedBox(height: 64),
           ],
         ),
+      ),
+        ],
       ),
     );
   }

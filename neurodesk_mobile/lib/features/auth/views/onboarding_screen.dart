@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/auth/views/login_screen.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/features/auth/views/login_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -49,13 +50,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       mainAxisSize: MainAxisSize.min,
       children: List.generate(
         _onboardingData.length,
-        (index) => Container(
+        (index) => AnimatedContainer(
+          duration: kAnimMedium,
+          curve: Curves.easeOutCubic,
           margin: const EdgeInsets.symmetric(horizontal: 4),
-          width: 8,
+          width: _currentPage == index ? 24 : 8,
           height: 8,
           decoration: BoxDecoration(
             color: _currentPage == index ? AppTheme.primaryBlue : const Color(0xFFD1D5DB),
-            shape: BoxShape.circle,
+            borderRadius: BorderRadius.circular(8),
           ),
         ),
       ),
@@ -72,19 +75,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           if (_onboardingData[index].containsKey('image'))
             Expanded(
               child: Center(
-                child: Image.asset(
+                child: ScaleIn(child: Floating(child: Image.asset(
                   _onboardingData[index]['image']!,
                   fit: BoxFit.contain,
-                ),
+                ))),
               ),
             ),
           const SizedBox(height: 48),
-          _buildCenteredTitle(_onboardingData[index]['title']!),
+          FadeSlideIn(delay: const Duration(milliseconds: 150), child: _buildCenteredTitle(_onboardingData[index]['title']!)),
           const SizedBox(height: 16),
-          Text(
-            _onboardingData[index]['description']!,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 16),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 280),
+            child: Text(
+              _onboardingData[index]['description']!,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 16),
+            ),
           ),
           const Spacer(),
         ],
@@ -135,14 +141,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     child: const Text('Skip', style: TextStyle(color: AppTheme.textDark, fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
                   _buildDots(),
-                  ElevatedButton(
+                  PressScale(child: ElevatedButton(
                     onPressed: _nextPage,
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                     ),
                     child: Text(_currentPage == _onboardingData.length - 1 ? 'Get Started' : 'Next', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  ),
+                  )),
                 ],
               ),
             ),

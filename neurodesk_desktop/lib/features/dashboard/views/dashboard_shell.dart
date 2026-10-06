@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 
 class DashboardShell extends ConsumerWidget {
@@ -22,13 +23,13 @@ class DashboardShell extends ConsumerWidget {
       body: Row(
         children: [
           // Sidebar
-          if (responsive.screenWidth > 800) _buildSidebar(context, responsive),
+          if (responsive.screenWidth > 800) FadeSlideIn(offset: const Offset(-48, 0), child: _buildSidebar(context, responsive)),
           
           // Main Content Area
           Expanded(
             child: Column(
               children: [
-                _buildTopBar(context, responsive),
+                FadeSlideIn(offset: const Offset(0, -16), child: _buildTopBar(context, responsive)),
                 Expanded(
                   child: Container(
                     color: const Color(0xFFF8F9FA), // Slightly off-white background for content
@@ -190,8 +191,15 @@ class DashboardShell extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: isSelected ? AppTheme.secondaryBlue : Colors.transparent,
+      child: AnimatedContainer(
+        duration: kAnimFast,
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: isSelected ? AppTheme.secondaryBlue : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: ListTile(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -215,6 +223,7 @@ class DashboardShell extends ConsumerWidget {
           dense: true,
           onTap: () => context.go(path),
         ),
+      ),
       ),
     );
   }

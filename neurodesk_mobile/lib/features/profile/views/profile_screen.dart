@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/core/network/network_config.dart';
-import 'package:neurodesk_mobile/core/network/api_client.dart';
-import 'package:neurodesk_mobile/features/auth/views/login_screen.dart';
-import 'package:neurodesk_mobile/features/auth/views/server_config_screen.dart';
-import 'package:neurodesk_mobile/features/profile/views/neuro_memory_screen.dart';
-import 'package:neurodesk_mobile/features/profile/views/about_screen.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/notifications_screen.dart';
-import 'package:neurodesk_mobile/features/profile/viewmodels/profile_viewmodel.dart';
-import 'package:neurodesk_mobile/features/auth/viewmodels/auth_viewmodel.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/network/network_config.dart';
+import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/features/auth/views/login_screen.dart';
+import 'package:neurodesk/features/auth/views/server_config_screen.dart';
+import 'package:neurodesk/features/profile/views/neuro_memory_screen.dart';
+import 'package:neurodesk/features/profile/views/about_screen.dart';
+import 'package:neurodesk/features/dashboard/views/notifications_screen.dart';
+import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
+import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -23,7 +23,7 @@ class ProfileScreen extends ConsumerWidget {
       backgroundColor: const Color(0xFFF8FAFC),
       body: profileState.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, stack) => Center(child: Text('Error: \$err')),
+        error: (err, stack) => Center(child: Text('Error: $err')),
         data: (user) {
           if (user == null) {
             return const Center(child: Text('User profile not found.'));

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/auth/views/register_screen.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/qr_scanner_screen.dart';
-import 'package:neurodesk_mobile/features/auth/viewmodels/auth_viewmodel.dart';
-import 'package:neurodesk_mobile/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/features/auth/views/register_screen.dart';
+import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
+import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
+import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -17,6 +18,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  int _failures = 0;
 
   @override
   void dispose() {
@@ -37,7 +39,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       );
     } else if (mounted) {
       final error = ref.read(authViewModelProvider).error;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'Login failed')));
+      setState(() => _failures++);
+      showStatusSnackBar(context, error ?? 'Login failed', kind: StatusKind.failed);
     }
   }
 
@@ -52,11 +55,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
-      body: SingleChildScrollView(
+      body: Stack(
+        children: [
+        const Positioned.fill(child: AnimatedBackdrop()),
+        SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+          children: staggerList([
             const SizedBox(height: 16),
             Center(
               child: Row(
@@ -102,7 +108,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             const SizedBox(height: 24),
             Text('Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
             const SizedBox(height: 8),
-            TextFormField(
+            Shake(trigger: _failures, child: TextFormField(
               controller: _passwordController,
               obscureText: _obscurePassword,
               decoration: InputDecoration(
@@ -119,7 +125,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   },
                 ),
               ),
-            ),
+            )),
             const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerRight,
@@ -129,7 +135,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            SizedBox(
+            PressScale(child: SizedBox(
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: authState.isLoading ? null : _login,
@@ -137,7 +143,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ),
-            ),
+            )),
             const SizedBox(height: 32),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -156,8 +162,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ],
             ),
-          ],
+          ]),
         ),
+      ),
+        ],
       ),
     ));
   }

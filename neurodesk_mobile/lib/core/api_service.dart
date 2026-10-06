@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk_mobile/core/network/network_config.dart';
+import 'package:neurodesk/core/network/network_config.dart';
 
 void _logReport(String message) {
   debugPrint('[MOBILE REPORT] $message');

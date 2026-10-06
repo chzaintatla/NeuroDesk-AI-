@@ -3,7 +3,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk_mobile/core/network/network_config.dart';
+import 'package:neurodesk/core/network/network_config.dart';
 
 class WebSocketService {
   WebSocketChannel? _channel;
@@ -41,12 +41,12 @@ class WebSocketService {
           _isConnected = false;
         },
         onError: (error) {
-          debugPrint('WebSocket error: \$error');
+          debugPrint('WebSocket error: $error');
           _isConnected = false;
         },
       );
     } catch (e) {
-      debugPrint('Failed to connect WebSocket: \$e');
+      debugPrint('Failed to connect WebSocket: $e');
       _isConnected = false;
     }
   }

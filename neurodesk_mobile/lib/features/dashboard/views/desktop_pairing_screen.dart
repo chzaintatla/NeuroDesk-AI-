@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:neurodesk_mobile/core/theme.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/main_layout.dart';
-import 'package:neurodesk_mobile/features/dashboard/views/qr_scanner_screen.dart';
-import 'package:neurodesk_mobile/features/dashboard/viewmodels/device_viewmodel.dart';
-import 'package:neurodesk_mobile/core/network/websocket_service.dart';
-import 'package:neurodesk_mobile/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/features/dashboard/views/main_layout.dart';
+import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
+import 'package:neurodesk/features/dashboard/viewmodels/device_viewmodel.dart';
+import 'package:neurodesk/core/network/websocket_service.dart';
+import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
 
 class DesktopPairingScreen extends ConsumerWidget {
   const DesktopPairingScreen({super.key});
@@ -38,7 +38,7 @@ class DesktopPairingScreen extends ConsumerWidget {
             const SizedBox(height: 32),
             devicesState.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, stack) => Center(child: Text('Error: \$err', style: const TextStyle(color: Colors.red))),
+              error: (err, stack) => Center(child: Text('Error: $err', style: const TextStyle(color: Colors.red))),
               data: (devices) {
                 if (devices.isEmpty) {
                   return Container(
@@ -138,7 +138,7 @@ class DesktopPairingScreen extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(device.os, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
                 const SizedBox(height: 4),
-                Text('Last seen: \${device.lastSeen.isNotEmpty ? device.lastSeen : "Unknown"}', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
+                Text('Last seen: ${device.lastSeen.isNotEmpty ? device.lastSeen : "Unknown"}', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
               ],
             ),
           ),
@@ -204,7 +204,7 @@ class DesktopPairingScreen extends ConsumerWidget {
             shape: BoxShape.circle,
           ),
           child: Text(
-            '\$step',
+            '$step',
             style: const TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 12),
           ),
         ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
+import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/onboarding_viewmodel.dart';
 
@@ -51,12 +52,14 @@ class OnboardingScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
-      body: Center(
+      body: Stack(children: [
+ const Positioned.fill(child: AnimatedBackdrop()),
+ Center(
         child: Container(
           width: responsive.isWeb ? 800 : double.infinity, // Constrain width on wide screens
           padding: EdgeInsets.all(responsive.paddingMargin40),
           child: Column(
-            children: [
+            children: staggerList([
               Expanded(
                 child: PageView.builder(
                   controller: pageController,
@@ -90,7 +93,7 @@ class OnboardingScreen extends ConsumerWidget {
               SizedBox(
                 width: double.infinity, // Full width inside the constrained container
                 height: responsive.buttonStyle,
-                child: ElevatedButton(
+                child: PressScale(child: ElevatedButton(
                   onPressed: () {
                     if (currentPage < pages.length - 1) {
                       pageController.nextPage(
@@ -105,12 +108,13 @@ class OnboardingScreen extends ConsumerWidget {
                     currentPage == pages.length - 1 ? "Get Started" : "Next",
                     style: TextStyle(fontSize: responsive.fontButton),
                   ),
-                ),
+                )),
               ),
-            ],
+            ]),
           ),
         ),
       ),
+ ]),
     );
   }
 
