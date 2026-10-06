@@ -68,6 +68,20 @@ class PythonAgentLauncher {
       return true;
     }
 
+    // Installed build: the installer puts NeuroDeskAgent.exe in <app>\agent\
+    // and also starts it at logon. Launch it detached so it keeps running
+    // (and keeps serving the phone) after this window is closed.
+    final installedExe = _join(_join(File(Platform.resolvedExecutable).parent.path, 'agent'), 'NeuroDeskAgent.exe');
+    if (await File(installedExe).exists()) {
+      try {
+        await Process.start(installedExe, const [], mode: ProcessStartMode.detached);
+        debugPrint('[PyAgent] Launched installed agent $installedExe');
+        return _waitUntilHealthy();
+      } on ProcessException catch (e) {
+        debugPrint('[PyAgent] Could not launch installed agent: $e');
+      }
+    }
+
     final dir = await _resolveAgentDir();
     if (dir == null) {
       debugPrint('[PyAgent] Could not locate neurodesk_agent/run_agent.py — '
@@ -96,6 +110,10 @@ class PythonAgentLauncher {
       if (identical(_process, process)) _process = null;
     }));
 
+    return _waitUntilHealthy();
+  }
+
+  Future<bool> _waitUntilHealthy() async {
     for (var i = 0; i < 15; i++) {
       await Future.delayed(const Duration(seconds: 1));
       if (await _isAlreadyRunning()) {

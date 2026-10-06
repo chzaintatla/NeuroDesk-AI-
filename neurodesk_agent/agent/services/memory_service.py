@@ -3,10 +3,17 @@ Simple local JSON-file based memory for the Python agent.
 Stores recent commands and their results so the agent can recall context.
 """
 import json
+import os
+import sys
 from pathlib import Path
 from datetime import datetime
 
-_MEMORY_FILE = Path(__file__).parent.parent.parent / "agent_memory.json"
+if getattr(sys, "frozen", False):
+    # Installed build: the install folder is read-only, keep memory per user.
+    _MEMORY_FILE = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "NeuroDesk" / "agent_memory.json"
+    _MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+else:
+    _MEMORY_FILE = Path(__file__).parent.parent.parent / "agent_memory.json"
 
 
 def _load() -> dict:

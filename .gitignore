@@ -42,3 +42,9 @@ __pycache__/
 # Node
 node_modules/
 temp_pip_inspect/
+
+# Installer build outputs
+neurodesk_agent/build/
+neurodesk_agent/dist/
+installer/output/
+.venv/
