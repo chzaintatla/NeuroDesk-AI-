@@ -1,8 +1,10 @@
+import asyncio
 import json
+from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
+from app.api import schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -14,7 +16,16 @@ from app.services.dispatch_service import redeliver_pending
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)
 
-app = FastAPI(title="NeuroDesk AI", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app):
+    task = asyncio.create_task(schedules.scheduler_loop())  # runs due schedules in the background
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="NeuroDesk AI", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -41,6 +52,7 @@ app.include_router(chat.router)
 app.include_router(files.router)
 app.include_router(permissions.router)
 app.include_router(quick_actions.router)
+app.include_router(schedules.router)
 
 
 def _authenticate_ws(token: Optional[str], device_id: int) -> bool:

@@ -230,3 +230,25 @@ class AuditLog(Base):
     detail = Column(Text, nullable=True)
     result = Column(String, nullable=True)  # allowed | denied | asked
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Schedule(Base):
+    """A task that runs by itself at a set time (once, every day, or on chosen weekdays)."""
+    __tablename__ = "schedules"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    device_id = Column(Integer, ForeignKey("devices.id"))
+    name = Column(String)
+    command = Column(Text, default="")            # natural-language command (AI planner), or empty...
+    action_id = Column(String, nullable=True)     # ...a fixed quick action from /actions/catalog
+    params_json = Column(Text, default="{}")
+    kind = Column(String)                         # once | daily | weekly
+    run_time = Column(String)                     # "HH:MM", the user's local time
+    run_date = Column(String, nullable=True)      # "YYYY-MM-DD" for once
+    days = Column(String, default="")             # "0,2,4" (Monday = 0) for weekly
+    tz_offset_minutes = Column(Integer, default=0)  # the user's local time minus UTC
+    enabled = Column(Integer, default=1)
+    next_run_at = Column(DateTime, nullable=True, index=True)  # UTC
+    last_run_at = Column(DateTime, nullable=True)
+    last_status = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)

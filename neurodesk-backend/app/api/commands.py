@@ -228,6 +228,16 @@ def get_command_history(db: Session = Depends(get_db), current_user: User = Depe
     )
 
 
+@router.get("/{id}/result")
+def get_command_result(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Status and output of one of the user's tasks."""
+    command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
+    if not command:
+        raise HTTPException(status_code=404, detail="Command not found")
+    execution = db.query(TaskExecution).filter(TaskExecution.command_id == id).order_by(TaskExecution.id.desc()).first()
+    return {"command_id": id, "status": command.status, "output": (execution.result if execution else None) or ""}
+
+
 @router.get("/{id}", response_model=CommandOut)
 def get_command(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()

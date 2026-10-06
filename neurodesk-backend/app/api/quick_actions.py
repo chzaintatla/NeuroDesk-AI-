@@ -114,6 +114,47 @@ def _media(label: str, key: str):
     return lambda p: (label, _plan("media", key, key, "", "media_action"))
 
 
+_APP_NAME_OK = re.compile(r"[A-Za-z0-9 ._()+&'\-]{1,80}")
+
+
+def _app_open(p):
+    name = (p.get("name") or "").strip()
+    if not _APP_NAME_OK.fullmatch(name):
+        raise HTTPException(status_code=400, detail="That app name has characters that are not allowed")
+    n = name.replace("'", "''")
+    script = (
+        f"$n='{n}'; "
+        "$app = Get-StartApps | Where-Object { $_.Name -eq $n } | Select-Object -First 1; "
+        'if (-not $app) { $app = Get-StartApps | Where-Object { $_.Name -like "*$n*" } | Select-Object -First 1 }; '
+        'if ($app) { Start-Process ("shell:AppsFolder\\" + $app.AppID); "Opened " + $app.Name } '
+        'else { try { Start-Process $n -ErrorAction Stop; "Opened " + $n } catch { throw "Could not find an app named $n" } }'
+    )
+    return f"Open {name}", _plan("application", "open", name, script, "open_app")
+
+
+def _app_close(p):
+    pid = (p.get("pid") or "").strip()
+    if not re.fullmatch(r"\d{1,9}", pid):
+        raise HTTPException(status_code=400, detail="That is not a valid process id")
+    # Ask the app to close its window politely (WM_CLOSE; CloseMainWindow() does nothing for Store apps).
+    # Modern (Store) apps such as Calculator all live inside one
+    # shared "ApplicationFrameHost" process, so that one is never force-killed (it would close every
+    # Store app at once); everything else is force-closed only if it ignores the request for 3 seconds.
+    script = (
+        f"$p = Get-Process -Id {pid} -ErrorAction Stop; $name = $p.ProcessName; "
+        "if (-not ('NeuroDesk.Win' -as [type])) { Add-Type -Namespace NeuroDesk -Name Win -MemberDefinition "
+        "'[DllImport(\"user32.dll\")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);' }; "
+        "if ($p.MainWindowHandle -ne 0) { $null = [NeuroDesk.Win]::PostMessage($p.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }; "
+        "Start-Sleep -Seconds 3; $p.Refresh(); "
+        "if (-not $p.HasExited -and $name -ne 'ApplicationFrameHost') { $p.Kill() }; "
+        '"Closed " + $name'
+    )
+    return f"Close app (process {pid})", _plan("application", "close", pid, script, "close_app")
+
+
+_RUNNING = ('Get-Process | Where-Object { $_.MainWindowTitle } | Sort-Object ProcessName | '
+            'ForEach-Object { $_.ProcessName + "|" + $_.MainWindowTitle + "|" + $_.Id }')
+
 _SCREENSHOT = ('Add-Type -AssemblyName System.Windows.Forms,System.Drawing; '
                '$b=[System.Windows.Forms.SystemInformation]::VirtualScreen; '
                '$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; '
@@ -155,6 +196,10 @@ _ACTIONS: Dict[str, tuple] = {
     ], _gmail_compose),
     "mail_gmail": ("email", "Open Gmail", "mail", [], _site("https://mail.google.com", "Gmail")),
     "mail_outlook": ("email", "Open Outlook", "markunread_mailbox", [], _site("https://outlook.live.com/mail", "Outlook")),
+    # Applications (hidden from the Tools catalog: the phone's Apps screen drives these)
+    "app_open": ("apps", "Open app", "apps", [{"name": "name", "label": "App name", "required": True}], _app_open),
+    "app_close": ("apps", "Close app", "close", [{"name": "pid", "label": "Process id", "required": True}], _app_close),
+    "apps_running": ("apps", "Running apps", "list", [], _simple("List running apps", "system", "list_apps", _RUNNING)),
     # Files
     "file_open": ("files", "Open a folder", "folder_open", _P_FOLDER, _open_folder),
     "file_list": ("files", "List recent files", "list", _P_FOLDER, _list_folder),
