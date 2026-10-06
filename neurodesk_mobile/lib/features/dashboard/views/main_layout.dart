@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -9,20 +11,23 @@ import 'package:neurodesk/features/history/views/history_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screen.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
 
-class MainLayout extends StatefulWidget {
+class MainLayout extends ConsumerStatefulWidget {
   const MainLayout({super.key});
 
   @override
-  State<MainLayout> createState() => _MainLayoutState();
+  ConsumerState<MainLayout> createState() => _MainLayoutState();
 }
 
-class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateMixin {
+class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   int _currentIndex = 0;
   late final AnimationController _tabFade = AnimationController(vsync: this, duration: kAnimMedium, value: 1);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Anything that happened while the app was closed (finished tasks, schedules) is picked up now.
+    WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(notificationsViewModelProvider.notifier).catchUp());
     // Signed in by now, so a notification prompt has context.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // Only prompt if not decided yet; the sheet explains why before the system dialog.
@@ -34,7 +39,13 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) ref.read(notificationsViewModelProvider.notifier).catchUp();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabFade.dispose();
     super.dispose();
   }
@@ -60,39 +71,21 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
             child: IndexedStack(index: _currentIndex, children: _screens),
           ),
         ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _currentIndex,
-          onTap: (index) {
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _currentIndex,
+          animationDuration: kAnimMedium,
+          onDestinationSelected: (index) {
             if (index == _currentIndex) return;
             setState(() {
               _currentIndex = index;
             });
             _tabFade.forward(from: 0);
           },
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: AppTheme.primaryBlue,
-          unselectedItemColor: AppTheme.textLight,
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.home_outlined),
-              activeIcon: Icon(Icons.home),
-              label: 'Home',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.chat_bubble_outline),
-              activeIcon: Icon(Icons.chat_bubble),
-              label: 'Chat',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.history),
-              activeIcon: Icon(Icons.history),
-              label: 'History',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.person_outline),
-              activeIcon: Icon(Icons.person),
-              label: 'Profile',
-            ),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+            NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Chat'),
+            NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_toggle_off), label: 'History'),
+            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
           ],
         ),
       ),

@@ -56,7 +56,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
     }
     setState(() => _runningIndex = index);
     try {
-      final res = await apiClient.post('/commands/send', body: {'command': _habits[index]['habit'], 'device_id': deviceId});
+      final res = await apiClient.post('/commands/send', body: {'command': _habits[index]['habit'], 'device_id': deviceId, 'source': 'desktop'});
       if (!mounted) return;
       if (res.statusCode == 200) {
         showStatusSnackBar(context, 'Sent. Track it in Task History.');

@@ -121,6 +121,9 @@ class Notification(Base):
     user_id = Column(Integer, ForeignKey("users.id"))
     message = Column(Text)
     is_read = Column(Integer, default=0)
+    title = Column(String)
+    kind = Column(String)  # task | schedule | permission | system
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 class DeviceLog(Base):
     __tablename__ = "device_logs"

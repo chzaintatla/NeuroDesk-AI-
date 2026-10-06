@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+import 'package:neurodesk/core/theme.dart';
+
+/// The three answers to "may NeuroDesk do this?", as full-width buttons with room for the text.
+class PermissionActions extends StatelessWidget {
+  final VoidCallback onAllowOnce;
+  final VoidCallback onAlways;
+  final VoidCallback onDeny;
+  const PermissionActions({super.key, required this.onAllowOnce, required this.onAlways, required this.onDeny});
+
+  @override
+  Widget build(BuildContext context) {
+    const shape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14)));
+    const label = TextStyle(fontSize: 15, fontWeight: FontWeight.w700);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ElevatedButton.icon(
+          icon: const Icon(Icons.check_circle_outline, size: 20),
+          label: const Text('Allow once', style: label),
+          style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape),
+          onPressed: onAllowOnce,
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.verified_user_outlined, size: 20),
+          label: const Text('Always allow this kind of task', style: label),
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape, foregroundColor: AppTheme.primaryBlue, side: const BorderSide(color: AppTheme.primaryBlue)),
+          onPressed: onAlways,
+        ),
+        const SizedBox(height: 10),
+        TextButton.icon(
+          icon: const Icon(Icons.block, size: 20),
+          label: const Text('Deny', style: label),
+          style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: shape, foregroundColor: Colors.red),
+          onPressed: onDeny,
+        ),
+      ],
+    );
+  }
+}
+
+Color riskColor(String risk) {
+  switch (risk.toLowerCase()) {
+    case 'critical':
+    case 'high':
+      return Colors.red;
+    case 'sensitive':
+    case 'medium':
+      return Colors.orange;
+    default:
+      return AppTheme.successGreen;
+  }
+}
+
+/// Asks for approval in a bottom sheet. Returns 'allow_once' | 'always_allow' | 'deny' (dismissing counts as deny).
+Future<String> showApprovalSheet(BuildContext context, {required String task, required String category, required String risk}) async {
+  final decision = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    isDismissible: false,
+    enableDrag: false,
+    useSafeArea: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(24, 12, 24, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(3)))),
+            const SizedBox(height: 20),
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: riskColor(risk).withOpacity(0.12), shape: BoxShape.circle),
+                child: Icon(Icons.shield_outlined, color: riskColor(risk), size: 26),
+              ),
+              const SizedBox(width: 14),
+              const Expanded(child: Text('Allow this task?', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+            ]),
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE2E8F0))),
+              child: Text(task, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppTheme.textDark, height: 1.4)),
+            ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _Chip(Icons.category_outlined, category, AppTheme.textLight),
+              _Chip(Icons.warning_amber_rounded, '$risk risk', riskColor(risk)),
+            ]),
+            const SizedBox(height: 22),
+            PermissionActions(
+              onAllowOnce: () => Navigator.pop(ctx, 'allow_once'),
+              onAlways: () => Navigator.pop(ctx, 'always_allow'),
+              onDeny: () => Navigator.pop(ctx, 'deny'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  return decision ?? 'deny';
+}
+
+class _Chip extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+  const _Chip(this.icon, this.text, this.color);
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
+          Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+        ]),
+      );
+}

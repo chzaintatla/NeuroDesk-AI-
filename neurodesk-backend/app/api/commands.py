@@ -9,6 +9,7 @@ from app.database.models import User, Command, Device, TaskExecution, CommandHis
 from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents.langchain_agent import run_agent_loop
 from app.services.dispatch_service import create_and_dispatch, send_task
+from app.services.notify_service import notify
 from app.services.learning_service import record_outcome
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
@@ -129,7 +130,7 @@ async def send_command(
     # Every tool execution — chat-originated or otherwise — goes through the
     # same Permission Engine gate (which also creates the Notification row).
     # See app/services/dispatch_service.py.
-    return await create_and_dispatch(db, current_user, command_in.device_id, command_in.command, plan)
+    return await create_and_dispatch(db, current_user, command_in.device_id, command_in.command, plan, source=command_in.source or "")
 
 
 @router.post("/{id}/confirm")
@@ -204,6 +205,13 @@ async def update_command_status(
         db.add(history)
         db.commit()
         record_outcome(db, command, update.status)
+
+    if update.status in ("completed", "failed"):
+        first = next((l.strip() for l in (update.output or "").splitlines() if l.strip()), "")
+        if update.status == "completed":
+            await notify(db, command.user_id, "Task completed", command.command[:100], kind="task", device_id=command.device_id, command_id=id)
+        else:
+            await notify(db, command.user_id, "Task failed", "\n".join([command.command[:70], first[:120]]).strip(), kind="task", device_id=command.device_id, command_id=id)
 
     # Broadcast status back to device channel (mobile is listening)
     await manager.send_to_device(

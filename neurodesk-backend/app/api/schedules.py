@@ -28,6 +28,7 @@ from app.api.deps import get_current_user, get_db
 from app.database.db import SessionLocal
 from app.database.models import Command, Device, Schedule, User
 from app.services.dispatch_service import create_and_dispatch
+from app.services.notify_service import notify
 
 log = logging.getLogger("neurodesk.schedules")
 router = APIRouter(prefix="/schedules", tags=["Schedules"])
@@ -92,12 +93,12 @@ async def _dispatch(db: Session, schedule: Schedule) -> str:
             if not spec:
                 return "That action no longer exists"
             label, plan = spec[4](json.loads(schedule.params_json or "{}"))
-            command = await create_and_dispatch(db, user, device.id, label, plan)
+            command = await create_and_dispatch(db, user, device.id, label, plan, source="mobile")
         else:
             result = await run_in_threadpool(run_agent_loop, db, user.id, schedule.command)
             if result["type"] != "plan":
                 return "Could not understand the command"
-            command = await create_and_dispatch(db, user, device.id, schedule.command, result["plan"])
+            command = await create_and_dispatch(db, user, device.id, schedule.command, result["plan"], source="mobile")
     except HTTPException as exc:
         return f"Not sent: {exc.detail}"
     except Exception as exc:  # never let one bad schedule stop the loop
@@ -130,8 +131,10 @@ async def tick(now: Optional[datetime] = None) -> int:
                 db.commit()
                 s.last_status = await _dispatch(db, s)
                 fired += 1
+                await notify(db, s.user_id, "Schedule ran", f"{s.name}: {s.last_status}", kind="schedule", device_id=s.device_id)
             else:
                 s.last_status = "Missed: the server was asleep at the scheduled time"
+                await notify(db, s.user_id, "Schedule missed", f"{s.name} did not run because the server was asleep.", kind="schedule", device_id=s.device_id)
             db.commit()
     finally:
         db.close()

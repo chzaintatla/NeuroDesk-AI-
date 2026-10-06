@@ -387,5 +387,5 @@ async def run_action(req: RunAction, user: User = Depends(get_current_user), db:
     # values are strings only; anything else is rejected rather than coerced
     params = {k: v for k, v in (req.params or {}).items() if isinstance(v, str)}
     label, plan = spec[4](params)
-    command = await create_and_dispatch(db, user, req.device_id, label, plan)
+    command = await create_and_dispatch(db, user, req.device_id, label, plan, source="mobile")
     return {"command_id": command.id, "status": command.status, "label": label}

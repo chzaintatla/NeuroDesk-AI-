@@ -110,7 +110,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
       final response = await apiClient.post(
         '/commands/send',
-        body: {'command': prompt, 'device_id': deviceId},
+        body: {'command': prompt, 'device_id': deviceId, 'source': 'desktop'},
       );
 
       if (response.statusCode == 200) {

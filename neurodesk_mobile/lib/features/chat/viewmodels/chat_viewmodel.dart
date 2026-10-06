@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
@@ -195,7 +194,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
       final response = await apiClient.post(
         '/commands/send',
-        body: {'command': prompt, 'device_id': deviceId},
+        body: {'command': prompt, 'device_id': deviceId, 'source': 'mobile'},
       );
 
       final commandId = response.data['id'] as int?;
@@ -558,48 +557,35 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     }
   }
 
-  /// Download a file from the backend and save to app documents directory.
-  Future<void> downloadFile(String fileId, String fileName) async {
-    final t = _timeStr();
-    addMessage(ChatMessage(text: 'Downloading $fileName…', isUser: false, timestamp: t));
+  final Map<String, String> _fileCache = {};
+
+  /// Downloads a file the PC sent (once; later calls reuse the copy) and returns where it is on the phone.
+  /// Throws a readable message if it fails.
+  Future<String> fetchFile(String fileId, String fileName) async {
+    final cached = _fileCache[fileId];
+    if (cached != null && await File(cached).exists()) return cached;
+    final prefs = await SharedPreferences.getInstance();
+    final serverUrl = await getServerUrl();
+    final token = prefs.getString('access_token') ?? '';
+    final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final base = await getApplicationDocumentsDirectory();
+    final dir = Directory('${base.path}/received/$fileId');
+    await dir.create(recursive: true);
+    final target = File('${dir.path}/$safeName');
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final serverUrl = await getServerUrl();
-      final token = prefs.getString('access_token') ?? '';
-
-      final dio = Dio();
-      final response = await dio.get<List<int>>(
+      await Dio().download(
         '$serverUrl/files/$fileId',
-        options: Options(
-          responseType: ResponseType.bytes,
-          headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
-        ),
+        target.path,
+        options: Options(headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'}),
       );
-
-      if (response.statusCode == 200 && response.data != null) {
-        Directory dir;
-        if (!kIsWeb) {
-          try {
-            dir = (await getExternalStorageDirectory()) ?? await getApplicationDocumentsDirectory();
-          } catch (_) {
-            dir = await getApplicationDocumentsDirectory();
-          }
-          final file = File('${dir.path}/$fileName');
-          await file.writeAsBytes(response.data!);
-          addMessage(ChatMessage(
-            text: 'Saved: ${file.path}',
-            isUser: false,
-            timestamp: t,
-          ));
-        }
-      } else {
-        addMessage(ChatMessage(text: 'Download failed (${response.statusCode})', isUser: false, timestamp: t));
-      }
     } on DioException catch (e) {
-      addMessage(ChatMessage(text: 'Download error: ${e.message}', isUser: false, timestamp: t));
-    } catch (e) {
-      addMessage(ChatMessage(text: 'Download error: $e', isUser: false, timestamp: t));
+      final code = e.response?.statusCode;
+      throw code == 404
+          ? 'This file is no longer available. Ask for it again.'
+          : 'Could not download the file. Check your connection and try again.';
     }
+    _fileCache[fileId] = target.path;
+    return target.path;
   }
 }
 

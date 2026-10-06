@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Optional, List
 
 class DesktopAppAction(BaseModel):
@@ -66,8 +66,21 @@ class MemoryStore(BaseModel):
 
 class NotificationOut(BaseModel):
     id: int
-    message: str
-    is_read: bool
+    message: str = ""
+    is_read: bool = False
+    title: str = "NeuroDesk"
+    kind: str = "system"
+    created_at: Optional[datetime] = None
+
+    @field_validator("message", "title", "kind", mode="before")
+    @classmethod
+    def _none_to_default(cls, v, info):
+        return v if v is not None else {"message": "", "title": "NeuroDesk", "kind": "system"}[info.field_name]
+
+    @field_validator("is_read", mode="before")
+    @classmethod
+    def _int_to_bool(cls, v):
+        return bool(v)
 
     class Config:
         from_attributes = True

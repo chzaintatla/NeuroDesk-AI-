@@ -4,6 +4,7 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/features/dashboard/views/notifications_screen.dart';
+import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/desktop_pairing_screen.dart';
 import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/dashboard_viewmodel.dart';
@@ -105,7 +106,7 @@ class HomeDashboard extends ConsumerWidget {
                   error: (e, s) => const Text('Hello 👋'),
                   data: (user) => Expanded(
                     child: Text(
-                      "Good Morning, ${user?.name.split(' ').first ?? 'User'} 👋",
+                      "${DateTime.now().hour < 12 ? "Good Morning" : DateTime.now().hour < 18 ? "Good Afternoon" : "Good Evening"}, ${user?.name.split(' ').first ?? 'User'} 👋",
                       style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 24),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -120,15 +121,22 @@ class HomeDashboard extends ConsumerWidget {
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
                       },
                     ),
-                    Container(
-                      margin: const EdgeInsets.only(top: 12, right: 12),
-                      width: 10,
-                      height: 10,
-                      decoration: const BoxDecoration(
-                        color: Colors.red,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
+                    Builder(builder: (context) {
+                      final unread = ref.watch(unreadNotificationsProvider);
+                      return AnimatedScale(
+                        scale: unread > 0 ? 1 : 0,
+                        duration: kAnimFast,
+                        curve: Curves.easeOutBack,
+                        child: Container(
+                          margin: const EdgeInsets.only(top: 6, right: 6),
+                          constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(9)),
+                          child: Text(unread > 9 ? '9+' : '$unread', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                        ),
+                      );
+                    }),
                   ],
                 ),
               ],

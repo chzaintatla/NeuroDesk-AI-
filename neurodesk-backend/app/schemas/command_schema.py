@@ -5,6 +5,7 @@ from datetime import datetime
 class CommandCreate(BaseModel):
     command: str
     device_id: int
+    source: Optional[str] = None  # "mobile" | "desktop": which app sent it (decides where approvals are asked)
 
 class CommandOut(BaseModel):
     id: int

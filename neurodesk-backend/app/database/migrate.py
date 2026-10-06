@@ -5,6 +5,7 @@ from sqlalchemy import inspect, text
 
 # table -> {column: SQL type}
 _NEW_COLUMNS = {
+    "notifications": {"title": "VARCHAR", "kind": "VARCHAR", "created_at": "TIMESTAMP"},
     "users": {
         "otp_expires_at": "TIMESTAMP",
         "otp_sent_at": "TIMESTAMP",

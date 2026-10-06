@@ -1,66 +1,123 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
+
+({IconData icon, Color color}) _look(String kind, String title) {
+  if (kind == 'task') {
+    return title.toLowerCase().contains('fail') ? (icon: Icons.error_outline, color: Colors.red) : (icon: Icons.check_circle_outline, color: AppTheme.successGreen);
+  }
+  switch (kind) {
+    case 'schedule':
+      return title.toLowerCase().contains('missed') ? (icon: Icons.alarm_off, color: Colors.orange) : (icon: Icons.schedule, color: const Color(0xFF7C3AED));
+    case 'permission':
+      return (icon: Icons.shield_outlined, color: Colors.orange);
+    default:
+      return (icon: Icons.notifications_none, color: AppTheme.primaryBlue);
+  }
+}
 
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final notificationsState = ref.watch(notificationsViewModelProvider);
+    final state = ref.watch(notificationsViewModelProvider);
+    final vm = ref.read(notificationsViewModelProvider.notifier);
+    final unread = ref.watch(unreadNotificationsProvider);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        elevation: 0,
         backgroundColor: const Color(0xFFF8FAFC),
-        title: Text(
-          'Notifications',
-          style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 24),
-        ),
+        title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
+        actions: [
+          AnimatedSwitcher(
+            duration: kAnimFast,
+            child: unread == 0
+                ? const SizedBox.shrink()
+                : TextButton.icon(key: const ValueKey('markall'), onPressed: vm.markAllAsRead, icon: const Icon(Icons.done_all, size: 18), label: const Text('Mark all read')),
+          ),
+        ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => ref.read(notificationsViewModelProvider.notifier).refresh(),
-        child: notificationsState.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, s) => Center(child: Text('Error: $e', style: const TextStyle(color: Colors.red))),
-          data: (notifications) {
-            if (notifications.isEmpty) {
-              return const Center(child: Text('No notifications found.'));
+        onRefresh: vm.refresh,
+        child: state.when(
+          loading: () => const _Skeleton(),
+          error: (e, s) => ListView(children: [
+            SizedBox(height: MediaQuery.of(context).size.height * 0.25),
+            const Icon(Icons.cloud_off, size: 48, color: AppTheme.textLight),
+            const SizedBox(height: 12),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 32), child: Text('$e', textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight))),
+            const SizedBox(height: 16),
+            Center(child: OutlinedButton(onPressed: vm.refresh, child: const Text('Try again'))),
+          ]),
+          data: (items) {
+            if (items.isEmpty) {
+              return ListView(children: [
+                SizedBox(height: MediaQuery.of(context).size.height * 0.22),
+                const Center(child: Floating(child: Icon(Icons.notifications_none, size: 72, color: AppTheme.primaryBlue))),
+                const SizedBox(height: 16),
+                const Center(child: Text('You are all caught up', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                const SizedBox(height: 6),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 40),
+                  child: Text('Finished tasks, approvals and schedule results will show up here.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+                ),
+              ]);
             }
-
             return ListView.builder(
-              padding: const EdgeInsets.all(24.0),
-              itemCount: notifications.length,
-              itemBuilder: (context, index) {
-                final notif = notifications[index];
-                return GestureDetector(
-                  onTap: () {
-                    if (!notif.isRead) {
-                      ref.read(notificationsViewModelProvider.notifier).markAsRead(notif.id);
-                    }
-                  },
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: notif.isRead ? Colors.white : const Color(0xFFE0F2FE),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              itemCount: items.length,
+              itemBuilder: (context, i) {
+                final n = items[i];
+                final look = _look(n.kind, n.title);
+                return FadeSlideIn.stagger(
+                  key: ValueKey(n.id),
+                  index: i,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Material(
+                      color: n.isRead ? Colors.white : const Color(0xFFEFF6FF),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4)),
-                      ],
-                    ),
-                    child: _buildNotificationItem(
-                      Icons.notifications, 
-                      AppTheme.primaryBlue, 
-                      'System Update', 
-                      notif.message, 
-                      notif.timeAgo
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: n.isRead ? null : () => vm.markAsRead(n.id),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2E8F0))),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: look.color.withOpacity(0.12), shape: BoxShape.circle),
+                                child: Icon(look.icon, color: look.color, size: 22),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(children: [
+                                      Expanded(child: Text(n.title, style: TextStyle(fontSize: 15, fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w800, color: AppTheme.textDark))),
+                                      if (!n.isRead) Container(width: 9, height: 9, decoration: const BoxDecoration(color: AppTheme.primaryBlue, shape: BoxShape.circle)),
+                                    ]),
+                                    const SizedBox(height: 3),
+                                    Text(n.message, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textLight, fontSize: 14, height: 1.35)),
+                                    if (n.timeAgo.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Text(n.timeAgo, style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 12)),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 );
@@ -71,34 +128,39 @@ class NotificationsScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Widget _buildNotificationItem(IconData icon, Color iconColor, String title, String subtitle, String time) {
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+/// Grey placeholder rows while loading (calmer than a spinner).
+class _Skeleton extends StatefulWidget {
+  const _Skeleton();
+
+  @override
+  State<_Skeleton> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<_Skeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: iconColor,
-              shape: BoxShape.circle,
+          for (var i = 0; i < 6; i++)
+            Container(
+              height: 84,
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(color: Color.lerp(const Color(0xFFEDF1F7), const Color(0xFFF8FAFC), _c.value), borderRadius: BorderRadius.circular(16)),
             ),
-            child: Icon(icon, color: Colors.white, size: 24),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 16, color: AppTheme.textDark, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                Text(subtitle, style: const TextStyle(color: AppTheme.textLight, fontSize: 15, height: 1.4)),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(time, style: const TextStyle(color: AppTheme.textLight, fontSize: 13)),
         ],
       ),
     );

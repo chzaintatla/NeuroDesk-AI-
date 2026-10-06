@@ -18,3 +18,10 @@ def mark_as_read(notification_id: int, user: User = Depends(get_current_user), d
     notification.is_read = 1
     db.commit()
     return {"status": "updated"}
+
+
+@router.put("/read-all")
+def mark_all_as_read(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(Notification).filter(Notification.user_id == user.id, (Notification.is_read == 0) | (Notification.is_read == None)).update({"is_read": 1}, synchronize_session=False)  # noqa: E711
+    db.commit()
+    return {"status": "updated"}

@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/network/api_client.dart';
-import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/widgets/permission_actions.dart';
 
 /// The server's `detail` message for a failed request, or a friendly fallback.
 String errorMessageOf(Object e, [String fallback = 'Something went wrong. Please try again.']) {
@@ -92,25 +92,7 @@ Future<bool?> _askApproval(BuildContext context, int commandId, String label) as
     if (match.isEmpty) return null;
     final req = match.first;
     if (!context.mounted) return null;
-    final decision = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Allow this task?', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('"$label"', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 10),
-          Text('${req['category']} · ${req['risk_level']} risk', style: const TextStyle(color: AppTheme.textLight)),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, 'deny'), child: const Text('Deny', style: TextStyle(color: Colors.red))),
-          TextButton(onPressed: () => Navigator.pop(ctx, 'always_allow'), child: const Text('Always allow')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, 'allow_once'), child: const Text('Allow once')),
-        ],
-      ),
-    );
-    if (decision == null) return false;
+    final decision = await showApprovalSheet(context, task: label, category: '${req['category']}', risk: '${req['risk_level']}');
     await apiClient.post('/permissions/requests/${req['id']}/respond', body: {'decision': decision});
     return decision != 'deny';
   } catch (_) {

@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.database.models import Command, TaskExecution, Notification, User
+from app.services.notify_service import notify
 from app.security import permission_service
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
@@ -87,7 +88,18 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
     return sent
 
 
-async def create_and_dispatch(db: Session, user: User, device_id: int, command_text: str, plan: dict) -> Command:
+async def _ask_audience(message: dict, device_id: int, source: str):
+    """Approval questions go to the device the task came from: a task typed on the phone is approved
+    on the phone, one typed on the PC on the PC. If that device isn't connected the question goes to
+    whoever is, so it can never be lost."""
+    kinds = {"mobile": ("mobile",), "desktop": ("desktop", "unknown")}.get(source)
+    if kinds and manager._of_kind(device_id, *kinds):
+        await manager.send_to_kind(message, device_id, *kinds)
+    else:
+        await manager.send_to_device(message, device_id)
+
+
+async def create_and_dispatch(db: Session, user: User, device_id: int, command_text: str, plan: dict, source: str = "") -> Command:
     """Creates the Command row, runs it through the Permission Engine, and
     either dispatches it, holds it awaiting the user's decision, or denies it
     — mirroring exactly what app/api/commands.py's send_command does for
@@ -102,7 +114,6 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
         execution_plan=json.dumps(plan),
     )
     db.add(command)
-    db.add(Notification(user_id=user.id, message=f"Command queued: {command_text[:50]}", is_read=0))
     db.commit()
     db.refresh(command)
 
@@ -116,18 +127,21 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
     if verdict["decision"] == "deny":
         command.status = "denied"
         db.commit()
-        await manager.send_to_device(
+        await _ask_audience(
             build_message(
                 "permission.response",
                 {"command_id": command.id, "decision": "denied", "category": verdict["category"]},
                 task_id=str(command.id),
             ),
             device_id,
+            source,
         )
     elif verdict["decision"] == "ask":
         command.status = "awaiting_permission"
         db.commit()
-        await manager.send_to_device(
+        await notify(db, user.id, "Approval needed", f"“{command_text[:80]}” is waiting for your permission.",
+                     kind="permission", device_id=device_id, command_id=command.id)
+        await _ask_audience(
             build_message(
                 "permission.request",
                 {
@@ -141,6 +155,7 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
                 task_id=str(command.id),
             ),
             device_id,
+            source,
         )
     else:
         permission_service.log_audit(

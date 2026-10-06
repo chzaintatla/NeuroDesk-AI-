@@ -1,233 +1,166 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
-
 import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
+import 'package:neurodesk/features/history/views/history_screen.dart' show statusLook;
 
-class TaskDetailScreen extends StatelessWidget {
-  final CommandModel? command;
-  const TaskDetailScreen({super.key, this.command});
+/// Everything about one task, from the server: what was asked, when, how it ended, and the PC's answer.
+class TaskDetailScreen extends StatefulWidget {
+  final CommandModel command;
+  const TaskDetailScreen({super.key, required this.command});
+
+  @override
+  State<TaskDetailScreen> createState() => _TaskDetailScreenState();
+}
+
+class _TaskDetailScreenState extends State<TaskDetailScreen> {
+  late Future<Map<String, dynamic>> _result = _load();
+  String _output = '';
+
+  Future<Map<String, dynamic>> _load() async {
+    final r = await apiClient.get('/commands/${widget.command.id}/result');
+    return Map<String, dynamic>.from(r.data as Map);
+  }
+
+  String _clean(String s) {
+    final cut = s.indexOf('At line:');
+    return (cut > 0 ? s.substring(0, cut) : s).trim();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final c = widget.command;
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text('Task #${command?.id.toString().padLeft(3, '0') ?? '123'}'),
+        title: Text('Task #${c.id.toString().padLeft(3, '0')}'),
         centerTitle: true,
         actions: [
           IconButton(
-            icon: const Icon(Icons.share_outlined),
-            onPressed: () {},
+            tooltip: 'Copy task and result',
+            icon: const Icon(Icons.copy_all_outlined),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: '${c.command}\n\n$_output'.trim()));
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+            },
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          children: [
-            _buildHeaderCard(),
-            const SizedBox(height: 24),
-            _buildDetailsCard(),
-            const SizedBox(height: 24),
-            _buildLogsCard(context),
-            const SizedBox(height: 24),
-            _buildResultCard(context),
-          ],
-        ),
-      ),
-    );
-  }
+      body: FutureBuilder<Map<String, dynamic>>(
+        future: _result,
+        builder: (context, snap) {
+          final data = snap.data;
+          final status = (data?['status'] as String?) ?? c.status;
+          _output = _clean((data?['output'] as String?) ?? c.result ?? '');
+          final look = statusLook(status);
+          final loading = snap.connectionState != ConnectionState.done;
+          final started = DateTime.tryParse(c.createdAt.endsWith('Z') ? c.createdAt : '${c.createdAt}Z')?.toLocal();
 
-  Widget _buildHeaderCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: const Icon(Icons.web, color: Colors.blue, size: 40),
-          ),
-          const SizedBox(width: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          return ListView(
+            padding: const EdgeInsets.all(20),
             children: [
-              Text(command?.command ?? 'Open Chrome', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppTheme.successGreen.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(20),
+              FadeSlideIn.stagger(
+                index: 0,
+                child: _Card(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: look.color.withOpacity(0.12), shape: BoxShape.circle),
+                      child: Icon(look.icon, color: look.color, size: 30),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        SelectableText(c.command, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.textDark, height: 1.3)),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(color: look.color.withOpacity(0.12), borderRadius: BorderRadius.circular(20)),
+                          child: Text(look.label, style: TextStyle(color: look.color, fontSize: 12, fontWeight: FontWeight.bold)),
+                        ),
+                      ]),
+                    ),
+                  ]),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(command?.status == 'completed' ? Icons.check_circle : Icons.access_time, 
-                         color: command?.status == 'completed' ? AppTheme.successGreen : Colors.orange, size: 16),
-                    const SizedBox(width: 4),
-                    Text(command?.status == 'completed' ? 'Completed' : 'Pending', 
-                         style: TextStyle(color: command?.status == 'completed' ? AppTheme.successGreen : Colors.orange, fontSize: 12, fontWeight: FontWeight.bold)),
-                  ],
+              ),
+              const SizedBox(height: 16),
+              FadeSlideIn.stagger(
+                index: 1,
+                child: _Card(
+                  padding: EdgeInsets.zero,
+                  child: Column(children: [
+                    _Row('Task number', '#${c.id}'),
+                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    _Row('Sent', started == null ? 'Unknown' : '${DateFormat('d MMM yyyy').format(started)} · ${c.formattedTime}'),
+                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    _Row('Status', look.label),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 16),
+              FadeSlideIn.stagger(
+                index: 2,
+                child: _Card(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Result', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 12),
+                    if (loading)
+                      const LinearProgressIndicator()
+                    else if (snap.hasError && _output.isEmpty)
+                      Row(children: [
+                        const Expanded(child: Text('Could not load the result.', style: TextStyle(color: AppTheme.textLight))),
+                        TextButton(onPressed: () => setState(() => _result = _load()), child: const Text('Retry')),
+                      ])
+                    else
+                      SelectableText(
+                        _output.isEmpty ? (look.label == 'Completed' ? 'The task finished. It did not return any text.' : 'No result yet.') : _output,
+                        style: TextStyle(fontSize: 15, height: 1.5, color: look.color == Colors.red ? Colors.red : AppTheme.textDark),
+                      ),
+                  ]),
                 ),
               ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
+}
 
-  Widget _buildDetailsCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          _buildDetailRow('Started At', '${command?.formattedTime ?? "10:15 AM"} | ${command?.relativeDay ?? "Today"}'),
-          const Divider(height: 1, color: Color(0xFFE2E8F0)),
-          _buildDetailRow('Completed At', '${command?.formattedTime ?? "10:15 AM"} | ${command?.relativeDay ?? "Today"}'),
-          const Divider(height: 1, color: Color(0xFFE2E8F0)),
-          _buildDetailRow('Duration', '00:05 sec'),
-        ],
-      ),
-    );
-  }
+class _Card extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  const _Card({required this.child, this.padding = const EdgeInsets.all(16)});
 
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 16, color: AppTheme.textDark, fontWeight: FontWeight.w500)),
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 12, offset: const Offset(0, 4))],
+        ),
+        child: child,
+      );
+}
+
+class _Row extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Row(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          Text(label, style: const TextStyle(fontSize: 15, color: AppTheme.textDark, fontWeight: FontWeight.w500)),
           const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontSize: 16, color: AppTheme.textLight),
-              textAlign: TextAlign.right,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLogsCard(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Logs', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18)),
-          const SizedBox(height: 16),
-          _buildLogItem('Initializing...'),
-          const Divider(height: 24, color: Color(0xFFE2E8F0)),
-          _buildLogItem('Command executed'),
-          const Divider(height: 24, color: Color(0xFFE2E8F0)),
-          _buildLogItem('Waiting for result'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLogItem(String text) {
-    return Row(
-      children: [
-        const Icon(Icons.check_circle, color: AppTheme.successGreen, size: 20),
-        const SizedBox(width: 16),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 16, color: AppTheme.textDark))),
-        const Icon(Icons.check_circle, color: AppTheme.successGreen, size: 20),
-      ],
-    );
-  }
-
-  Widget _buildResultCard(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Result', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18)),
-                const SizedBox(height: 16),
-                Text(command?.status == 'completed' ? 'Success' : 'Pending', 
-                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: command?.status == 'completed' ? AppTheme.successGreen : Colors.orange)),
-                const SizedBox(height: 8),
-                Text(command?.result ?? 'Task executed successfully.', style: const TextStyle(fontSize: 16, color: AppTheme.textDark, height: 1.5)),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(
-              color: AppTheme.successGreen,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.check, color: Colors.white, size: 40),
-          ),
-        ],
-      ),
-    );
-  }
+          Expanded(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontSize: 15, color: AppTheme.textLight))),
+        ]),
+      );
 }

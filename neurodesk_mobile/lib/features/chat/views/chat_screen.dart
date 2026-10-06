@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
-import 'package:neurodesk/core/notifications/notification_service.dart';
+import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import '../viewmodels/chat_viewmodel.dart';
+import 'package:neurodesk/core/widgets/permission_actions.dart';
+import 'package:neurodesk/features/files/file_viewer_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -67,18 +69,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ? '$output\n__file_id:$fileId\n__file_name:${fileName ?? "file"}'
             : output;
         vm.updateTaskStatus(commandId, displayStatus, displayOutput);
-        if (status != 'queued') {
-          NotificationService.instance.show(
-            status == 'completed' ? 'Task completed' : 'Task ${displayStatus.toLowerCase()}',
-            output.isNotEmpty ? output : 'Your computer finished the task.',
-          );
-        }
       } else if (type == 'confirm_required') {
         final commandId = payload['command_id'] as int?;
         final commandText = payload['command_text'] as String? ?? 'destructive operation';
         if (commandId != null) {
           ref.read(chatViewModelProvider.notifier).showConfirmPrompt(commandId, commandText);
-          NotificationService.instance.show('Confirm action', commandText);
         }
       } else if (type == 'clarification') {
         final commandId = payload['command_id'] as int?;
@@ -96,8 +91,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (commandId != null && requestId != null) {
           ref.read(chatViewModelProvider.notifier)
               .showPermissionPrompt(requestId, commandId, category, riskLevel, commandText);
-          NotificationService.instance.show('Approval needed', commandText);
         }
+      } else if (type == 'notification.new') {
+        // Saved by the server (title, text, time) and shown in the phone's notification shade when the app is in the background.
+        ref.read(notificationsViewModelProvider.notifier).onLive(payload);
       } else if (type == 'permission.response') {
         final decision = payload['decision'] as String? ?? 'denied';
         if (decision == 'denied') {
@@ -489,12 +486,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (displayText.trim().isNotEmpty)
           Text(displayText.trim(), style: const TextStyle(color: AppTheme.textDark, fontSize: 11)),
         const SizedBox(height: 8),
-        ElevatedButton.icon(
-          icon: const Icon(Icons.download, size: 16),
-          label: Text('Download $fileName', style: const TextStyle(fontSize: 12)),
-          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
-          onPressed: () => ref.read(chatViewModelProvider.notifier).downloadFile(fileId, fileName),
-        ),
+        _ReceivedFileTile(fileId: fileId, fileName: fileName),
       ],
     );
   }
@@ -580,36 +572,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final requestId = data['requestId'] as int? ?? 0;
     final vm = ref.read(chatViewModelProvider.notifier);
 
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.red, side: const BorderSide(color: Colors.red)),
-                onPressed: () => vm.respondToPermission(requestId, 'deny'),
-                child: const Text('Deny', style: TextStyle(fontSize: 12)),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => vm.respondToPermission(requestId, 'allow_once'),
-                child: const Text('Allow Once', style: TextStyle(fontSize: 12)),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
-            onPressed: () => vm.respondToPermission(requestId, 'always_allow'),
-            child: const Text('Always Allow', style: TextStyle(fontSize: 12)),
-          ),
-        ),
-      ],
+    return PermissionActions(
+      onAllowOnce: () => vm.respondToPermission(requestId, 'allow_once'),
+      onAlways: () => vm.respondToPermission(requestId, 'always_allow'),
+      onDeny: () => vm.respondToPermission(requestId, 'deny'),
     );
   }
 
@@ -789,6 +755,86 @@ class ChatInputBarState extends State<ChatInputBar> {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+/// A file the PC sent: tap to open it inside the app (downloads it first the first time).
+class _ReceivedFileTile extends ConsumerStatefulWidget {
+  final String fileId;
+  final String fileName;
+  const _ReceivedFileTile({required this.fileId, required this.fileName});
+
+  @override
+  ConsumerState<_ReceivedFileTile> createState() => _ReceivedFileTileState();
+}
+
+class _ReceivedFileTileState extends ConsumerState<_ReceivedFileTile> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _open() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final path = await ref.read(chatViewModelProvider.notifier).fetchFile(widget.fileId, widget.fileName);
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => FileViewerScreen(path: path, name: widget.fileName)));
+    } catch (e) {
+      if (mounted) setState(() => _error = e is String ? e : 'Could not open the file.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _busy ? null : _open,
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: AppTheme.primaryBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(iconForFile(widget.fileName), color: AppTheme.primaryBlue),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                        const SizedBox(height: 2),
+                        Text(_busy ? 'Downloading...' : 'Tap to open', style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  AnimatedSwitcher(
+                    duration: kAnimFast,
+                    child: _busy
+                        ? const SizedBox(key: ValueKey('busy'), width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.open_in_full, key: ValueKey('idle'), size: 20, color: AppTheme.primaryBlue),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
+      ],
     );
   }
 }
