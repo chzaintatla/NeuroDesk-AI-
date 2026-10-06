@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/app_colors.dart';
 import 'package:neurodesk/core/network/network_config.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
@@ -21,7 +22,7 @@ class ProfileScreen extends ConsumerWidget {
     final profileState = ref.watch(profileViewModelProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.bg,
       body: profileState.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, stack) => Center(child: Text('Error: $err')),
@@ -47,7 +48,7 @@ class ProfileScreen extends ConsumerWidget {
                               children: [
                                 const CircleAvatar(
                                   radius: 48,
-                                  backgroundColor: Colors.white,
+                                  backgroundColor: AppTheme.surface,
                                   child: Icon(Icons.person, size: 60, color: AppTheme.primaryBlue),
                                 ),
                                 const SizedBox(width: 24),
@@ -83,16 +84,16 @@ class ProfileScreen extends ConsumerWidget {
                           Container(
                             margin: const EdgeInsets.symmetric(horizontal: 24.0),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppTheme.surface,
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                              border: Border.all(color: AppTheme.border),
                             ),
                             child: Column(
                               children: [
                                 _buildMenuTile(context, Icons.person_outline, 'Account Information'),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(context, Icons.desktop_windows_outlined, 'Desktop Connection', trailing: _buildConnectionBadge()),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(
                                   context,
                                   Icons.notifications_none,
@@ -101,7 +102,7 @@ class ProfileScreen extends ConsumerWidget {
                                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
                                   },
                                 ),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(
                                   context,
                                   Icons.apps_rounded,
@@ -110,7 +111,7 @@ class ProfileScreen extends ConsumerWidget {
                                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppsScreen()));
                                   },
                                 ),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(
                                   context,
                                   Icons.schedule,
@@ -119,7 +120,9 @@ class ProfileScreen extends ConsumerWidget {
                                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()));
                                   },
                                 ),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
+                                const _AppearanceTile(),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(
                                   context, 
                                   Icons.memory, 
@@ -128,11 +131,11 @@ class ProfileScreen extends ConsumerWidget {
                                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NeuroMemoryScreen()));
                                   },
                                 ),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(context, Icons.verified_user_outlined, 'Security'),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(context, Icons.help_outline, 'Help & Support'),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                const Divider(height: 1, color: AppTheme.border),
                                 _buildMenuTile(
                                   context,
                                   Icons.info_outline,
@@ -148,9 +151,9 @@ class ProfileScreen extends ConsumerWidget {
                           Container(
                             margin: const EdgeInsets.symmetric(horizontal: 24.0),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppTheme.surface,
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                              border: Border.all(color: AppTheme.border),
                             ),
                             child: Material(type: MaterialType.transparency, child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
@@ -236,6 +239,44 @@ class ProfileScreen extends ConsumerWidget {
           const Text(
             'Connected',
             style: TextStyle(color: AppTheme.successGreen, fontSize: 12, fontWeight: FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// Light / Dark / System choice. System (the default) follows the phone's setting.
+class _AppearanceTile extends ConsumerWidget {
+  const _AppearanceTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.palette_outlined, color: AppTheme.textDark, size: 28),
+            const SizedBox(width: 16),
+            const Text('Appearance', style: TextStyle(color: AppTheme.textDark, fontSize: 16, fontWeight: FontWeight.w500)),
+          ]),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto, size: 18), label: Text('System')),
+                ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined, size: 18), label: Text('Light')),
+                ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined, size: 18), label: Text('Dark')),
+              ],
+              selected: {mode},
+              onSelectionChanged: (v) => ref.read(themeModeProvider.notifier).set(v.first),
+            ),
           ),
         ],
       ),

@@ -28,9 +28,9 @@ class NotificationsScreen extends ConsumerWidget {
     final unread = ref.watch(unreadNotificationsProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.bg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF8FAFC),
+        backgroundColor: AppTheme.bg,
         title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
         actions: [
           AnimatedSwitcher(
@@ -80,14 +80,14 @@ class NotificationsScreen extends ConsumerWidget {
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Material(
-                      color: n.isRead ? Colors.white : const Color(0xFFEFF6FF),
+                      color: n.isRead ? AppTheme.surface : AppTheme.tint,
                       borderRadius: BorderRadius.circular(16),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(16),
                         onTap: n.isRead ? null : () => vm.markAsRead(n.id),
                         child: Container(
                           padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2E8F0))),
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border)),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -159,7 +159,7 @@ class _SkeletonState extends State<_Skeleton> with SingleTickerProviderStateMixi
             Container(
               height: 84,
               margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(color: Color.lerp(const Color(0xFFEDF1F7), const Color(0xFFF8FAFC), _c.value), borderRadius: BorderRadius.circular(16)),
+              decoration: BoxDecoration(color: Color.lerp(const Color(0xFFEDF1F7), AppTheme.bg, _c.value), borderRadius: BorderRadius.circular(16)),
             ),
         ],
       ),

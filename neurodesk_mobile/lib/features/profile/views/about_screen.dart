@@ -7,7 +7,7 @@ class AboutScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.bg,
       body: SingleChildScrollView(
         child: Column(
           children: [
@@ -66,9 +66,9 @@ class AboutScreen extends StatelessWidget {
                       Container(
                         margin: const EdgeInsets.symmetric(horizontal: 24.0),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.surface,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          border: Border.all(color: AppTheme.border),
                         ),
                         child: Column(
                           children: [
@@ -92,13 +92,13 @@ class AboutScreen extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                            const Divider(height: 1, color: AppTheme.border),
                             _buildInfoTile(Icons.article_outlined, 'What\'s New'),
-                            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                            const Divider(height: 1, color: AppTheme.border),
                             _buildInfoTile(Icons.description_outlined, 'Terms of Service'),
-                            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                            const Divider(height: 1, color: AppTheme.border),
                             _buildInfoTile(Icons.privacy_tip_outlined, 'Privacy Policy'),
-                            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                            const Divider(height: 1, color: AppTheme.border),
                             _buildInfoTile(Icons.code, 'Open Source Licenses'),
                           ],
                         ),
@@ -126,7 +126,7 @@ class AboutScreen extends StatelessWidget {
       leading: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surface,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppTheme.primaryBlue, width: 1.5),
         ),

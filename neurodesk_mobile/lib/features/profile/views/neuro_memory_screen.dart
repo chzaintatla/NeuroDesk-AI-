@@ -11,7 +11,7 @@ class NeuroMemoryScreen extends ConsumerWidget {
     final memoryState = ref.watch(memoryViewModelProvider);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppTheme.surface,
       appBar: AppBar(
         title: Text(
           'Neuro Memory',
@@ -22,7 +22,7 @@ class NeuroMemoryScreen extends ConsumerWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
         elevation: 0,
-        backgroundColor: Colors.white,
+        backgroundColor: AppTheme.surface,
       ),
       body: RefreshIndicator(
         onRefresh: () => ref.read(memoryViewModelProvider.notifier).refresh(),
@@ -42,9 +42,9 @@ class NeuroMemoryScreen extends ConsumerWidget {
                 return Container(
                   margin: const EdgeInsets.only(bottom: 16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppTheme.surface,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: AppTheme.border),
                     boxShadow: [
                       BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4)),
                     ],

@@ -136,9 +136,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final vm = ref.read(chatViewModelProvider.notifier);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppTheme.surface,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppTheme.surface,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         iconTheme: const IconThemeData(color: AppTheme.textDark),
@@ -291,9 +291,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: const Color(0xFFF1F3F5),
+          color: AppTheme.fill,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          border: Border.all(color: AppTheme.border),
         ),
         child: Text(label, style: const TextStyle(color: AppTheme.textDark, fontSize: 12)),
       ),
@@ -334,13 +334,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         margin: const EdgeInsets.only(bottom: 12, right: 48),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: const Color(0xFFF1F3F5),
+          color: AppTheme.fill,
           borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(16),
             topRight: Radius.circular(16),
             bottomRight: Radius.circular(16),
           ),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          border: Border.all(color: AppTheme.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -392,7 +392,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         margin: const EdgeInsets.only(bottom: 12, right: 8),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surface,
           borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(16),
             topRight: Radius.circular(16),
@@ -448,9 +448,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F3F5),
+                    color: AppTheme.fill,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: AppTheme.border),
                   ),
                   child: Text(
                     msg.taskOutput!,
@@ -508,9 +508,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Container(
             margin: const EdgeInsets.only(bottom: 6),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.surface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: AppTheme.border),
             ),
             child: ListTile(
               dense: true,
@@ -662,7 +662,7 @@ class ChatInputBarState extends State<ChatInputBar> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface,
         border: Border(top: BorderSide(color: Colors.grey.shade200)),
       ),
       child: SafeArea(
@@ -677,9 +677,9 @@ class ChatInputBarState extends State<ChatInputBar> {
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.easeOut,
                   decoration: BoxDecoration(
-                    color: focused ? Colors.white : const Color(0xFFF4F6F8),
+                    color: focused ? AppTheme.surface : AppTheme.fill,
                     borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: focused ? accent : const Color(0xFFE2E8F0), width: focused ? 1.6 : 1),
+                    border: Border.all(color: focused ? accent : AppTheme.border, width: focused ? 1.6 : 1),
                     boxShadow: focused ? [BoxShadow(color: accent.withValues(alpha: 0.14), blurRadius: 12, offset: const Offset(0, 2))] : const [],
                   ),
                   child: Row(
@@ -796,14 +796,14 @@ class _ReceivedFileTileState extends ConsumerState<_ReceivedFileTile> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Material(
-          color: Colors.white,
+          color: AppTheme.surface,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: _busy ? null : _open,
             child: Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: AppTheme.border)),
               child: Row(
                 children: [
                   Container(

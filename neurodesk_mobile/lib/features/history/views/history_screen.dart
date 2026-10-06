@@ -62,13 +62,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Future<void> _pickFilter() async {
     final picked = await showModalBottomSheet<HistoryFilter>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: AppTheme.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(3)))),
+            Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
             const SizedBox(height: 16),
             const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Show', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
             for (final f in HistoryFilter.values)
@@ -110,7 +110,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
                         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
                         filled: true,
-                        fillColor: const Color(0xFFF1F5F9),
+                        fillColor: AppTheme.fill,
                       ),
                     ),
                   ),
@@ -121,7 +121,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     child: Container(
                       width: 56,
                       height: 56,
-                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
+                      decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(16)),
                       child: IconButton(tooltip: 'Filter', icon: const Icon(Icons.filter_list), onPressed: _pickFilter),
                     ),
                   ),
@@ -175,12 +175,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                 child: Text(key, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark)),
                               ),
                               Container(
-                                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2E8F0))),
+                                decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border)),
                                 clipBehavior: Clip.antiAlias,
                                 child: Column(children: [
                                   for (var i = 0; i < items.length; i++) ...[
                                     _HistoryRow(item: items[i]),
-                                    if (i < items.length - 1) const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                    if (i < items.length - 1) const Divider(height: 1, color: AppTheme.border),
                                   ],
                                 ]),
                               ),
@@ -248,6 +248,6 @@ class _SkeletonRow extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         height: 72,
         margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(16)),
       );
 }

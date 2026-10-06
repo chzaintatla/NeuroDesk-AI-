@@ -62,7 +62,7 @@ Future<String> showApprovalSheet(BuildContext context, {required String task, re
     isDismissible: false,
     enableDrag: false,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppTheme.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     builder: (ctx) => Padding(
       padding: EdgeInsets.fromLTRB(24, 12, 24, 20 + MediaQuery.of(ctx).viewInsets.bottom),
@@ -71,7 +71,7 @@ Future<String> showApprovalSheet(BuildContext context, {required String task, re
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(3)))),
+            Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
             const SizedBox(height: 20),
             Row(children: [
               Container(
@@ -85,7 +85,7 @@ Future<String> showApprovalSheet(BuildContext context, {required String task, re
             const SizedBox(height: 18),
             Container(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE2E8F0))),
+              decoration: BoxDecoration(color: AppTheme.bg, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
               child: Text(task, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppTheme.textDark, height: 1.4)),
             ),
             const SizedBox(height: 12),

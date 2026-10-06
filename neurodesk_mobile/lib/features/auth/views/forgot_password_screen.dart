@@ -6,6 +6,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
+import 'package:neurodesk/features/auth/widgets/auth_widgets.dart';
 
 /// "Forgot password" in three steps: email a code -> enter the code -> choose a new password.
 class ForgotPasswordScreen extends StatefulWidget {
@@ -144,11 +145,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final icons = [Icons.lock_reset_rounded, Icons.mark_email_read_outlined, Icons.verified_user_outlined];
 
     return Scaffold(
-      appBar: AppBar(leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _back)),
-      body: Stack(
-        children: [
-          const Positioned.fill(child: AnimatedBackdrop()),
-          SingleChildScrollView(
+      appBar: AppBar(backgroundColor: Colors.transparent, leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _back)),
+      extendBodyBehindAppBar: true,
+      body: AuthBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: AnimatedSwitcher(
               duration: kAnimMedium,
@@ -160,9 +161,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   Center(
                     child: ScaleIn(
                       child: Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.1), shape: BoxShape.circle),
-                        child: Icon(icons[_step], size: 44, color: AppTheme.primaryBlue),
+                        width: 88,
+                        height: 88,
+                        decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(26), boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 22, offset: const Offset(0, 10))]),
+                        child: Icon(icons[_step], size: 44, color: Colors.white),
                       ),
                     ),
                   ),
@@ -176,7 +178,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -258,17 +260,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Widget _primary(String text, VoidCallback onPressed) {
-    return PressScale(
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton(
-          onPressed: _busy ? null : onPressed,
-          child: _busy
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
-              : Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        ),
-      ),
-    );
+    return GradientButton(label: text, loading: _busy, onPressed: onPressed);
   }
 
   Widget _rule(String text, bool met) {

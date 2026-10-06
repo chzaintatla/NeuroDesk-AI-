@@ -75,71 +75,62 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The same dark artwork is used in light and dark mode.
     return Scaffold(
-      backgroundColor: AppTheme.cardDark,
+      backgroundColor: const Color(0xFF05041A),
       body: Stack(
+        fit: StackFit.expand,
         children: [
-        const Positioned.fill(child: AnimatedBackdrop()),
-        SafeArea(
-        child: Column(
-          children: [
-            const Spacer(flex: 2),
-            ScaleIn(
-              child: PulseGlow(
-                color: AppTheme.primaryBlue,
-                child: Image.asset(
-                  'assets/images/app_logo.png',
-                  height: 180,
-                ),
-              ),
+          Image.asset('assets/images/splash_bg.png', fit: BoxFit.cover, alignment: Alignment.bottomCenter),
+          // keeps the title readable over the artwork
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.center, colors: [Color(0xB3030214), Colors.transparent]),
             ),
-            const SizedBox(height: 32),
-            FadeSlideIn(delay: const Duration(milliseconds: 350), child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+          ),
+          SafeArea(
+            child: Column(
               children: [
-                Text(
-                  'NeuroDesk ',
-                  style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                        color: Colors.white,
-                        fontSize: 40,
-                      ),
+                SizedBox(height: MediaQuery.of(context).size.height * 0.1),
+                ScaleIn(
+                  child: Image.asset('assets/images/applogo.png', height: 84, errorBuilder: (_, __, ___) => const Icon(Icons.psychology, size: 80, color: Colors.white)),
                 ),
-                Text(
-                  'AI',
-                  style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                        color: AppTheme.primaryBlue,
-                        fontSize: 40,
-                      ),
+                const SizedBox(height: 8),
+                FadeSlideIn(
+                  delay: const Duration(milliseconds: 300),
+                  child: const Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: 'NeuroDesk ', style: TextStyle(color: Colors.white)),
+                      TextSpan(text: 'AI', style: TextStyle(color: Color(0xFFB07CFF))),
+                    ]),
+                    style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800),
+                  ),
                 ),
-              ],
-            )),
-            const SizedBox(height: 16),
-            FadeSlideIn(
-              delay: const Duration(milliseconds: 600),
-              child: Text(
-                'Think. Command. Done.',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Colors.white,
-                      fontSize: 20,
+                const SizedBox(height: 8),
+                FadeSlideIn(
+                  delay: const Duration(milliseconds: 520),
+                  child: const Text('Your AI-Powered Desktop Assistant', style: TextStyle(color: Color(0xFFD8D4FF), fontSize: 16)),
+                ),
+                const Spacer(),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 2200),
+                  curve: Curves.easeInOut,
+                  builder: (_, v, __) => Container(
+                    width: MediaQuery.of(context).size.width * 0.78,
+                    height: 5,
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10)),
+                    child: FractionallySizedBox(
+                      widthFactor: 0.18 + 0.82 * v,
+                      child: Container(decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(10))),
                     ),
-              ),
-            ),
-            const Spacer(flex: 3),
-            SizedBox(
-              width: 180,
-              height: 6,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: const LinearProgressIndicator(
-                  color: AppTheme.primaryBlue,
-                  backgroundColor: Colors.white24,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 40),
+              ],
             ),
-            const SizedBox(height: 64),
-          ],
-        ),
-      ),
+          ),
         ],
       ),
     );

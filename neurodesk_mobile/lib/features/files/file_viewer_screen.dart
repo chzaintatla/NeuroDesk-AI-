@@ -60,7 +60,7 @@ class FileViewerScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final kind = kindOfFile(name);
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.bg,
       appBar: AppBar(
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
         actions: [
@@ -93,7 +93,7 @@ class FileViewerScreen extends StatelessWidget {
             itemBuilder: (_, i) => Container(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE2E8F0))),
+              decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Slide ${i + 1}', style: const TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.w700, fontSize: 12)),
                 const SizedBox(height: 8),
@@ -113,11 +113,11 @@ class FileViewerScreen extends StatelessWidget {
                     padding: const EdgeInsets.all(12),
                     child: Table(
                       defaultColumnWidth: const IntrinsicColumnWidth(),
-                      border: TableBorder.all(color: const Color(0xFFE2E8F0)),
+                      border: TableBorder.all(color: AppTheme.border),
                       children: [
                         for (var r = 0; r < rows.length; r++)
                           TableRow(
-                            decoration: BoxDecoration(color: r == 0 ? const Color(0xFFEFF6FF) : Colors.white),
+                            decoration: BoxDecoration(color: r == 0 ? AppTheme.tint : AppTheme.surface),
                             children: [
                               for (final cell in rows[r])
                                 Padding(
@@ -192,7 +192,7 @@ class _TextBody extends StatelessWidget {
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: AppTheme.tint, borderRadius: BorderRadius.circular(12)),
             child: Text(note!, style: const TextStyle(fontSize: 12, color: AppTheme.primaryBlue)),
           ),
         SelectableText(text.length > 200000 ? '${text.substring(0, 200000)}\n\n… (preview shortened)' : text, style: const TextStyle(fontSize: 15, height: 1.55)),

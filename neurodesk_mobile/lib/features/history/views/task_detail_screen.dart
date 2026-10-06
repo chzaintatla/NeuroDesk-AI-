@@ -34,7 +34,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   Widget build(BuildContext context) {
     final c = widget.command;
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.bg,
       appBar: AppBar(
         title: Text('Task #${c.id.toString().padLeft(3, '0')}'),
         centerTitle: true,
@@ -93,9 +93,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                   padding: EdgeInsets.zero,
                   child: Column(children: [
                     _Row('Task number', '#${c.id}'),
-                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    const Divider(height: 1, color: AppTheme.border),
                     _Row('Sent', started == null ? 'Unknown' : '${DateFormat('d MMM yyyy').format(started)} · ${c.formattedTime}'),
-                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    const Divider(height: 1, color: AppTheme.border),
                     _Row('Status', look.label),
                   ]),
                 ),
@@ -140,9 +140,9 @@ class _Card extends StatelessWidget {
         width: double.infinity,
         padding: padding,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          border: Border.all(color: AppTheme.border),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 12, offset: const Offset(0, 4))],
         ),
         child: child,

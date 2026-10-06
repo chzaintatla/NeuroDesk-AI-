@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,7 +21,6 @@ class MainLayout extends ConsumerStatefulWidget {
 }
 
 class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  int _currentIndex = 0;
   late final AnimationController _tabFade = AnimationController(vsync: this, duration: kAnimMedium, value: 1);
 
   @override
@@ -61,6 +61,8 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
+    final _currentIndex = ref.watch(mainTabProvider);
+    ref.listen(mainTabProvider, (_, __) => _tabFade.forward(from: 0));
     return DoubleBackExitWrapper(
       child: Scaffold(
         // IndexedStack keeps every tab alive: the chat tab must keep listening for
@@ -83,25 +85,14 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
             tooltip: 'Chat',
             backgroundColor: AppTheme.primaryBlue,
             foregroundColor: Colors.white,
-            onPressed: _currentIndex == 0
-                ? () {
-                    setState(() => _currentIndex = 1);
-                    _tabFade.forward(from: 0);
-                  }
-                : null,
+            onPressed: _currentIndex == 0 ? () => ref.read(mainTabProvider.notifier).go(MainTab.chat) : null,
             child: const Icon(Icons.chat_bubble),
           ),
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _currentIndex,
           animationDuration: kAnimMedium,
-          onDestinationSelected: (index) {
-            if (index == _currentIndex) return;
-            setState(() {
-              _currentIndex = index;
-            });
-            _tabFade.forward(from: 0);
-          },
+          onDestinationSelected: (index) => ref.read(mainTabProvider.notifier).goIndex(index),
           destinations: const [
             NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
             NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Chat'),

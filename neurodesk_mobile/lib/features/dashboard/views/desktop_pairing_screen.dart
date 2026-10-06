@@ -44,9 +44,9 @@ class DesktopPairingScreen extends ConsumerWidget {
                   return Container(
                     padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      border: Border.all(color: AppTheme.border),
                     ),
                     child: const Center(
                       child: Text('No desktop devices found for this account. Please login on your desktop agent first.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark)),
@@ -63,7 +63,7 @@ class DesktopPairingScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
+                color: AppTheme.bg,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Column(
@@ -115,9 +115,9 @@ class DesktopPairingScreen extends ConsumerWidget {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: AppTheme.border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),

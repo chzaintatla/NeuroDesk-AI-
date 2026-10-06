@@ -126,7 +126,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
     return PressScale(
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2E8F0))),
+        decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border)),
         child: Material(
           type: MaterialType.transparency,
           child: ListTile(
@@ -263,8 +263,8 @@ class _ActionsScreenState extends State<ActionsScreen> {
     final busy = _runningId == a['id'];
     return PressScale(
       child: Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFE2E8F0))),
+        color: AppTheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppTheme.border)),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: _runningId != null ? null : () => _run(a),
@@ -371,7 +371,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                           index: i,
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE2E8F0))),
+                            decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
                             child: Row(children: [
                               Container(
                                 width: 38,

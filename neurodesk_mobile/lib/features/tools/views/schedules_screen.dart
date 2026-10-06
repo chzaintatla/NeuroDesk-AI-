@@ -201,7 +201,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       opacity: enabled ? 1 : 0.55,
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2E8F0))),
+        decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Container(
             padding: const EdgeInsets.all(10),
@@ -416,7 +416,7 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(12)),
             child: const Text(
               'Schedules run from the NeuroDesk server, so your phone does not need to be on. Tasks that need approval wait for it, so set that kind of task to "Always allow" first if it must run by itself.',
               style: TextStyle(fontSize: 12.5, color: AppTheme.textLight, height: 1.4),

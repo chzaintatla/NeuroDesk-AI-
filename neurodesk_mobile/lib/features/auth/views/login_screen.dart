@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/features/auth/views/register_screen.dart';
 import 'package:neurodesk/features/auth/views/forgot_password_screen.dart';
+import 'package:neurodesk/features/auth/widgets/auth_widgets.dart';
 import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
@@ -19,7 +21,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _remember = true;
   int _failures = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRemembered();
+  }
+
+  Future<void> _loadRemembered() async {
+    final prefs = await SharedPreferences.getInstance();
+    final email = prefs.getString('remembered_email');
+    if (email != null && mounted) _emailController.text = email;
+  }
 
   @override
   void dispose() {
@@ -28,16 +43,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  void _login() async {
-    final success = await ref.read(authViewModelProvider.notifier).login(
-      _emailController.text.trim(),
-      _passwordController.text,
-    );
+  Future<void> _login() async {
+    final email = _emailController.text.trim();
+    final success = await ref.read(authViewModelProvider.notifier).login(email, _passwordController.text);
 
     if (success && mounted) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const QRScannerScreen()),
-      );
+      final prefs = await SharedPreferences.getInstance();
+      _remember ? await prefs.setString('remembered_email', email) : await prefs.remove('remembered_email');
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const QRScannerScreen()));
     } else if (mounted) {
       final error = ref.read(authViewModelProvider).error;
       setState(() => _failures++);
@@ -48,144 +62,73 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authViewModelProvider);
-    final mediaQuery = MediaQuery.of(context);
-    final cardWidth = mediaQuery.size.width > 500 ? 440.0 : double.infinity;
-    final buttonHeight = (mediaQuery.size.height * 0.065).clamp(48.0, 56.0);
+    final dark = isDarkTheme(context);
+    final link = dark ? const Color(0xFFB9A6FF) : AppTheme.primaryBlue;
 
-    return DoubleBackExitWrapper(child: Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ),
-      body: Stack(
-        children: [
-        const Positioned.fill(child: AnimatedBackdrop()),
-        Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Container(
-              width: cardWidth,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: staggerList([
-                  const SizedBox(height: 16),
-                  Center(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Image.asset(
-                          'assets/images/app_logo1.png',
-                          height: 64,
-                          errorBuilder: (context, error, stackTrace) => const Icon(Icons.psychology, size: 64, color: AppTheme.primaryBlue),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          'NeuroDesk ',
-                          style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32),
-                        ),
-                        Text(
-                          'AI',
-                          style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32, color: AppTheme.primaryBlue),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 48),
-                  Text(
-                    'Welcome Back!',
-                    style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 28),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Sign in to continue',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 16),
-                  ),
-                  const SizedBox(height: 32),
-                  Text('Email', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: _emailController,
-                    decoration: const InputDecoration(
-                      hintText: 'you@example.com',
-                      prefixIcon: Icon(Icons.email_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text('Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-                  const SizedBox(height: 8),
-                  Shake(trigger: _failures, child: TextFormField(
-                    controller: _passwordController,
-                    obscureText: _obscurePassword,
-                    decoration: InputDecoration(
-                      hintText: '••••••••',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _obscurePassword = !_obscurePassword;
-                          });
-                        },
-                      ),
-                    ),
-                  )),
-                  const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
-                      child: const Text('Forgot Password?', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    height: buttonHeight,
-                    width: double.infinity,
-                    child: PressScale(child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+    return DoubleBackExitWrapper(
+      child: Scaffold(
+        resizeToAvoidBottomInset: true,
+        body: AuthBackground(
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: staggerList([
+                      const Center(child: BrandHeader()),
+                      const SizedBox(height: 36),
+                      Text('Welcome Back', textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                      const SizedBox(height: 6),
+                      Text('Sign in to your account', textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
+                      const SizedBox(height: 28),
+                      AuthField(controller: _emailController, hint: 'Enter your email', icon: Icons.mail_outline, keyboard: TextInputType.emailAddress, action: TextInputAction.next),
+                      const SizedBox(height: 16),
+                      Shake(
+                        trigger: _failures,
+                        child: AuthField(
+                          controller: _passwordController,
+                          hint: 'Enter your password',
+                          icon: Icons.lock_outline,
+                          obscure: _obscurePassword,
+                          action: TextInputAction.done,
+                          suffix: IconButton(
+                            icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                            onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                          ),
                         ),
                       ),
-                      onPressed: authState.isLoading ? null : _login,
-                      child: authState.isLoading 
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
-                            )
-                          : const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    )),
-                  ),
-                  const SizedBox(height: 32),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text("Don't have an account? ", style: TextStyle(color: AppTheme.textLight, fontSize: 16)),
-                      GestureDetector(
-                        onTap: () {
-                          Navigator.of(context).pushReplacement(
-                            MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                          );
-                        },
-                        child: const Text(
-                          'Sign up',
-                          style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          SizedBox(width: 24, height: 24, child: Checkbox(value: _remember, onChanged: (v) => setState(() => _remember = v ?? true))),
+                          const SizedBox(width: 8),
+                          Text('Remember me', style: TextStyle(color: AppTheme.textDark, fontSize: 14)),
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
+                            child: Text('Forgot password?', style: TextStyle(color: link, fontWeight: FontWeight.w700, fontSize: 14)),
+                          ),
+                        ],
                       ),
-                    ],
+                      const SizedBox(height: 24),
+                      GradientButton(label: 'Sign In', loading: authState.isLoading, onPressed: _login),
+                      const SizedBox(height: 28),
+                      SwitchLine(
+                        text: "Don't have an account?",
+                        action: 'Sign up',
+                        onTap: () => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const RegisterScreen())),
+                      ),
+                    ]),
                   ),
-                ]),
+                ),
               ),
             ),
           ),
         ),
-        ],
       ),
-    ));
+    );
   }
 }
