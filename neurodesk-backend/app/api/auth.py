@@ -5,11 +5,11 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import hash_password, verify_password, create_access_token, decode_access_token
 from app.core.config import settings
 from app.database.models import User
 from app.services.email_service import send_verification_email
-from app.services.otp_service import issue_otp, check_otp, seconds_until_resend
+from app.services.otp_service import issue_otp, check_otp, clear_code, seconds_until_resend
 from app.schemas.user_schema import UserCreate
 from pydantic import BaseModel
 
@@ -108,6 +108,80 @@ def resend_otp(req: ResendOTPRequest, background: BackgroundTasks, db: Session =
     db.commit()
     background.add_task(send_verification_email, user.email, otp)
     return {**generic, "expires_in_minutes": settings.OTP_EXPIRE_MINUTES}
+
+# ---------------------------------------------------------------------------
+# Forgot password: email a code -> verify it (get a short-lived token) -> set the new password
+# ---------------------------------------------------------------------------
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+class VerifyResetCodeRequest(BaseModel):
+    email: str
+    code: str
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    reset_token: str
+    new_password: str
+
+_RESET_TOKEN_MINUTES = 10
+
+@router.post("/forgot-password")
+def forgot_password(req: ForgotPasswordRequest, background: BackgroundTasks, db: Session = Depends(get_db)):
+    # Same answer whether or not the email exists (or is in cooldown): never reveal who has an account.
+    generic = {"message": "If an account exists for this email, a reset code has been sent.", "expires_in_minutes": settings.OTP_EXPIRE_MINUTES}
+    user = db.query(User).filter(func.lower(User.email) == _normalize_email(req.email)).first()
+    if not user or not user.is_verified or seconds_until_resend(user, "reset") > 0:
+        return generic
+    code = issue_otp(user, "reset")
+    db.commit()
+    background.add_task(send_verification_email, user.email, code, "reset")
+    return generic
+
+@router.post("/verify-reset-code")
+def verify_reset_code(req: VerifyResetCodeRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(func.lower(User.email) == _normalize_email(req.email)).first()
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid or expired code")
+    result = check_otp(user, req.code, "reset")
+    db.commit()  # persists the failed-attempt counter
+    if result == "expired":
+        raise HTTPException(status_code=400, detail="This code has expired. Request a new one.")
+    if result == "locked":
+        raise HTTPException(status_code=429, detail="Too many incorrect attempts. Request a new code.")
+    if result == "invalid":
+        raise HTTPException(status_code=400, detail="Invalid code")
+    # The code is spent: hand back a short-lived token for the final step. It is tied to this
+    # particular reset request, so it stops working once the password is changed.
+    clear_code(user, "reset")
+    db.commit()
+    token = create_access_token(
+        data={"sub": user.email, "purpose": "pwd_reset", "n": int(user.reset_sent_at.timestamp()) if user.reset_sent_at else 0},
+        expires_delta=timedelta(minutes=_RESET_TOKEN_MINUTES),
+    )
+    return {"reset_token": token, "expires_in_minutes": _RESET_TOKEN_MINUTES}
+
+@router.post("/reset-password")
+def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
+    bad = HTTPException(status_code=400, detail="This reset link has expired. Please start again.")
+    payload = decode_access_token(req.reset_token)
+    if not payload or payload.get("purpose") != "pwd_reset" or (payload.get("sub") or "").lower() != _normalize_email(req.email):
+        raise bad
+    user = db.query(User).filter(func.lower(User.email) == _normalize_email(req.email)).first()
+    if not user:
+        raise bad
+    sent = int(user.reset_sent_at.timestamp()) if user.reset_sent_at else 0
+    if payload.get("n") != sent:
+        raise bad  # already used (or superseded by a newer request)
+    if not re.match(PASSWORD_REGEX, req.new_password):
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters long, contain an uppercase letter, a lowercase letter, a digit, and a special character.")
+
+    user.password = hash_password(req.new_password)
+    user.reset_sent_at = None  # invalidates the token
+    clear_code(user, "reset")
+    db.commit()
+    return {"message": "Password updated. You can now sign in with your new password."}
 
 @router.post("/login")
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):

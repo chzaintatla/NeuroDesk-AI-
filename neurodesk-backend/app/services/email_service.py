@@ -49,7 +49,7 @@ def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: s
     return False
 
 
-def send_verification_email(to_email: str, otp: str) -> bool:
+def send_verification_email(to_email: str, otp: str, purpose: str = "verify") -> bool:
     """Returns True if the provider accepted the message, False otherwise. Never raises.
     Run it in a background task: a slow or blocked mail server must not delay the API reply."""
     user, password, sender = _credentials()
@@ -58,23 +58,28 @@ def send_verification_email(to_email: str, otp: str) -> bool:
         return False
 
     minutes = settings.OTP_EXPIRE_MINUTES
-    text = (
-        f"Your NeuroDesk AI verification code is: {otp}\n\n"
-        f"This code expires in {minutes} minutes. If you didn't create an account, ignore this email."
-    )
+    if purpose == "reset":
+        subject = "NeuroDesk AI - Reset your password"
+        intro = "Use this code to reset your password:"
+        ignore = "If you didn't ask to reset your password, you can ignore this email; your password will not change."
+    else:
+        subject = "NeuroDesk AI - Your verification code"
+        intro = "Use this code to verify your email address:"
+        ignore = "If you didn't create an account, you can ignore this email."
+    text = f"{intro} {otp}\n\nThis code expires in {minutes} minutes. {ignore}"
     html = f"""\
 <div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:32px;background:#ffffff;border-radius:12px;border:1px solid #e5e7eb">
   <h2 style="margin:0 0 8px;color:#111827">NeuroDesk AI</h2>
-  <p style="color:#374151">Use this code to verify your email address:</p>
+  <p style="color:#374151">{intro}</p>
   <p style="font-size:34px;letter-spacing:8px;font-weight:bold;color:#2563eb;margin:16px 0">{otp}</p>
-  <p style="color:#6b7280;font-size:13px">This code expires in {minutes} minutes. If you didn't create an account, you can ignore this email.</p>
+  <p style="color:#6b7280;font-size:13px">This code expires in {minutes} minutes. {ignore}</p>
 </div>"""
 
     if settings.BREVO_API_KEY:
-        return _send_via_brevo(to_email, "NeuroDesk AI - Your verification code", text, html, sender or user or "")
+        return _send_via_brevo(to_email, subject, text, html, sender or user or "")
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "NeuroDesk AI - Your verification code"
+    msg["Subject"] = subject
     msg["From"] = f"NeuroDesk AI <{sender}>"
     msg["To"] = to_email
     msg.attach(MIMEText(text, "plain"))

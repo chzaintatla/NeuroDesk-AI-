@@ -9,6 +9,10 @@ _NEW_COLUMNS = {
         "otp_expires_at": "TIMESTAMP",
         "otp_sent_at": "TIMESTAMP",
         "otp_attempts": "INTEGER DEFAULT 0",
+        "reset_code": "VARCHAR",
+        "reset_expires_at": "TIMESTAMP",
+        "reset_sent_at": "TIMESTAMP",
+        "reset_attempts": "INTEGER DEFAULT 0",
     },
 }
 

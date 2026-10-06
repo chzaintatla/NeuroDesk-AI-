@@ -15,6 +15,11 @@ class User(Base):
     otp_expires_at = Column(DateTime, nullable=True)
     otp_sent_at = Column(DateTime, nullable=True)
     otp_attempts = Column(Integer, default=0)
+    # password reset (separate from sign-up verification)
+    reset_code = Column(String, nullable=True)
+    reset_expires_at = Column(DateTime, nullable=True)
+    reset_sent_at = Column(DateTime, nullable=True)
+    reset_attempts = Column(Integer, default=0)
 
     devices = relationship("Device", back_populates="owner")
     commands = relationship("Command", back_populates="owner")
