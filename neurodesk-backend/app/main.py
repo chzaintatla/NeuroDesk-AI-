@@ -5,11 +5,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
+from app.database.migrate import add_missing_columns
 from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 
 Base.metadata.create_all(bind=engine)
+add_missing_columns(engine)
 
 app = FastAPI(title="NeuroDesk AI", version="1.0.0")
 
