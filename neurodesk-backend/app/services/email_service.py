@@ -48,8 +48,12 @@ def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: s
             return 200 <= resp.status < 300
     except urllib.error.HTTPError as exc:
         # 401 = bad API key, 400 = sender address not verified in Brevo, etc.
-        log.error("Brevo rejected the email to %s: HTTP %s %s", to_email, exc.code, exc.read()[:300])
-        if exc.code == 401:
+        body = exc.read()[:400]
+        log.error("Brevo rejected the email to %s: HTTP %s %s", to_email, exc.code, body)
+        if exc.code == 401 and b"unrecognised IP" in body:
+            log.error("Brevo 401 hint: the key is fine, but Brevo is blocking this server's IP. In Brevo open "
+                      "Security > Authorised IPs and DEACTIVATE blocking (Render's IPs change, so they can't be listed).")
+        elif exc.code == 401:
             key = _brevo_key()
             hint = ("This looks like an SMTP key (xsmtpsib-...). Create an API key instead: Brevo > SMTP & API > API Keys."
                     if key.startswith("xsmtpsib-") else
