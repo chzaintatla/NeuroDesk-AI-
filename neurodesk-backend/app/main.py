@@ -2,7 +2,7 @@ import json
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
+from app.api import quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -40,6 +40,7 @@ app.include_router(agent.router)
 app.include_router(chat.router)
 app.include_router(files.router)
 app.include_router(permissions.router)
+app.include_router(quick_actions.router)
 
 
 def _authenticate_ws(token: Optional[str], device_id: int) -> bool:
