@@ -121,7 +121,7 @@ class AboutScreen extends StatelessWidget {
   }
 
   Widget _buildInfoTile(IconData icon, String title) {
-    return ListTile(
+    return Material(type: MaterialType.transparency, child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
       leading: Container(
         padding: const EdgeInsets.all(8),
@@ -135,6 +135,6 @@ class AboutScreen extends StatelessWidget {
       title: Text(title, style: const TextStyle(fontSize: 18, color: AppTheme.textDark, fontWeight: FontWeight.w500)),
       trailing: const Icon(Icons.chevron_right, color: AppTheme.textDark),
       onTap: () {},
-    );
+    ));
   }
 }

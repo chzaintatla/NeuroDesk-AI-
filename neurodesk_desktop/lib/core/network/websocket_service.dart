@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/app_config.dart';
 
@@ -30,8 +31,12 @@ class DesktopWebSocketService {
       final token = prefs.getString('access_token') ?? '';
       // The backend rejects the handshake without a token that owns this
       // device_id (see app/main.py _authenticate_ws).
-      final uri = Uri.parse('${AppConfig.backendWsUrl}/ws/$deviceId?token=$token');
-      _channel = WebSocketChannel.connect(uri);
+      // client=desktop lets the server tell the phone's connection apart from ours, queue tasks
+      // while we're offline, and re-send them when we reconnect.
+      final uri = Uri.parse('${AppConfig.backendWsUrl}/ws/$deviceId?token=${Uri.encodeQueryComponent(token)}&client=desktop');
+      // Ping every 20s: keeps proxies from dropping an idle socket, and closes (then reconnects)
+      // if the server stops answering, instead of sitting on a dead connection forever.
+      _channel = IOWebSocketChannel.connect(uri, pingInterval: const Duration(seconds: 20));
       _isConnected = true;
       debugPrint('[DesktopWS] Connected to device $deviceId');
 

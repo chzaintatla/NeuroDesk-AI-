@@ -1,3 +1,4 @@
+import 'redact.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,7 +34,7 @@ class ApiClient {
         }
         final prefs = await SharedPreferences.getInstance();
         final token = prefs.getString('access_token');
-        _logReport('REQUEST ${options.method} ${options.baseUrl}${options.path} body=${options.data}');
+        _logReport('REQUEST ${options.method} ${options.baseUrl}${options.path} body=${redact(options.data)}');
         if (token != null) {
           options.headers['Authorization'] = 'Bearer $token';
         }
@@ -44,7 +45,7 @@ class ApiClient {
         return handler.next(response);
       },
       onError: (error, handler) async {
-        _logReport('ERROR ${error.requestOptions.method} ${error.requestOptions.baseUrl}${error.requestOptions.path} ${error.message} response=${error.response?.statusCode} ${error.response?.data}');
+        _logReport('ERROR ${error.requestOptions.method} ${error.requestOptions.baseUrl}${error.requestOptions.path} ${error.message} response=${error.response?.statusCode} ${redact(error.response?.data)}');
         if (error.response?.statusCode == 401) {
           // Clear invalid/expired token so next app start redirects to login
           final prefs = await SharedPreferences.getInstance();

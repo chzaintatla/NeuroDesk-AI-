@@ -96,8 +96,8 @@ class HistoryScreen extends ConsumerWidget {
                               child: _buildHistoryItemRow(
                                 title: item.command,
                                 time: item.formattedTime,
-                                iconData: item.status == 'completed' ? Icons.check_circle : Icons.access_time,
-                                iconColor: item.status == 'completed' ? AppTheme.successGreen : Colors.orange,
+                                iconData: item.status == 'completed' ? Icons.check_circle : (item.status == 'failed' || item.status == 'cancelled' || item.status == 'denied') ? Icons.error_outline : Icons.access_time,
+                                iconColor: item.status == 'completed' ? AppTheme.successGreen : (item.status == 'failed' || item.status == 'cancelled' || item.status == 'denied') ? Colors.red : Colors.orange,
                                 rightIcon: Icons.chevron_right,
                                 rightIconColor: AppTheme.textLight,
                               ),

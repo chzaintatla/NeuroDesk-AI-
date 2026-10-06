@@ -36,14 +36,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (type == 'task.result' || type == 'command_result') {
       final status = payload['status'] as String? ?? 'unknown';
       final output = payload['output'] as String? ?? '';
-      final displayStatus = status == 'completed'
-          ? 'Completed'
-          : status == 'failed'
-              ? 'Failed'
-              : status == 'cancelled'
-                  ? 'Cancelled'
-                  : status;
-      ref.read(chatViewModelProvider.notifier).updateLastTaskStatus(displayStatus, output);
+      final commandId = payload['command_id'] as int?;
+      final vm = ref.read(chatViewModelProvider.notifier);
+      // 'running' only tells us the PC picked the task up; keep the card's text, show the new status.
+      vm.updateTaskStatus(commandId, taskStatusLabel(status), status == 'running' ? '' : output);
     } else if (type == 'clarification') {
       final commandId = payload['command_id'] as int?;
       final intent = payload['intent'] as String? ?? '';
@@ -52,9 +48,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ref.read(chatViewModelProvider.notifier).showClarificationPrompt(commandId, intent, options);
       }
     }
-    // permission.request isn't handled here: the desktop app is the control
-    // center, not where the user approves/denies — that prompt goes to the
-    // mobile app. See app/api/commands.py send_command() / dispatch_service.py.
+    // permission.request is handled app-wide by ApprovalHost (shown from any screen).
   }
 
   @override

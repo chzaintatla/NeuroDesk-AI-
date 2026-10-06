@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme.dart';
 import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
+import '../../agent/views/approval_host.dart';
 
 class DashboardShell extends ConsumerWidget {
   final Widget child;
@@ -18,7 +19,7 @@ class DashboardShell extends ConsumerWidget {
       screenHeight: MediaQuery.of(context).size.height,
     );
 
-    return Scaffold(
+    return ApprovalHost(child: Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
       body: Row(
         children: [
@@ -41,7 +42,7 @@ class DashboardShell extends ConsumerWidget {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildTopBar(BuildContext context, ResponsiveLayout responsive) {

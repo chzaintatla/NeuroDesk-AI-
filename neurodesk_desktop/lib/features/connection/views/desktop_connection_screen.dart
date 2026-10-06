@@ -14,6 +14,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/animations.dart';
 import '../../../core/widgets/agent_control_card.dart';
 import '../../../core/widgets/auth_widgets.dart';
+import '../../../core/network/websocket_service.dart';
 import '../../agent/viewmodels/agent_provider.dart';
 
 class DesktopConnectionScreen extends ConsumerStatefulWidget {
@@ -35,17 +36,32 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
 
   Timer? _timer;
   int _secondsLeft = _refreshSeconds;
+  StreamSubscription<Map<String, dynamic>>? _peerSub;
+  bool _paired = false;
 
   @override
   void initState() {
     super.initState();
+    // Listen before connecting so the "phone connected" notice can't be missed.
+    _peerSub = ref.read(desktopWsServiceProvider).messages.listen((msg) {
+      if (msg['type'] == 'peer.connected' && !_paired && mounted) _onPhoneConnected();
+    });
     _setup();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _peerSub?.cancel();
     super.dispose();
+  }
+
+  /// The phone scanned the code and connected: confirm it, then open the dashboard.
+  Future<void> _onPhoneConnected() async {
+    _timer?.cancel();
+    setState(() => _paired = true);
+    await Future.delayed(const Duration(milliseconds: 1600));
+    if (mounted) context.go('/dashboard');
   }
 
   void _startTimer() {
@@ -236,7 +252,9 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
       ),
       child: AnimatedSwitcher(
         duration: kAnimMedium,
-        child: _loading
+        child: _paired
+            ? const Center(key: ValueKey('paired'), child: AnimatedStatusIcon(kind: StatusKind.success, size: 120))
+            : _loading
             ? const Center(key: ValueKey('l'), child: CircularProgressIndicator(color: kPurple))
             : _error != null
                 ? Column(key: const ValueKey('e'), mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -270,8 +288,8 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text.rich(
               TextSpan(children: [
-                const TextSpan(text: 'QR code refreshes in '),
-                TextSpan(text: _formattedTimer, style: TextStyle(color: p.accent)),
+                TextSpan(text: _paired ? 'Phone connected! Opening your dashboard...' : 'QR code refreshes in '),
+                if (!_paired) TextSpan(text: _formattedTimer, style: TextStyle(color: p.accent)),
               ]),
               style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 15),
             ),

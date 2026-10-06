@@ -45,24 +45,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       final type = data['type'] as String? ?? data['event'] as String? ?? '';
       final payload = (data['payload'] as Map?)?.cast<String, dynamic>() ?? data;
 
+      if (type == 'ws.reconnected') {
+        ref.read(chatViewModelProvider.notifier).resyncTasks();
+        return;
+      }
+
       if (type == 'task.result' || type == 'command_result') {
         final status = payload['status'] as String? ?? 'unknown';
         final output = payload['output'] as String? ?? '';
         final fileId = payload['file_id'] as String?;
         final fileName = payload['file_name'] as String?;
         final commandId = payload['command_id'] as int?;
-        // Only act on terminal states — ignore intermediate 'running' broadcasts
-        if (status == 'running') return;
+        final vm = ref.read(chatViewModelProvider.notifier);
+        if (status == 'running') {
+          // The PC picked the task up (it may have been queued while offline).
+          if (commandId != null) vm.markRunning(commandId);
+          return;
+        }
         final displayStatus = _mapStatus(status);
         final displayOutput = fileId != null
             ? '$output\n__file_id:$fileId\n__file_name:${fileName ?? "file"}'
             : output;
-        ref.read(chatViewModelProvider.notifier)
-            .updateLastTaskStatus(displayStatus, displayOutput, commandId: commandId);
-        NotificationService.instance.show(
-          status == 'completed' ? 'Task completed' : 'Task ${displayStatus.toLowerCase()}',
-          output.isNotEmpty ? output : 'Your computer finished the task.',
-        );
+        vm.updateTaskStatus(commandId, displayStatus, displayOutput);
+        if (status != 'queued') {
+          NotificationService.instance.show(
+            status == 'completed' ? 'Task completed' : 'Task ${displayStatus.toLowerCase()}',
+            output.isNotEmpty ? output : 'Your computer finished the task.',
+          );
+        }
       } else if (type == 'confirm_required') {
         final commandId = payload['command_id'] as int?;
         final commandText = payload['command_text'] as String? ?? 'destructive operation';
@@ -91,22 +101,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       } else if (type == 'permission.response') {
         final decision = payload['decision'] as String? ?? 'denied';
         if (decision == 'denied') {
-          ref.read(chatViewModelProvider.notifier)
-              .updateLastTaskStatus('Denied', 'This action was blocked by your permission settings.');
+          ref.read(chatViewModelProvider.notifier).updateTaskStatus(
+              payload['command_id'] as int?, 'Denied', 'This action was blocked by your permission settings.');
         }
       }
     } catch (_) {}
   }
 
-  String _mapStatus(String status) {
-    switch (status) {
-      case 'completed': return 'Completed';
-      case 'failed': return 'Failed';
-      case 'running': return 'Running';
-      case 'cancelled': return 'Cancelled';
-      default: return status;
-    }
-  }
+  String _mapStatus(String status) => taskStatusLabel(status);
 
   @override
   void dispose() {
@@ -371,9 +373,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget _buildTaskMessage(ChatMessage msg) {
     final statusColor = msg.taskStatus == 'Completed'
         ? AppTheme.successGreen
-        : msg.taskStatus == 'Failed'
+        : (msg.taskStatus == 'Failed' || msg.taskStatus == 'Cancelled' || msg.taskStatus == 'Denied')
             ? Colors.red
-            : msg.taskStatus == 'Running'
+            : (msg.taskStatus == 'Running' || msg.taskStatus == 'Queued' || msg.taskStatus == 'Sending')
                 ? Colors.orange
                 : msg.taskStatus == 'Clarify'
                     ? Colors.purple
@@ -381,10 +383,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         ? Colors.deepOrange
                         : Colors.blue;
 
-    final isActiveTaskState = msg.taskStatus == 'Completed' ||
-        msg.taskStatus == 'Failed' ||
-        msg.taskStatus == 'Running' ||
-        msg.taskStatus == 'Pending' ||
+    final isActiveTaskState = const {'Completed', 'Failed', 'Cancelled', 'Denied', 'Running', 'Pending', 'Queued', 'Sending'}
+            .contains(msg.taskStatus) ||
         msg.taskStatus == null;
 
     return Align(
@@ -598,55 +598,152 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Widget _buildInput(ChatViewModel vm) {
+    return ChatInputBar(
+      controller: _inputController,
+      desktopMode: _desktopMode,
+      loading: vm.isLoading,
+      onSend: () => _handleSubmitted(_inputController.text),
+    );
+  }
+}
+
+
+/// The message field: one rounded pill (no nested boxes), highlights while focused, grows for
+/// longer commands, and the send button only lights up when there is something to send.
+class ChatInputBar extends StatefulWidget {
+  final TextEditingController controller;
+  final bool desktopMode;
+  final bool loading;
+  final VoidCallback onSend;
+  const ChatInputBar({required this.controller, required this.desktopMode, required this.loading, required this.onSend});
+
+  @override
+  State<ChatInputBar> createState() => ChatInputBarState();
+}
+
+class ChatInputBarState extends State<ChatInputBar> {
+  final FocusNode _focus = FocusNode();
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_refresh);
+    widget.controller.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_refresh);
+    _focus.removeListener(_refresh);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.desktopMode ? AppTheme.successGreen : AppTheme.primaryBlue;
+    final hasText = widget.controller.text.trim().isNotEmpty;
+    final canSend = hasText && !widget.loading;
+    final focused = _focus.hasFocus;
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(top: BorderSide(color: Colors.grey.shade200)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F3F5),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: _desktopMode ? AppTheme.successGreen.withOpacity(0.5) : const Color(0xFFE2E8F0),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  decoration: BoxDecoration(
+                    color: focused ? Colors.white : const Color(0xFFF4F6F8),
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: focused ? accent : const Color(0xFFE2E8F0), width: focused ? 1.6 : 1),
+                    boxShadow: focused ? [BoxShadow(color: accent.withValues(alpha: 0.14), blurRadius: 12, offset: const Offset(0, 2))] : const [],
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: 14),
+                        child: Icon(widget.desktopMode ? Icons.desktop_windows_outlined : Icons.chat_bubble_outline, size: 18, color: accent),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: widget.controller,
+                          focusNode: _focus,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          textCapitalization: TextCapitalization.sentences,
+                          cursorColor: accent,
+                          style: const TextStyle(color: AppTheme.textDark, fontSize: 15, height: 1.3),
+                          // The app theme gives every field a white fill and its own borders; switch all
+                          // of that off here so this is a single clean pill, not a box inside a box.
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: false,
+                            hintText: widget.desktopMode ? 'Type a command for your PC...' : 'Ask anything...',
+                            hintStyle: const TextStyle(color: Color(0xFF9AA5B1), fontSize: 15),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            errorBorder: InputBorder.none,
+                            focusedErrorBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                          ),
+                          onSubmitted: (v) {
+                            if (canSend) widget.onSend();
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              child: TextField(
-                controller: _inputController,
-                style: const TextStyle(color: AppTheme.textDark),
-                decoration: InputDecoration(
-                  hintText: _desktopMode
-                      ? 'Type a command for your desktop...'
-                      : 'Ask anything or /task <command>...',
-                  hintStyle: TextStyle(color: AppTheme.textLight),
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              const SizedBox(width: 10),
+              AnimatedScale(
+                scale: canSend ? 1 : 0.92,
+                duration: const Duration(milliseconds: 160),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: canSend || widget.loading ? accent : const Color(0xFFCBD5E1),
+                    boxShadow: canSend ? [BoxShadow(color: accent.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3))] : const [],
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: canSend ? widget.onSend : null,
+                      child: Center(
+                        child: widget.loading
+                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2))
+                            : const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 24),
+                      ),
+                    ),
+                  ),
                 ),
-                onSubmitted: _handleSubmitted,
               ),
-            ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: _desktopMode ? AppTheme.successGreen : AppTheme.primaryBlue,
-              shape: BoxShape.circle,
-            ),
-            child: IconButton(
-              icon: vm.isLoading
-                  ? const SizedBox(
-                      width: 18, height: 18,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : Icon(_desktopMode ? Icons.desktop_windows : Icons.send, color: Colors.white, size: 18),
-              onPressed: vm.isLoading ? null : () => _handleSubmitted(_inputController.text),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

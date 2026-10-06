@@ -259,8 +259,8 @@ class HomeDashboard extends ConsumerWidget {
                           child: _buildTaskItem(
                             recentTasks[i].command,
                             recentTasks[i].formattedTime,
-                            recentTasks[i].status == 'completed' ? Icons.check_circle : Icons.access_time,
-                            recentTasks[i].status == 'completed' ? AppTheme.successGreen : Colors.orange,
+                            recentTasks[i].status == 'completed' ? Icons.check_circle : (recentTasks[i].status == 'failed' || recentTasks[i].status == 'cancelled' || recentTasks[i].status == 'denied') ? Icons.error_outline : Icons.access_time,
+                            recentTasks[i].status == 'completed' ? AppTheme.successGreen : (recentTasks[i].status == 'failed' || recentTasks[i].status == 'cancelled' || recentTasks[i].status == 'denied') ? Colors.red : Colors.orange,
                           ),
                         ),
                         if (i < recentTasks.length - 1)

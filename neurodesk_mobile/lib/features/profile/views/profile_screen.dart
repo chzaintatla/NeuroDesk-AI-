@@ -1,3 +1,4 @@
+import 'package:neurodesk/features/tools/views/tools_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -101,6 +102,15 @@ class ProfileScreen extends ConsumerWidget {
                                 ),
                                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                                 _buildMenuTile(
+                                  context,
+                                  Icons.handyman_outlined,
+                                  'Desktop Tools',
+                                  onTap: () {
+                                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ToolsScreen()));
+                                  },
+                                ),
+                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                _buildMenuTile(
                                   context, 
                                   Icons.memory, 
                                   'Neuro Memory',
@@ -132,7 +142,7 @@ class ProfileScreen extends ConsumerWidget {
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(color: const Color(0xFFE2E8F0)),
                             ),
-                            child: ListTile(
+                            child: Material(type: MaterialType.transparency, child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
                               leading: const Icon(Icons.logout, color: Colors.red),
                               title: const Text('Logout', style: TextStyle(color: Colors.red, fontSize: 16, fontWeight: FontWeight.bold)),
@@ -168,7 +178,7 @@ class ProfileScreen extends ConsumerWidget {
                                   }
                                 }
                               },
-                            ),
+                            )),
                           ),
                           const SizedBox(height: 32),
                         ],
@@ -185,13 +195,13 @@ class ProfileScreen extends ConsumerWidget {
   }
 
   Widget _buildMenuTile(BuildContext context, IconData icon, String title, {Widget? trailing, VoidCallback? onTap}) {
-    return ListTile(
+    return Material(type: MaterialType.transparency, child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
       leading: Icon(icon, color: AppTheme.textDark, size: 28),
       title: Text(title, style: const TextStyle(color: AppTheme.textDark, fontSize: 16, fontWeight: FontWeight.w500)),
       trailing: trailing ?? const Icon(Icons.chevron_right, color: AppTheme.textDark),
       onTap: onTap ?? () {},
-    );
+    ));
   }
 
   Widget _buildConnectionBadge() {

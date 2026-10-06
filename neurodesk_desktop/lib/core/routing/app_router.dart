@@ -19,6 +19,8 @@ import '../../features/about/views/about_screen.dart';
 import '../../features/settings/views/settings_screen.dart';
 import '../../features/memory/views/memory_screen.dart';
 import '../../features/apps/views/apps_screen.dart';
+import '../../features/tools/views/actions_screen.dart';
+import '../../features/tools/views/habits_screen.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _shellNavigatorKey = GlobalKey<NavigatorState>();
@@ -84,12 +86,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/chat', builder: (_, __) => const ChatScreen()),
           GoRoute(path: '/history', builder: (_, __) => const TaskHistoryScreen()),
           GoRoute(path: '/schedules', builder: (_, __) => const SchedulesScreen()),
-          GoRoute(path: '/files', builder: (_, __) => const _PlaceholderScreen('Files')),
+          GoRoute(path: '/files', builder: (_, __) => const ActionsScreen(groupId: 'files')),
           GoRoute(path: '/apps', builder: (_, __) => const AppsScreen()),
-          GoRoute(path: '/browser', builder: (_, __) => const _PlaceholderScreen('Browser Automation')),
-          GoRoute(path: '/email', builder: (_, __) => const _PlaceholderScreen('Email Assistant')),
-          GoRoute(path: '/system', builder: (_, __) => const _PlaceholderScreen('System Control')),
-          GoRoute(path: '/habits', builder: (_, __) => const _PlaceholderScreen('Smart Habits')),
+          GoRoute(path: '/browser', builder: (_, __) => const ActionsScreen(groupId: 'browser')),
+          GoRoute(path: '/email', builder: (_, __) => const ActionsScreen(groupId: 'email')),
+          GoRoute(path: '/system', builder: (_, __) => const ActionsScreen(groupId: 'system')),
+          GoRoute(path: '/habits', builder: (_, __) => const HabitsScreen()),
           GoRoute(path: '/memory', builder: (_, __) => const MemoryScreen()),
           GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
           GoRoute(path: '/about', builder: (_, __) => const AboutScreen()),

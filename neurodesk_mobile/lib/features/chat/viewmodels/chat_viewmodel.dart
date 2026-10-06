@@ -16,6 +16,10 @@ class ChatMessage {
   final String? taskStatus;
   final String? taskOutput;
 
+  /// The server-side command this card tracks. Results arrive by id, so each task updates its
+  /// own card instead of whichever card happens to be the newest.
+  final int? commandId;
+
   ChatMessage({
     required this.text,
     required this.isUser,
@@ -23,17 +27,44 @@ class ChatMessage {
     this.isTask = false,
     this.taskStatus,
     this.taskOutput,
+    this.commandId,
   });
 
-  ChatMessage copyWith({String? taskStatus, String? taskOutput}) => ChatMessage(
-        text: text,
+  ChatMessage copyWith({String? text, String? taskStatus, String? taskOutput}) => ChatMessage(
+        text: text ?? this.text,
         isUser: isUser,
         timestamp: timestamp,
         isTask: isTask,
         taskStatus: taskStatus ?? this.taskStatus,
         taskOutput: taskOutput ?? this.taskOutput,
+        commandId: commandId,
       );
 }
+
+/// Server status ("completed") -> the label shown on a task card ("Completed").
+String taskStatusLabel(String status) {
+  switch (status.toLowerCase()) {
+    case 'completed':
+      return 'Completed';
+    case 'failed':
+      return 'Failed';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'denied':
+      return 'Denied';
+    case 'running':
+      return 'Running';
+    case 'queued':
+      return 'Queued';
+    case 'pending':
+      return 'Pending';
+    default:
+      return status.isEmpty ? status : status[0].toUpperCase() + status.substring(1);
+  }
+}
+
+const _terminalLabels = {'Completed', 'Failed', 'Cancelled', 'Denied'};
+const _inFlightLabels = {'Sending', 'Pending', 'Queued', 'Running'};
 
 class ChatViewModel extends Notifier<List<ChatMessage>> {
   bool _isLoading = false;
@@ -46,6 +77,31 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   List<ChatMessage> build() => [];
 
   void addMessage(ChatMessage msg) => state = [...state, msg];
+
+  int _indexOfCommand(int commandId) => state.indexWhere((m) => m.isTask && m.commandId == commandId);
+
+  void _removeMessage(ChatMessage m) => state = state.where((x) => !identical(x, m)).toList();
+
+  /// One card per task: create it the first time we hear about [commandId], update it after that.
+  /// Pass '' for [output] to clear the output block.
+  void _upsertTask(int commandId, {required String text, required String status, String? output}) {
+    final i = _indexOfCommand(commandId);
+    if (i == -1) {
+      addMessage(ChatMessage(
+        text: text,
+        isUser: false,
+        timestamp: _timeStr(),
+        isTask: true,
+        taskStatus: status,
+        taskOutput: output,
+        commandId: commandId,
+      ));
+    } else {
+      final next = [...state];
+      next[i] = state[i].copyWith(text: text, taskStatus: status, taskOutput: output);
+      state = next;
+    }
+  }
 
   void _setLoading(bool value) {
     _isLoading = value;
@@ -105,13 +161,14 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       return;
     }
 
-    addMessage(ChatMessage(
-      text: 'Sending to desktop agent...',
+    final placeholder = ChatMessage(
+      text: 'Sending to your PC...',
       isUser: false,
       timestamp: t,
       isTask: true,
       taskStatus: 'Sending',
-    ));
+    );
+    addMessage(placeholder);
     _setLoading(true);
 
     try {
@@ -121,27 +178,40 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       );
 
       final commandId = response.data['id'] as int?;
-      state = state.sublist(0, state.length - 1);
+      final serverStatus = (response.data['status'] as String? ?? 'pending').toLowerCase();
+      _removeMessage(placeholder); // by identity: a permission card may have arrived after it
 
-      // Check if a result already arrived before the POST returned (race condition)
-      final buffered = commandId != null ? _pendingResults.remove(commandId) : null;
-      addMessage(ChatMessage(
-        text: 'Command dispatched to desktop (ID: $commandId). Waiting for execution...',
-        isUser: false,
-        timestamp: t,
-        isTask: true,
-        taskStatus: buffered?['status'] ?? 'Running',
-        taskOutput: buffered?['output'] ?? 'Executing on desktop agent via backend WebSocket',
-      ));
+      if (commandId != null && serverStatus != 'clarification_needed') {
+        // A result (or permission prompt) can reach us over the WebSocket before this POST returns.
+        final buffered = _pendingResults.remove(commandId);
+        if (_indexOfCommand(commandId) == -1) {
+          final String status;
+          final String text;
+          if (buffered != null) {
+            status = buffered['status']!;
+            text = 'Task #$commandId';
+          } else if (serverStatus == 'awaiting_permission') {
+            status = 'Permission Required';
+            text = 'Task #$commandId is waiting for your approval...';
+          } else if (serverStatus == 'denied') {
+            status = 'Denied';
+            text = 'Task #$commandId was blocked by your permission settings.';
+          } else {
+            status = 'Running';
+            text = 'Sent to your PC (task #$commandId)';
+          }
+          _upsertTask(commandId, text: text, status: status, output: buffered?['output'] ?? '');
+        }
+      }
     } on DioException catch (e) {
-      state = state.sublist(0, state.length - 1);
+      _removeMessage(placeholder);
       addMessage(ChatMessage(
         text: 'Failed to send: ${e.response?.data?['detail'] ?? e.message}',
         isUser: false,
         timestamp: t,
       ));
     } catch (e) {
-      state = state.sublist(0, state.length - 1);
+      _removeMessage(placeholder);
       addMessage(ChatMessage(text: 'Error: $e', isUser: false, timestamp: t));
     } finally {
       _setLoading(false);
@@ -183,22 +253,55 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     }
   }
 
-  /// Update the last task message status (called when WS delivers result).
-  /// [commandId] is used to buffer the result if the task message isn't in state yet
-  /// (race: WS fires before POST /commands/send returns).
-  void updateLastTaskStatus(String status, String output, {int? commandId}) {
-    for (int i = state.length - 1; i >= 0; i--) {
-      if (state[i].isTask) {
-        final newState = [...state];
-        newState[i] = state[i].copyWith(taskStatus: status, taskOutput: output);
-        state = newState;
-        return;
+  /// A result arrived for [commandId]: update that task's card. If the card isn't there yet
+  /// (the result beat the POST response) it is buffered and applied when the card is created.
+  /// Without an id (old servers) it falls back to the newest task card.
+  void updateTaskStatus(int? commandId, String status, String output) {
+    var i = commandId != null ? _indexOfCommand(commandId) : state.lastIndexWhere((m) => m.isTask);
+    if (i == -1) {
+      if (commandId != null) _pendingResults[commandId] = {'status': status, 'output': output};
+      return;
+    }
+    final next = [...state];
+    next[i] = state[i].copyWith(taskStatus: status, taskOutput: output);
+    state = next;
+  }
+
+  void updateLastTaskStatus(String status, String output, {int? commandId}) => updateTaskStatus(commandId, status, output);
+
+  /// The PC started a task that was queued / pending: show "Running" (never downgrades a finished card).
+  void markRunning(int commandId) {
+    final i = _indexOfCommand(commandId);
+    if (i == -1) return;
+    final current = state[i].taskStatus ?? '';
+    if (!_inFlightLabels.contains(current) || current == 'Running') return;
+    final next = [...state];
+    next[i] = state[i].copyWith(taskStatus: 'Running', taskOutput: '');
+    state = next;
+  }
+
+  /// After the connection to the server was lost and came back, results may have been missed.
+  /// Ask the server for the real status of every task still showing as in progress.
+  Future<void> resyncTasks() async {
+    final active = state.where((m) => m.isTask && m.commandId != null && _inFlightLabels.contains(m.taskStatus)).toList();
+    if (active.isEmpty) return;
+    try {
+      final res = await apiClient.get('/commands/history');
+      final byId = {for (final c in (res.data as List)) (c['id'] as int): (c['status'] as String? ?? '')};
+      final next = [...state];
+      var changed = false;
+      for (var i = 0; i < next.length; i++) {
+        final m = next[i];
+        final server = m.commandId == null ? null : byId[m.commandId];
+        if (!m.isTask || server == null || !_inFlightLabels.contains(m.taskStatus)) continue;
+        final label = taskStatusLabel(server);
+        if (_terminalLabels.contains(label) || label == 'Running') {
+          next[i] = m.copyWith(taskStatus: label, taskOutput: _terminalLabels.contains(label) ? '' : m.taskOutput);
+          changed = true;
+        }
       }
-    }
-    // No task message yet — buffer so sendToDesktop can apply it when the message is added
-    if (commandId != null) {
-      _pendingResults[commandId] = {'status': status, 'output': output};
-    }
+      if (changed) state = next;
+    } catch (_) {}
   }
 
   /// Show clarification options when the AI Brain wasn't confident it understood the command.
@@ -228,36 +331,34 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   }
 
   /// Show a permission prompt (Allow Once / Always Allow / Deny) for a
-  /// command the user's policy says to ask about.
+  /// command the user's policy says to ask about. It lives on the task's own card.
   void showPermissionPrompt(int requestId, int commandId, String category, String riskLevel, String commandText) {
-    final t = _timeStr();
-    addMessage(ChatMessage(
+    _upsertTask(
+      commandId,
       text: 'NeuroDesk wants permission for: $category ($riskLevel risk)\n"$commandText"',
-      isUser: false,
-      timestamp: t,
-      isTask: true,
-      taskStatus: 'Permission Required',
-      taskOutput: '__permission:${jsonEncode({'requestId': requestId, 'commandId': commandId})}',
-    ));
+      status: 'Permission Required',
+      output: '__permission:${jsonEncode({'requestId': requestId, 'commandId': commandId})}',
+    );
   }
 
   /// Send the user's decision back for a pending permission request.
   Future<void> respondToPermission(int requestId, String decision) async {
     final t = _timeStr();
-    for (int i = state.length - 1; i >= 0; i--) {
-      if (state[i].isTask && (state[i].taskOutput ?? '').contains('"requestId":$requestId')) {
-        final newState = [...state];
-        newState[i] = state[i].copyWith(taskStatus: 'Resolved', taskOutput: 'Decision: $decision');
-        state = newState;
-        break;
-      }
-    }
+    final i = state.indexWhere((m) => m.isTask && (m.taskOutput ?? '').contains('"requestId":$requestId'));
+    final commandId = i == -1 ? null : state[i].commandId;
     try {
       await apiClient.post('/permissions/requests/$requestId/respond', body: {'decision': decision});
-      if (decision != 'deny') {
-        addMessage(ChatMessage(text: 'Permission granted. Executing…', isUser: false, timestamp: t, isTask: true, taskStatus: 'Running'));
+      if (commandId == null) {
+        addMessage(ChatMessage(text: decision == 'deny' ? 'Permission denied.' : 'Permission granted. Executing…', isUser: false, timestamp: t));
+      } else if (decision == 'deny') {
+        _upsertTask(commandId, text: 'Permission denied. This task was not run.', status: 'Denied', output: '');
       } else {
-        addMessage(ChatMessage(text: 'Permission denied.', isUser: false, timestamp: t));
+        // A result may already have arrived for this card while the request was in flight.
+        final buffered = _pendingResults.remove(commandId);
+        _upsertTask(commandId,
+            text: 'Permission granted. Running on your PC…',
+            status: buffered?['status'] ?? 'Running',
+            output: buffered?['output'] ?? '');
       }
     } catch (e) {
       addMessage(ChatMessage(text: 'Failed to send decision: $e', isUser: false, timestamp: t));
@@ -266,36 +367,31 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   /// Show a confirm-required prompt for destructive commands.
   void showConfirmPrompt(int commandId, String commandText) {
-    final t = _timeStr();
-    addMessage(ChatMessage(
+    _upsertTask(
+      commandId,
       text: '⚠️ Destructive command requires confirmation:\n"$commandText"\nTap Confirm to proceed.',
-      isUser: false,
-      timestamp: t,
-      isTask: true,
-      taskStatus: 'Confirm Required',
-      taskOutput: '__confirm_id:$commandId',
-    ));
+      status: 'Confirm Required',
+      output: '__confirm_id:$commandId',
+    );
   }
 
   /// Confirm a previously pending destructive command.
   Future<void> confirmCommand(int commandId) async {
-    final t = _timeStr();
     try {
       await apiClient.post('/commands/$commandId/confirm', body: {});
-      addMessage(ChatMessage(text: 'Command confirmed. Executing on desktop…', isUser: false, timestamp: t, isTask: true, taskStatus: 'Running'));
+      _upsertTask(commandId, text: 'Confirmed. Running on your PC…', status: 'Running', output: '');
     } catch (e) {
-      addMessage(ChatMessage(text: 'Failed to confirm: $e', isUser: false, timestamp: t));
+      addMessage(ChatMessage(text: 'Failed to confirm: $e', isUser: false, timestamp: _timeStr()));
     }
   }
 
   /// Cancel a pending destructive command.
   Future<void> cancelCommand(int commandId) async {
-    final t = _timeStr();
     try {
       await apiClient.post('/commands/$commandId/cancel', body: {});
-      addMessage(ChatMessage(text: 'Command cancelled.', isUser: false, timestamp: t));
+      _upsertTask(commandId, text: 'Command cancelled.', status: 'Cancelled', output: '');
     } catch (e) {
-      addMessage(ChatMessage(text: 'Failed to cancel: $e', isUser: false, timestamp: t));
+      addMessage(ChatMessage(text: 'Failed to cancel: $e', isUser: false, timestamp: _timeStr()));
     }
   }
 

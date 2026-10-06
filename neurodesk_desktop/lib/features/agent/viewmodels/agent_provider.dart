@@ -6,6 +6,7 @@ import 'package:encrypt/encrypt.dart' as enc;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/agent_server_service.dart';
+import 'approval_provider.dart';
 import '../../../core/network/websocket_service.dart';
 import '../../../core/config/app_config.dart';
 
@@ -48,6 +49,7 @@ class AgentState {
 class AgentNotifier extends Notifier<AgentState> {
   AgentServerService? _service;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
+  final Set<int> _handledCommands = {};
   static const String _baseUrl = AppConfig.backendUrl;
 
   @override
@@ -134,11 +136,26 @@ class AgentNotifier extends Notifier<AgentState> {
       await resumeAgent(fromRemote: true);
       return;
     }
+    if (type == 'permission.request') {
+      // Shown as a dialog by ApprovalHost, from whatever screen the user is on.
+      try {
+        ref.read(approvalQueueProvider.notifier).add(PermissionAsk.fromPayload((msg['payload'] as Map).cast<String, dynamic>()));
+      } catch (e) {
+        debugPrint('[Agent] Could not read permission request: $e');
+      }
+      return;
+    }
     if (type != 'task.execute') return;
 
     final payload = (msg['payload'] as Map?)?.cast<String, dynamic>() ?? const {};
     final commandId = payload['command_id'] as int?;
     if (commandId == null) return;
+
+    // The server re-sends tasks that were pending when we reconnected; skip any we already took.
+    if (!_handledCommands.add(commandId)) {
+      debugPrint('[Agent] Command $commandId already handled, ignoring duplicate');
+      return;
+    }
 
     if (state.stopped) {
       debugPrint('[Agent] Ignoring command $commandId — emergency stop is active');

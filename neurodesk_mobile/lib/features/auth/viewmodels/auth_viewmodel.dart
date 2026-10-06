@@ -121,7 +121,7 @@ class AuthViewModel extends Notifier<AuthState> {
   }
 
   Future<bool> verifyOtp(String email, String otp) async {
-    _logReport('VERIFY OTP requested email=$email otp=$otp');
+    _logReport('VERIFY OTP requested email=$email');
     state = state.copyWith(isLoading: true, error: null);
     try {
       final response = await apiClient.post('/auth/verify-otp', body: {
