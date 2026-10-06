@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,20 +6,69 @@ import '../../../core/theme.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/login_viewmodel.dart';
 
-class OtpVerificationScreen extends ConsumerWidget {
+class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String email;
 
   const OtpVerificationScreen({super.key, required this.email});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OtpVerificationScreen> createState() => _OtpVerificationScreenState();
+}
+
+class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
+  static const _resendCooldown = 60; // matches the server's resend wait
+  final _otpController = TextEditingController();
+  Timer? _timer;
+  int _secondsLeft = _resendCooldown; // a code was just sent when this screen opened
+  bool _resending = false;
+
+  String get email => widget.email;
+
+  @override
+  void initState() {
+    super.initState();
+    _startCooldown();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _otpController.dispose();
+    super.dispose();
+  }
+
+  void _startCooldown([int seconds = _resendCooldown]) {
+    _timer?.cancel();
+    setState(() => _secondsLeft = seconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      setState(() => _secondsLeft--);
+      if (_secondsLeft <= 0) t.cancel();
+    });
+  }
+
+  Future<void> _resend() async {
+    setState(() => _resending = true);
+    final error = await ref.read(authViewModelProvider).resendOtp(email);
+    if (!mounted) return;
+    setState(() => _resending = false);
+    if (error == null) {
+      _startCooldown();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A new code has been sent to your email.')));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final responsive = ResponsiveLayout(
       screenWidth: MediaQuery.of(context).size.width,
       screenHeight: MediaQuery.of(context).size.height,
     );
 
     final isLoading = ref.watch(authLoadingProvider);
-    final otpController = TextEditingController();
+    final otpController = _otpController;
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
@@ -94,6 +144,18 @@ class OtpVerificationScreen extends ConsumerWidget {
                   child: isLoading
                       ? const CircularProgressIndicator(color: AppTheme.backgroundWhite)
                       : Text('Verify & Continue', style: TextStyle(fontSize: responsive.fontButton)),
+                ),
+              ),
+              SizedBox(height: responsive.paddingMargin15),
+              TextButton(
+                onPressed: (_secondsLeft > 0 || _resending) ? null : _resend,
+                child: Text(
+                  _resending
+                      ? 'Sending...'
+                      : _secondsLeft > 0
+                          ? 'Resend code in ${_secondsLeft}s'
+                          : "Didn't get a code? Resend",
+                  style: TextStyle(fontSize: responsive.baseFontSize),
                 ),
               ),
             ],

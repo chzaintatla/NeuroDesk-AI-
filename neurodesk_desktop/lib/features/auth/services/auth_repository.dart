@@ -50,6 +50,19 @@ class AuthRepository {
     }
   }
 
+  /// Asks the server to email a fresh verification code. Returns an error
+  /// message, or null on success.
+  Future<String?> resendOtp(String email) async {
+    try {
+      final response = await _apiClient.post('/auth/resend-otp', body: {'email': email});
+      if (response.statusCode == 200) return null;
+      final data = jsonDecode(response.body);
+      return data['detail']?.toString() ?? 'Could not resend the code';
+    } catch (e) {
+      return 'Cannot reach server at ${ApiClient.baseUrl}';
+    }
+  }
+
   Future<String?> login(String email, String password) async {
     try {
       final response = await _apiClient.postFormData(

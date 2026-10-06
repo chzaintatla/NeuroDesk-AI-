@@ -107,6 +107,19 @@ class AuthViewModel extends Notifier<AuthState> {
     }
   }
 
+  /// Asks the server to email a fresh code. Returns null on success, or an error message.
+  Future<String?> resendOtp(String email) async {
+    try {
+      final response = await apiClient.post('/auth/resend-otp', body: {'email': email});
+      return response.statusCode == 200 ? null : 'Could not resend the code';
+    } on DioException catch (e) {
+      final detail = e.response?.data is Map ? e.response?.data['detail'] : null;
+      return detail?.toString() ?? e.message ?? 'Could not resend the code';
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   Future<bool> verifyOtp(String email, String otp) async {
     _logReport('VERIFY OTP requested email=$email otp=$otp');
     state = state.copyWith(isLoading: true, error: null);
