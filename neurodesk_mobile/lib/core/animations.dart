@@ -464,12 +464,14 @@ const PageTransitionsTheme kNeuroPageTransitions = PageTransitionsTheme(builders
 });
 
 /// Wraps each child in a staggered [FadeSlideIn] so a column cascades in.
-/// Plain spacers (`SizedBox` without a child) are left alone and don't add delay.
+/// Spacers and anything that must stay a direct child of the Column (`SizedBox` without a
+/// child, `Expanded`/`Flexible`/`Spacer`, `Positioned`) are left alone: wrapping those
+/// breaks Flutter's layout (ParentData) and doesn't add delay.
 List<Widget> staggerList(List<Widget> children, {int start = 0, Duration step = const Duration(milliseconds: 70)}) {
   var i = start;
   return [
     for (final w in children)
-      if (w is SizedBox && w.child == null)
+      if ((w is SizedBox && w.child == null) || w is Flexible || w is Spacer || w is Positioned)
         w
       else
         FadeSlideIn.stagger(index: i++, step: step, child: w),

@@ -77,9 +77,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final authState = ref.watch(authViewModelProvider);
+    final mediaQuery = MediaQuery.of(context);
+    final cardWidth = mediaQuery.size.width > 500 ? 440.0 : double.infinity;
+    final buttonHeight = (mediaQuery.size.height * 0.065).clamp(48.0, 56.0);
 
     return DoubleBackExitWrapper(child: Scaffold(
       appBar: AppBar(
@@ -93,134 +93,149 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       body: Stack(
         children: [
         const Positioned.fill(child: AnimatedBackdrop()),
-        SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: staggerList([
-            const SizedBox(height: 16),
-            Text(
-              'Create Account',
-              style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 36),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Let's get you started",
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 18),
-            ),
-            const SizedBox(height: 40),
-            Text('Full Name', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _nameController,
-              decoration: const InputDecoration(
-                hintText: 'John Doe',
-                prefixIcon: Icon(Icons.person_outline),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text('Email', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _emailController,
-              decoration: const InputDecoration(
-                hintText: 'youremail@gmail.com',
-                prefixIcon: Icon(Icons.email_outlined),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text('Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _passwordController,
-              obscureText: _obscurePassword,
-              decoration: InputDecoration(
-                hintText: '••••••••',
-                prefixIcon: const Icon(Icons.lock_outline),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24.0),
+            child: Container(
+              width: cardWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: staggerList([
+                  const SizedBox(height: 16),
+                  Text(
+                    'Create Account',
+                    style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 36),
                   ),
-                  onPressed: () {
-                    setState(() {
-                      _obscurePassword = !_obscurePassword;
-                    });
-                  },
-                ),
+                  const SizedBox(height: 8),
+                  Text(
+                    "Let's get you started",
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 18),
+                  ),
+                  const SizedBox(height: 40),
+                  Text('Full Name', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      hintText: 'John Doe',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('Email', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _emailController,
+                    decoration: const InputDecoration(
+                      hintText: 'youremail@gmail.com',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      hintText: '••••••••',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('Confirm Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _confirmPasswordController,
+                    obscureText: _obscureConfirmPassword,
+                    decoration: InputDecoration(
+                      hintText: '••••••••',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureConfirmPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscureConfirmPassword = !_obscureConfirmPassword;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      SizedBox(
+                        height: 24,
+                        width: 24,
+                        child: Checkbox(
+                          value: _agreedToTerms,
+                          onChanged: (val) {
+                            setState(() {
+                              _agreedToTerms = val ?? false;
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Text('I agree to the ', style: TextStyle(fontSize: 14)),
+                      const Text('Terms & Privacy Policy', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 14)),
+                    ],
+                  ),
+                  const SizedBox(height: 32),
+                  SizedBox(
+                    height: buttonHeight,
+                    width: double.infinity,
+                    child: PressScale(child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _agreedToTerms && !authState.isLoading ? _register : null,
+                      child: authState.isLoading 
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                            )
+                          : const Text('Register', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    )),
+                  ),
+                  const SizedBox(height: 32),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text("Already have an account? ", style: TextStyle(color: AppTheme.textLight, fontSize: 16)),
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(builder: (_) => const LoginScreen()),
+                          );
+                        },
+                        child: const Text(
+                          'Login',
+                          style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ]),
               ),
             ),
-            const SizedBox(height: 24),
-            Text('Confirm Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _confirmPasswordController,
-              obscureText: _obscureConfirmPassword,
-              decoration: InputDecoration(
-                hintText: '••••••••',
-                prefixIcon: const Icon(Icons.lock_outline),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscureConfirmPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                  ),
-                  onPressed: () {
-                    setState(() {
-                      _obscureConfirmPassword = !_obscureConfirmPassword;
-                    });
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                SizedBox(
-                  height: 24,
-                  width: 24,
-                  child: Checkbox(
-                    value: _agreedToTerms,
-                    onChanged: (val) {
-                      setState(() {
-                        _agreedToTerms = val ?? false;
-                      });
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Text('I agree to the ', style: TextStyle(fontSize: 14)),
-                const Text('Terms & Privacy Policy', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 14)),
-              ],
-            ),
-            const SizedBox(height: 32),
-            PressScale(child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _agreedToTerms && !authState.isLoading ? _register : null,
-                child: authState.isLoading 
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('Register', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-            )),
-            const SizedBox(height: 32),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text("Already have an account? ", style: TextStyle(color: AppTheme.textLight, fontSize: 16)),
-                GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(builder: (_) => const LoginScreen()),
-                    );
-                  },
-                  child: const Text(
-                    'Login',
-                    style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ),
-              ],
-            ),
-          ]),
+          ),
         ),
-      ),
         ],
       ),
     ));

@@ -44,9 +44,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final authState = ref.watch(authViewModelProvider);
+    final mediaQuery = MediaQuery.of(context);
+    final cardWidth = mediaQuery.size.width > 500 ? 440.0 : double.infinity;
+    final buttonHeight = (mediaQuery.size.height * 0.065).clamp(48.0, 56.0);
 
     return DoubleBackExitWrapper(child: Scaffold(
       appBar: AppBar(
@@ -58,113 +58,128 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       body: Stack(
         children: [
         const Positioned.fill(child: AnimatedBackdrop()),
-        SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: staggerList([
-            const SizedBox(height: 16),
-            Center(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Image.asset(
-                    'assets/images/app_logo1.png',
-                    height: 64,
-                    errorBuilder: (context, error, stackTrace) => const Icon(Icons.psychology, size: 64, color: AppTheme.primaryBlue),
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24.0),
+            child: Container(
+              width: cardWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: staggerList([
+                  const SizedBox(height: 16),
+                  Center(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Image.asset(
+                          'assets/images/app_logo1.png',
+                          height: 64,
+                          errorBuilder: (context, error, stackTrace) => const Icon(Icons.psychology, size: 64, color: AppTheme.primaryBlue),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          'NeuroDesk ',
+                          style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32),
+                        ),
+                        Text(
+                          'AI',
+                          style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32, color: AppTheme.primaryBlue),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(height: 48),
                   Text(
-                    'NeuroDesk ',
-                    style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32),
+                    'Welcome Back!',
+                    style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 28),
                   ),
+                  const SizedBox(height: 8),
                   Text(
-                    'AI',
-                    style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32, color: AppTheme.primaryBlue),
+                    'Sign in to continue',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 16),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 48),
-            Text(
-              'Welcome Back!',
-              style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 28),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Sign in to continue',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 16),
-            ),
-            const SizedBox(height: 32),
-            Text('Email', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _emailController,
-              decoration: const InputDecoration(
-                hintText: 'you@example.com',
-                prefixIcon: Icon(Icons.email_outlined),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text('Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            Shake(trigger: _failures, child: TextFormField(
-              controller: _passwordController,
-              obscureText: _obscurePassword,
-              decoration: InputDecoration(
-                hintText: '••••••••',
-                prefixIcon: const Icon(Icons.lock_outline),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                  const SizedBox(height: 32),
+                  Text('Email', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _emailController,
+                    decoration: const InputDecoration(
+                      hintText: 'you@example.com',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
                   ),
-                  onPressed: () {
-                    setState(() {
-                      _obscurePassword = !_obscurePassword;
-                    });
-                  },
-                ),
-              ),
-            )),
-            const SizedBox(height: 16),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () {},
-                child: const Text('Forgot Password?', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold)),
-              ),
-            ),
-            const SizedBox(height: 24),
-            PressScale(child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: authState.isLoading ? null : _login,
-                child: authState.isLoading 
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-            )),
-            const SizedBox(height: 32),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text("Don't have an account? ", style: TextStyle(color: AppTheme.textLight, fontSize: 16)),
-                GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                    );
-                  },
-                  child: const Text(
-                    'Sign up',
-                    style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 16),
+                  const SizedBox(height: 24),
+                  Text('Password', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 14)),
+                  const SizedBox(height: 8),
+                  Shake(trigger: _failures, child: TextFormField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      hintText: '••••••••',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                      ),
+                    ),
+                  )),
+                  const SizedBox(height: 16),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () {},
+                      child: const Text('Forgot Password?', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold)),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    height: buttonHeight,
+                    width: double.infinity,
+                    child: PressScale(child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: authState.isLoading ? null : _login,
+                      child: authState.isLoading 
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                            )
+                          : const Text('Sign In', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    )),
+                  ),
+                  const SizedBox(height: 32),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text("Don't have an account? ", style: TextStyle(color: AppTheme.textLight, fontSize: 16)),
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(builder: (_) => const RegisterScreen()),
+                          );
+                        },
+                        child: const Text(
+                          'Sign up',
+                          style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ]),
+              ),
             ),
-          ]),
+          ),
         ),
-      ),
         ],
       ),
     ));
