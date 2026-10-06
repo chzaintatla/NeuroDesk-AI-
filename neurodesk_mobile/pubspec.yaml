@@ -50,6 +50,7 @@ dependencies:
   pdfrx: ^2.4.8
   archive: ^4.3.0
   open_filex: ^4.7.0
+  speech_to_text: ^7.5.0
 
 dev_dependencies:
   flutter_test:

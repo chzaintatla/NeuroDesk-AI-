@@ -19,6 +19,9 @@ class ChatMessage {
   /// own card instead of whichever card happens to be the newest.
   final int? commandId;
 
+  /// What the user asked for (shown on the progress and result screens).
+  final String? command;
+
   ChatMessage({
     required this.text,
     required this.isUser,
@@ -27,6 +30,7 @@ class ChatMessage {
     this.taskStatus,
     this.taskOutput,
     this.commandId,
+    this.command,
   });
 
   ChatMessage copyWith({String? text, String? taskStatus, String? taskOutput}) => ChatMessage(
@@ -37,6 +41,7 @@ class ChatMessage {
         taskStatus: taskStatus ?? this.taskStatus,
         taskOutput: taskOutput ?? this.taskOutput,
         commandId: commandId,
+        command: command,
       );
 }
 
@@ -77,13 +82,19 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   void addMessage(ChatMessage msg) => state = [...state, msg];
 
+  void clearConversation() {
+    _flows.clear();
+    _pendingResults.clear();
+    state = [];
+  }
+
   int _indexOfCommand(int commandId) => state.indexWhere((m) => m.isTask && m.commandId == commandId);
 
   void _removeMessage(ChatMessage m) => state = state.where((x) => !identical(x, m)).toList();
 
   /// One card per task: create it the first time we hear about [commandId], update it after that.
   /// Pass '' for [output] to clear the output block.
-  void _upsertTask(int commandId, {required String text, required String status, String? output}) {
+  void _upsertTask(int commandId, {required String text, required String status, String? output, String? command}) {
     final i = _indexOfCommand(commandId);
     if (i == -1) {
       addMessage(ChatMessage(
@@ -94,6 +105,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
         taskStatus: status,
         taskOutput: output,
         commandId: commandId,
+        command: command,
       ));
     } else {
       final next = [...state];
@@ -182,7 +194,8 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
         final run = flow['run'] as Map;
         final commandId = await _runAction(deviceId, run['action'] as String, Map<String, dynamic>.from(run['params'] as Map),
             flow: {'step': 'list', 'flow': flow['flow'], 'browser': flow['browser'], 'url': flow['url'], 'query': flow['query'], 'folder': flow['folder']},
-            placeholder: placeholder);
+            placeholder: placeholder,
+            prompt: prompt);
         if (commandId != null) {
           final i = _indexOfCommand(commandId);
           if (i != -1 && state[i].taskStatus == 'Running') {
@@ -202,7 +215,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       _removeMessage(placeholder); // by identity: a permission card may have arrived after it
 
       if (commandId != null && serverStatus != 'clarification_needed') {
-        _registerCard(commandId, serverStatus);
+        _registerCard(commandId, serverStatus, prompt: prompt);
       }
     } on DioException catch (e) {
       _removeMessage(placeholder);
@@ -221,7 +234,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   /// Creates the card for [commandId] unless one exists. A result (or permission prompt) can reach us
   /// over the WebSocket before the POST that created the task returns; that is applied here.
-  void _registerCard(int commandId, String serverStatus) {
+  void _registerCard(int commandId, String serverStatus, {String? prompt}) {
     final buffered = _pendingResults.remove(commandId);
     if (_indexOfCommand(commandId) != -1) return;
     final String status;
@@ -242,7 +255,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       status = 'Running';
       text = 'Sent to your PC (task #$commandId)';
     }
-    _upsertTask(commandId, text: text, status: status, output: output);
+    _upsertTask(commandId, text: prompt == null ? text : "On it! $prompt", status: status, output: output, command: prompt);
     if (buffered != null) _afterFlowResult(commandId, status);
   }
 
@@ -252,13 +265,13 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   /// Starts a quick action on the PC and gives it a card. Returns the command id, or null on failure.
   Future<int?> _runAction(int deviceId, String action, Map<String, dynamic> params,
-      {Map<String, dynamic>? flow, ChatMessage? placeholder}) async {
+      {Map<String, dynamic>? flow, ChatMessage? placeholder, String? prompt}) async {
     try {
       final res = await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action, 'params': params});
       final commandId = res.data['command_id'] as int;
       if (flow != null) _flows[commandId] = flow;
       if (placeholder != null) _removeMessage(placeholder);
-      _registerCard(commandId, (res.data['status'] as String? ?? 'pending').toLowerCase());
+      _registerCard(commandId, (res.data['status'] as String? ?? 'pending').toLowerCase(), prompt: prompt);
       return commandId;
     } on DioException catch (e) {
       if (placeholder != null) _removeMessage(placeholder);

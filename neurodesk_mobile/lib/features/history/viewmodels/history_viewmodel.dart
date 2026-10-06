@@ -85,6 +85,18 @@ class HistoryViewModel extends Notifier<AsyncValue<List<CommandModel>>> {
     state = const AsyncValue.loading();
     await _fetchHistory();
   }
+
+  /// Removes one task from the user's history. Returns false if the server refused.
+  Future<bool> delete(int id) async {
+    try {
+      await apiClient.delete('/commands/$id');
+      final current = state.value;
+      if (current != null) state = AsyncValue.data(current.where((c) => c.id != id).toList());
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
   
   Future<bool> sendCommand(int deviceId, String commandStr) async {
     try {

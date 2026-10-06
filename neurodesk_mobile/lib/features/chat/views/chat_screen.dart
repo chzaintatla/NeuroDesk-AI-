@@ -8,6 +8,10 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import '../viewmodels/chat_viewmodel.dart';
+import 'package:neurodesk/core/widgets/ui_kit.dart';
+import 'package:neurodesk/features/dashboard/views/main_tab.dart';
+import 'package:neurodesk/features/tasks/task_screens.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:neurodesk/core/widgets/permission_actions.dart';
 import 'package:neurodesk/features/files/file_viewer_screen.dart';
 
@@ -20,6 +24,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final TextEditingController _inputController = TextEditingController();
+  final ScrollController _scroll = ScrollController();
   // false = chat mode, true = desktop execution mode
   bool _desktopMode = true;
   StreamSubscription<String>? _wsSub;
@@ -111,6 +116,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void dispose() {
     _wsSub?.cancel();
     _inputController.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -134,168 +140,175 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final messages = ref.watch(chatViewModelProvider);
     final vm = ref.read(chatViewModelProvider.notifier);
+    final connected = ref.watch(webSocketServiceProvider).isConnected;
+    final dark = isDark(context);
+
+    ref.listen(chatViewModelProvider, (prev, next) {
+      if ((prev?.length ?? 0) != next.length) _scrollToEnd();
+    });
 
     return Scaffold(
-      backgroundColor: AppTheme.surface,
-      appBar: AppBar(
-        backgroundColor: AppTheme.surface,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: AppTheme.textDark),
-        title: Row(
-          children: [
-            Image.asset('assets/images/app_logo.png', width: 30, height: 30, errorBuilder: (c, e, s) => const Icon(Icons.psychology, color: AppTheme.primaryBlue, size: 30)),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('NeuroDesk AI', style: TextStyle(color: AppTheme.textDark, fontSize: 16, fontWeight: FontWeight.bold)),
-                Row(
+      body: PageBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 6, 10, 8),
+                child: Row(
                   children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(color: AppTheme.successGreen, shape: BoxShape.circle),
+                    IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Home', onPressed: () => ref.read(mainTabProvider.notifier).go(MainTab.home)),
+                    const RobotAvatar(size: 42),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('AI Assistant', style: TextStyle(color: AppTheme.textDark, fontSize: 19, fontWeight: FontWeight.w800)),
+                          Row(children: [
+                            Container(width: 8, height: 8, decoration: BoxDecoration(color: connected ? AppTheme.successGreen : Colors.orange, shape: BoxShape.circle)),
+                            const SizedBox(width: 6),
+                            Text(connected ? 'Online' : 'Connecting...', style: TextStyle(color: connected ? AppTheme.successGreen : Colors.orange, fontSize: 13, fontWeight: FontWeight.w600)),
+                          ]),
+                        ],
+                      ),
                     ),
-                    const SizedBox(width: 4),
-                    const Text('Online', style: TextStyle(color: AppTheme.successGreen, fontSize: 10)),
+                    PopupMenuButton<String>(
+                      tooltip: 'Options',
+                      icon: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: dark ? const Color(0xFF1B1945) : const Color(0xFFEFEBFF), borderRadius: BorderRadius.circular(12)),
+                        child: Icon(_desktopMode ? Icons.desktop_windows_outlined : Icons.chat_bubble_outline, size: 20, color: accentOf(context)),
+                      ),
+                      onSelected: (v) {
+                        if (v == 'mode') setState(() => _desktopMode = !_desktopMode);
+                        if (v == 'clear') vm.clearConversation();
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(value: 'mode', child: Text(_desktopMode ? 'Switch to chat only' : 'Run commands on my PC')),
+                        const PopupMenuItem(value: 'clear', child: Text('Clear conversation')),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
-          ],
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: Colors.grey.shade200),
-        ),
-        actions: [
-          // Toggle between chat and desktop execution mode
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: TextButton.icon(
-              onPressed: () => setState(() => _desktopMode = !_desktopMode),
-              icon: Icon(
-                _desktopMode ? Icons.desktop_windows : Icons.chat_bubble_outline,
-                color: _desktopMode ? AppTheme.successGreen : AppTheme.textLight,
-                size: 16,
               ),
-              label: Text(
-                _desktopMode ? 'Desktop' : 'Chat',
-                style: TextStyle(
-                  color: _desktopMode ? AppTheme.successGreen : AppTheme.textLight,
-                  fontSize: 12,
+              if (!_desktopMode)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(color: Colors.orange.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+                  child: const Text('Chat only: nothing will run on your PC. Use the menu to switch back.', style: TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+              Expanded(
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  itemCount: messages.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) return _buildGreeting(showSuggestions: messages.isEmpty);
+                    final i = index - 1;
+                    final msg = messages[i];
+                    if (msg.isUser) {
+                      return FadeSlideIn(key: ValueKey('u$i'), offset: const Offset(36, 0), duration: kAnimFast * 1.5, child: _buildUserMessage(msg));
+                    }
+                    if (msg.isTask) {
+                      return FadeSlideIn(key: ValueKey('t$i'), duration: kAnimFast * 1.5, child: _buildTaskMessage(msg));
+                    }
+                    return FadeSlideIn(
+                      key: ValueKey('s$i'),
+                      offset: const Offset(-36, 0),
+                      duration: kAnimFast * 1.5,
+                      child: _buildSystemMessage(msg, isLoading: i == messages.length - 1 && vm.isLoading),
+                    );
+                  },
                 ),
               ),
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Mode banner
-          if (_desktopMode)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppTheme.successGreen.withOpacity(0.08),
-                border: Border(bottom: BorderSide(color: AppTheme.successGreen.withOpacity(0.2))),
-              ),
-              child: Row(
-                children: const [
-                  Icon(Icons.desktop_windows, color: AppTheme.successGreen, size: 14),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Desktop Mode: commands are sent to your paired desktop for execution.',
-                      style: TextStyle(color: AppTheme.successGreen, fontSize: 11),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: messages.isEmpty
-                ? _buildEmptyState()
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = messages[index];
-                      if (msg.isUser) {
-                        return FadeSlideIn(
-                          key: ValueKey('u$index'),
-                          offset: const Offset(36, 0),
-                          duration: kAnimFast * 1.5,
-                          child: _buildUserMessage(msg),
-                        );
-                      }
-                      if (msg.isTask) {
-                        return FadeSlideIn(key: ValueKey('t$index'), duration: kAnimFast * 1.5, child: _buildTaskMessage(msg));
-                      }
-                      return FadeSlideIn(
-                        key: ValueKey('s$index'),
-                        offset: const Offset(-36, 0),
-                        duration: kAnimFast * 1.5,
-                        child: _buildSystemMessage(
-                          msg,
-                          isLoading: index == messages.length - 1 && vm.isLoading,
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          _buildInput(vm),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Image.asset('assets/images/app_logo.png', width: 64, height: 64, errorBuilder: (c, e, s) => const Icon(Icons.psychology, size: 64, color: AppTheme.primaryBlue)),
-          const SizedBox(height: 16),
-          const Text('NeuroDesk AI', style: TextStyle(color: AppTheme.textDark, fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Text(
-            'Ask me anything or switch to Desktop Mode\nto run commands on your PC.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppTheme.textLight, fontSize: 13),
-          ),
-          const SizedBox(height: 24),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: [
-              _chip('Open Chrome'),
-              _chip('Open VS Code'),
-              _chip('Shutdown PC'),
-              _chip('System info'),
+              _buildInput(vm),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(_scroll.position.maxScrollExtent + 120, duration: kAnimMedium, curve: Curves.easeOutCubic);
+    });
+  }
+
+  /// Assistant message: robot avatar on the left, bubble on the right.
+  Widget _assistantRow(Widget child, {Color? borderColor}) {
+    final dark = isDark(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const RobotAvatar(size: 38),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 13, 16, 14),
+              decoration: BoxDecoration(
+                color: dark ? const Color(0xFF17153B) : Colors.white,
+                borderRadius: const BorderRadius.only(topLeft: Radius.circular(6), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(20)),
+                border: Border.all(color: borderColor ?? AppTheme.border),
+                boxShadow: dark ? null : [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.07), blurRadius: 14, offset: const Offset(0, 5))],
+              ),
+              child: child,
+            ),
+          ),
+          const SizedBox(width: 24),
         ],
       ),
     );
   }
 
-  Widget _chip(String label) {
-    return GestureDetector(
-      onTap: () {
-        _inputController.text = label;
-        _handleSubmitted(label);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppTheme.fill,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppTheme.border),
+  Widget _buildGreeting({required bool showSuggestions}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FadeSlideIn(
+          offset: const Offset(-24, 0),
+          child: _assistantRow(Text(
+            "Hello! I'm NeuroDesk AI \u{1F44B}\nI can help you control your desktop, manage files, browse the web, and automate tasks.\n\nWhat would you like to do today?",
+            style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45),
+          )),
         ),
-        child: Text(label, style: const TextStyle(color: AppTheme.textDark, fontSize: 12)),
+        if (showSuggestions)
+          Padding(
+            padding: const EdgeInsets.only(left: 48, bottom: 14),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final s in _suggestions) _chip(s)],
+            ),
+          ),
+      ],
+    );
+  }
+
+  static const _suggestions = ['Open VS Code', 'Open Chrome', 'Take a screenshot', 'Show system info', 'Find a file'];
+
+  Widget _chip(String label) {
+    return PressScale(
+      child: GestureDetector(
+        onTap: () {
+          if (label == 'Find a file') {
+            _inputController.text = 'Find my file ';
+            _inputController.selection = TextSelection.collapsed(offset: _inputController.text.length);
+            return;
+          }
+          _handleSubmitted(label);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppTheme.primaryBlue.withOpacity(0.4))),
+          child: Text(label, style: TextStyle(color: accentOf(context), fontSize: 13, fontWeight: FontWeight.w600)),
+        ),
       ),
     );
   }
@@ -304,164 +317,124 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Align(
       alignment: Alignment.centerRight,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 12, left: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: const BoxDecoration(
-          color: AppTheme.primaryBlue,
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(16),
-            topRight: Radius.circular(16),
-            bottomLeft: Radius.circular(16),
-          ),
+        margin: const EdgeInsets.only(bottom: 14, left: 56),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+        decoration: BoxDecoration(
+          gradient: AppTheme.brandGradient,
+          borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(6)),
+          boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 5))],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(msg.text, style: const TextStyle(color: Colors.white)),
-            const SizedBox(height: 4),
-            Text(msg.timestamp, style: const TextStyle(color: Colors.white54, fontSize: 10)),
-          ],
-        ),
+        child: Text(msg.text, style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.4)),
       ),
     );
   }
 
   Widget _buildSystemMessage(ChatMessage msg, {bool isLoading = false}) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12, right: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppTheme.fill,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(16),
-            topRight: Radius.circular(16),
-            bottomRight: Radius.circular(16),
-          ),
-          border: Border.all(color: AppTheme.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isLoading)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const TypingDots(color: AppTheme.primaryBlue, size: 6),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text('Thinking...', style: TextStyle(color: AppTheme.textLight, fontStyle: FontStyle.italic)),
-                  ),
-                ],
-              )
-            else
-              Text(msg.text, style: const TextStyle(color: AppTheme.textDark)),
-            const SizedBox(height: 4),
-            Text(msg.timestamp, style: TextStyle(color: AppTheme.textLight, fontSize: 10)),
-          ],
-        ),
-      ),
+    return _assistantRow(
+      isLoading
+          ? Row(mainAxisSize: MainAxisSize.min, children: [
+              TypingDots(color: AppTheme.primaryBlue, size: 6),
+              const SizedBox(width: 10),
+              Flexible(child: Text('Thinking...', style: TextStyle(color: AppTheme.textLight, fontStyle: FontStyle.italic))),
+            ])
+          : Text(msg.text, style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45)),
     );
   }
 
   Widget _buildTaskMessage(ChatMessage msg) {
-    final statusColor = msg.taskStatus == 'Completed'
+    final status = msg.taskStatus ?? 'Pending';
+    final running = const {'Running', 'Pending', 'Queued', 'Sending'}.contains(status);
+    final failed = const {'Failed', 'Cancelled', 'Denied'}.contains(status);
+    final done = status == 'Completed';
+    final color = done
         ? AppTheme.successGreen
-        : (msg.taskStatus == 'Failed' || msg.taskStatus == 'Cancelled' || msg.taskStatus == 'Denied')
+        : failed
             ? Colors.red
-            : (msg.taskStatus == 'Running' || msg.taskStatus == 'Queued' || msg.taskStatus == 'Sending')
-                ? Colors.orange
-                : msg.taskStatus == 'Clarify'
-                    ? Colors.purple
-                    : msg.taskStatus == 'Permission Required'
-                        ? Colors.deepOrange
-                        : Colors.blue;
+            : running
+                ? accentOf(context)
+                : status == 'Permission Required' || status == 'Confirm Required'
+                    ? Colors.deepOrange
+                    : accentOf(context);
+    final label = {
+      'Running': 'Running on your PC...',
+      'Pending': 'Waiting for your PC...',
+      'Queued': 'Queued: your PC is offline',
+      'Sending': 'Sending...',
+      'Completed': 'Task completed!',
+      'Failed': 'Task failed',
+      'Cancelled': 'Task cancelled',
+      'Denied': 'Blocked by your permission settings',
+      'Permission Required': 'Needs your approval',
+      'Confirm Required': 'Needs your confirmation',
+      'Choose': 'Choose one',
+    }[status];
 
-    final isActiveTaskState = const {'Completed', 'Failed', 'Cancelled', 'Denied', 'Running', 'Pending', 'Queued', 'Sending'}
-            .contains(msg.taskStatus) ||
-        msg.taskStatus == null;
+    final id = msg.commandId;
+    final canOpen = id != null && (running || done || failed);
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: AnimatedContainer(
-        duration: kAnimMedium,
-        curve: Curves.easeOut,
-        margin: const EdgeInsets.only(bottom: 12, right: 8),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(16),
-            topRight: Radius.circular(16),
-            bottomRight: Radius.circular(16),
-          ),
-          border: Border.all(color: statusColor.withOpacity(0.4)),
-          boxShadow: [
-            BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: const Offset(0, 2)),
+    return _assistantRow(
+      borderColor: (failed || status == 'Permission Required') ? color.withOpacity(0.5) : null,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(msg.text, style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45)),
+          if (label != null) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: AnimatedSwitcher(
+                  duration: kAnimFast,
+                  transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                  child: running
+                      ? Padding(key: const ValueKey('r'), padding: const EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 2.4, color: color))
+                      : done
+                          ? Icon(Icons.check_circle, key: const ValueKey('d'), color: color, size: 22)
+                          : failed
+                              ? Icon(Icons.cancel, key: const ValueKey('f'), color: color, size: 22)
+                              : Icon(Icons.shield_outlined, key: const ValueKey('p'), color: color, size: 22),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(child: Text(label, style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w600))),
+            ]),
           ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (isActiveTaskState)
-                  AnimatedStatusIcon(kind: statusKindOf(msg.taskStatus), size: 20)
-                else
-                  Icon(Icons.terminal, color: statusColor, size: 14),
-                const SizedBox(width: 6),
-                Text('Desktop Task',
-                    style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 12)),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: AnimatedSwitcher(duration: kAnimFast, child: Text(msg.taskStatus ?? 'Pending', key: ValueKey(msg.taskStatus),
-                      style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold))),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(msg.text, style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w500)),
-            if (msg.taskOutput != null && msg.taskOutput!.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              if (msg.taskOutput!.startsWith('__confirm_id:'))
-                _buildConfirmButtons(msg.taskOutput!)
-              else if (msg.taskOutput!.startsWith('__clarify:'))
-                _buildClarificationOptions(msg.taskOutput!)
-              else if (msg.taskOutput!.startsWith('__choices:'))
-                _buildChoices(msg.taskOutput!)
-              else if (msg.taskOutput!.startsWith('__permission:'))
-                _buildPermissionButtons(msg.taskOutput!)
-              else if (msg.taskOutput!.contains('__file_id:'))
-                _buildFileDownloadChip(msg.taskOutput!)
-              else
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.fill,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppTheme.border),
-                  ),
-                  child: Text(
-                    msg.taskOutput!,
-                    style: const TextStyle(color: AppTheme.textDark, fontSize: 11, fontFamily: 'monospace'),
-                  ),
-                ),
-            ],
+          if (msg.taskOutput != null && msg.taskOutput!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            if (msg.taskOutput!.startsWith('__confirm_id:'))
+              _buildConfirmButtons(msg.taskOutput!)
+            else if (msg.taskOutput!.startsWith('__clarify:'))
+              _buildClarificationOptions(msg.taskOutput!)
+            else if (msg.taskOutput!.startsWith('__choices:'))
+              _buildChoices(msg.taskOutput!)
+            else if (msg.taskOutput!.startsWith('__permission:'))
+              _buildPermissionButtons(msg.taskOutput!)
+            else if (msg.taskOutput!.contains('__file_id:'))
+              _buildFileDownloadChip(msg.taskOutput!)
+            else
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppTheme.border)),
+                child: Text(msg.taskOutput!, style: TextStyle(color: AppTheme.textDark, fontSize: 12.5, fontFamily: 'monospace')),
+              ),
+          ],
+          if (canOpen) ...[
             const SizedBox(height: 6),
-            Text(msg.timestamp, style: TextStyle(color: AppTheme.textLight, fontSize: 10)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 32), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => running ? ExecutionScreen(commandId: id, command: msg.command) : TaskResultScreen(commandId: id, command: msg.command),
+                )),
+                child: Text(running ? 'View progress  ›' : 'View details  ›', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -613,19 +586,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       desktopMode: _desktopMode,
       loading: vm.isLoading,
       onSend: () => _handleSubmitted(_inputController.text),
+      onQuick: _handleSubmitted,
     );
   }
 }
 
 
-/// The message field: one rounded pill (no nested boxes), highlights while focused, grows for
-/// longer commands, and the send button only lights up when there is something to send.
+/// The message field: quick-commands button, one rounded pill, and a mic that becomes "send" once there is text.
 class ChatInputBar extends StatefulWidget {
   final TextEditingController controller;
   final bool desktopMode;
   final bool loading;
   final VoidCallback onSend;
-  const ChatInputBar({required this.controller, required this.desktopMode, required this.loading, required this.onSend});
+  final ValueChanged<String>? onQuick;
+  const ChatInputBar({super.key, required this.controller, required this.desktopMode, required this.loading, required this.onSend, this.onQuick});
 
   @override
   State<ChatInputBar> createState() => ChatInputBarState();
@@ -633,6 +607,17 @@ class ChatInputBar extends StatefulWidget {
 
 class ChatInputBarState extends State<ChatInputBar> {
   final FocusNode _focus = FocusNode();
+  final SpeechToText _speech = SpeechToText();
+  bool _listening = false;
+
+  static const _quick = <(IconData, String)>[
+    (Icons.code, 'Open VS Code'),
+    (Icons.public, 'Open Chrome'),
+    (Icons.screenshot_monitor, 'Take a screenshot'),
+    (Icons.info_outline, 'Show system info'),
+    (Icons.lock_outline, 'Lock my PC'),
+    (Icons.volume_up_outlined, 'Turn the volume up'),
+  ];
 
   void _refresh() {
     if (mounted) setState(() {});
@@ -647,113 +632,167 @@ class ChatInputBarState extends State<ChatInputBar> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_refresh);
+    _speech.cancel();
     _focus.removeListener(_refresh);
+    widget.controller.removeListener(_refresh);
     _focus.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final accent = widget.desktopMode ? AppTheme.successGreen : AppTheme.primaryBlue;
-    final hasText = widget.controller.text.trim().isNotEmpty;
-    final canSend = hasText && !widget.loading;
-    final focused = _focus.hasFocus;
+  Future<void> _toggleVoice() async {
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    bool ok = false;
+    try {
+      ok = await _speech.initialize(
+        onStatus: (s) {
+          if ((s == 'done' || s == 'notListening') && mounted) setState(() => _listening = false);
+        },
+        onError: (_) {
+          if (mounted) setState(() => _listening = false);
+        },
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    if (!ok) {
+      showStatusSnackBar(context, 'Voice input is not available. Allow the microphone for NeuroDesk in your phone settings.', kind: StatusKind.failed);
+      return;
+    }
+    setState(() => _listening = true);
+    await _speech.listen(
+      onResult: (r) {
+        widget.controller.text = r.recognizedWords;
+        widget.controller.selection = TextSelection.collapsed(offset: widget.controller.text.length);
+      },
+      listenOptions: SpeechListenOptions(partialResults: true, cancelOnError: true),
+    );
+  }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        border: Border(top: BorderSide(color: Colors.grey.shade200)),
-      ),
-      child: SafeArea(
-        top: false,
+  void _openQuick() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  decoration: BoxDecoration(
-                    color: focused ? AppTheme.surface : AppTheme.fill,
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: focused ? accent : AppTheme.border, width: focused ? 1.6 : 1),
-                    boxShadow: focused ? [BoxShadow(color: accent.withValues(alpha: 0.14), blurRadius: 12, offset: const Offset(0, 2))] : const [],
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(left: 14),
-                        child: Icon(widget.desktopMode ? Icons.desktop_windows_outlined : Icons.chat_bubble_outline, size: 18, color: accent),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: widget.controller,
-                          focusNode: _focus,
-                          minLines: 1,
-                          maxLines: 4,
-                          textInputAction: TextInputAction.send,
-                          textCapitalization: TextCapitalization.sentences,
-                          cursorColor: accent,
-                          style: const TextStyle(color: AppTheme.textDark, fontSize: 15, height: 1.3),
-                          // The app theme gives every field a white fill and its own borders; switch all
-                          // of that off here so this is a single clean pill, not a box inside a box.
-                          decoration: InputDecoration(
-                            isDense: true,
-                            filled: false,
-                            hintText: widget.desktopMode ? 'Type a command for your PC...' : 'Ask anything...',
-                            hintStyle: const TextStyle(color: Color(0xFF9AA5B1), fontSize: 15),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            disabledBorder: InputBorder.none,
-                            errorBorder: InputBorder.none,
-                            focusedErrorBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                          ),
-                          onSubmitted: (v) {
-                            if (canSend) widget.onSend();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              AnimatedScale(
-                scale: canSend ? 1 : 0.92,
-                duration: const Duration(milliseconds: 160),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: canSend || widget.loading ? accent : const Color(0xFFCBD5E1),
-                    boxShadow: canSend ? [BoxShadow(color: accent.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3))] : const [],
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: canSend ? widget.onSend : null,
-                      child: Center(
-                        child: widget.loading
-                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2))
-                            : const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 24),
-                      ),
+              Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
+              const SizedBox(height: 16),
+              Text('Quick commands', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final q in _quick)
+                    ActionChip(
+                      avatar: Icon(q.$1, size: 18, color: AppTheme.primaryBlue),
+                      label: Text(q.$2),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        widget.onQuick?.call(q.$2);
+                      },
                     ),
-                  ),
-                ),
+                ],
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final focused = _focus.hasFocus;
+    final dark = isDark(context);
+    final hasText = widget.controller.text.trim().isNotEmpty;
+    final canSend = hasText && !widget.loading;
+    final accent = AppTheme.primaryBlue;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14, 6, 14, 10 + MediaQuery.of(context).padding.bottom * 0.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              decoration: BoxDecoration(
+                color: dark ? const Color(0xFF17153B) : Colors.white,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: focused ? accent : AppTheme.border, width: focused ? 1.6 : 1),
+                boxShadow: dark ? null : [BoxShadow(color: accent.withOpacity(focused ? 0.18 : 0.07), blurRadius: 16, offset: const Offset(0, 5))],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  IconButton(icon: Icon(Icons.add_circle_outline, color: accentOf(context)), tooltip: 'Quick commands', onPressed: _openQuick),
+                  Expanded(
+                    child: TextField(
+                      controller: widget.controller,
+                      focusNode: _focus,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      textCapitalization: TextCapitalization.sentences,
+                      cursorColor: accent,
+                      style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.3),
+                      // the app theme draws a box around every field; switch that off for one clean pill
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: false,
+                        hintText: _listening ? 'Listening...' : (widget.desktopMode ? 'Type a message...' : 'Ask anything...'),
+                        hintStyle: TextStyle(color: AppTheme.textLight, fontSize: 16),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
+                        focusedErrorBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
+                      ),
+                      onSubmitted: (_) {
+                        if (canSend) widget.onSend();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          PressScale(
+            child: GestureDetector(
+              onTap: widget.loading ? null : (hasText ? widget.onSend : _toggleVoice),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: _listening ? const LinearGradient(colors: [Color(0xFFFB7185), Color(0xFFE11D48)]) : AppTheme.brandGradient,
+                  boxShadow: [BoxShadow(color: (_listening ? Colors.red : accent).withOpacity(0.4), blurRadius: 14, offset: const Offset(0, 5))],
+                ),
+                child: Center(
+                  child: AnimatedSwitcher(
+                    duration: kAnimFast,
+                    transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                    child: widget.loading
+                        ? const SizedBox(key: ValueKey('l'), width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.4))
+                        : Icon(hasText ? Icons.arrow_upward_rounded : (_listening ? Icons.stop_rounded : Icons.mic_rounded), key: ValueKey('${hasText}_$_listening'), color: Colors.white, size: 26),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

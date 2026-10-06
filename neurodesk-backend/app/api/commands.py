@@ -243,7 +243,16 @@ def get_command_result(id: int, db: Session = Depends(get_db), current_user: Use
     if not command:
         raise HTTPException(status_code=404, detail="Command not found")
     execution = db.query(TaskExecution).filter(TaskExecution.command_id == id).order_by(TaskExecution.id.desc()).first()
-    return {"command_id": id, "status": command.status, "output": (execution.result if execution else None) or ""}
+    def iso(d):
+        return d.isoformat() + "Z" if d else None
+
+    return {
+        "command_id": id,
+        "status": command.status,
+        "output": (execution.result if execution else None) or "",
+        "started_at": iso(command.created_at),
+        "ended_at": iso(execution.ended_at) if execution else None,
+    }
 
 
 @router.get("/{id}", response_model=CommandOut)

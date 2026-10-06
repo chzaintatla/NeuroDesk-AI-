@@ -6,6 +6,10 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>NeuroDesk AI listens only while you hold the microphone button, to turn your voice into a command.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>NeuroDesk AI converts your speech to text so you can give commands by voice.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>NeuroDesk AI uses the camera to scan the QR code that pairs this phone with your computer.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

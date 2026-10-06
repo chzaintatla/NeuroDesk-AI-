@@ -37,6 +37,8 @@ class ProfileViewModel extends Notifier<AsyncValue<UserProfile?>> {
     }
   }
 
+  Future<void> refresh() => _fetchProfile();
+
   Future<bool> updateProfile(String newName) async {
     try {
       final response = await apiClient.put('/auth/update-profile?name=${Uri.encodeQueryComponent(newName)}');

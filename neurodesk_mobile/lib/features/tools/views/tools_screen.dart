@@ -1,5 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:neurodesk/core/widgets/ui_kit.dart';
+import 'package:neurodesk/features/dashboard/views/main_tab.dart';
+import 'package:neurodesk/features/tools/views/create_task_screen.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
@@ -44,17 +49,31 @@ String _errorOf(Object e, String fallback) {
   return fallback;
 }
 
-class ToolsScreen extends StatefulWidget {
+/// One card on the Tools screen.
+class _ToolCard {
+  final String title;
+  final String subtitle;
+  final String category; // system | files | web | apps
+  final IconData icon;
+  final List<Color> colors;
+  final Future<void> Function(BuildContext) open;
+  const _ToolCard(this.title, this.subtitle, this.category, this.icon, this.colors, this.open);
+}
+
+class ToolsScreen extends ConsumerStatefulWidget {
   const ToolsScreen({super.key});
 
   @override
-  State<ToolsScreen> createState() => _ToolsScreenState();
+  ConsumerState<ToolsScreen> createState() => _ToolsScreenState();
 }
 
-class _ToolsScreenState extends State<ToolsScreen> {
+class _ToolsScreenState extends ConsumerState<ToolsScreen> {
   List<Map<String, dynamic>> _groups = [];
   bool _loading = true;
   String? _error;
+  String _filter = 'all';
+
+  static const _screenIds = {'sys_screenshot', 'sys_vol_up', 'sys_vol_down', 'sys_mute'};
 
   @override
   void initState() {
@@ -69,11 +88,13 @@ class _ToolsScreenState extends State<ToolsScreen> {
     });
     try {
       final res = await apiClient.get('/actions/catalog');
+      if (!mounted) return;
       setState(() {
         _groups = ((res.data['groups']) as List).cast<Map<String, dynamic>>();
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = _errorOf(e, 'Could not load the tools.');
         _loading = false;
@@ -81,65 +102,157 @@ class _ToolsScreenState extends State<ToolsScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Desktop Tools')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const AnimatedStatusIcon(kind: StatusKind.failed, size: 48),
-                      const SizedBox(height: 12),
-                      Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight)),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Try again')),
-                    ]),
-                  ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: staggerList([
-                    const Text('Control your PC with one tap.', style: TextStyle(color: AppTheme.textLight, fontSize: 14)),
-                    const SizedBox(height: 16),
-                    _row('Applications', 'See what is installed, open apps, close running ones.', Icons.apps_rounded, () {
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppsScreen()));
-                    }),
-                    _row('Schedules', 'Make your PC run tasks by itself, on a timetable.', Icons.schedule, () {
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()));
-                    }),
-                    for (final g in _groups) _row(g['label'] as String, g['description'] as String, _icons[g['icon']] ?? Icons.bolt, () {
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActionsScreen(group: g)));
-                    }),
-                    _row('Smart Habits', 'Your most-used commands, one tap to run again.', Icons.auto_awesome, () {
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HabitsScreen()));
-                    }),
-                  ]),
-                ),
-    );
+  Map<String, dynamic>? _group(String id) {
+    for (final g in _groups) {
+      if (g['id'] == id) return g;
+    }
+    return null;
   }
 
-  Widget _row(String title, String subtitle, IconData icon, VoidCallback onTap) {
-    return PressScale(
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border)),
-        child: Material(
-          type: MaterialType.transparency,
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            leading: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-              child: Icon(icon, color: AppTheme.primaryBlue),
+  /// A catalog group, optionally narrowed to some of its actions, shown as its own list.
+  Map<String, dynamic>? _view(String id, {required String label, required String description, bool Function(Map<String, dynamic>)? keep}) {
+    final g = _group(id);
+    if (g == null) return null;
+    final actions = (g['actions'] as List).cast<Map<String, dynamic>>().where((a) => keep == null || keep(a)).toList();
+    return {...g, 'label': label, 'description': description, 'actions': actions};
+  }
+
+  Future<void> _openGroup(BuildContext context, Map<String, dynamic>? group) async {
+    if (group == null) {
+      showStatusSnackBar(context, _error ?? 'Still loading your tools. Try again in a moment.', kind: StatusKind.failed);
+      if (_error != null) _load();
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActionsScreen(group: group)));
+  }
+
+  List<_ToolCard> _cards() => [
+        _ToolCard('File Operations', 'Create, move, delete files', 'files', Icons.folder_rounded, const [Color(0xFF34D399), Color(0xFF059669)],
+            (c) => _openGroup(c, _view('files', label: 'File Operations', description: 'Open folders, list and find files'))),
+        _ToolCard('App Control', 'Open, close, control apps', 'apps', Icons.apps_rounded, const [Color(0xFFFBBF24), Color(0xFFF97316)],
+            (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen()))),
+        _ToolCard('Web Automation', 'Browse, search, extract data', 'web', Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)],
+            (c) => _openGroup(c, _view('browser', label: 'Web Automation', description: 'Browse, search and open sites'))),
+        _ToolCard('System Tasks', 'Control system settings', 'system', Icons.settings_rounded, const [Color(0xFFA78BFA), Color(0xFF7C3AED)],
+            (c) => _openGroup(c, _view('system', label: 'System Tasks', description: 'Lock, sleep, restart and more', keep: (a) => !_screenIds.contains(a['id'])))),
+        _ToolCard('Screen & Input', 'Mouse, keyboard, screenshots', 'system', Icons.desktop_windows_rounded, const [Color(0xFF60A5FA), Color(0xFF2563EB)],
+            (c) => _openGroup(c, _view('system', label: 'Screen & Input', description: 'Screenshots and volume', keep: (a) => _screenIds.contains(a['id'])))),
+        _ToolCard('Automation', 'Create custom workflows', 'apps', Icons.auto_fix_high_rounded, const [Color(0xFFFB923C), Color(0xFFEA580C)],
+            (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const CreateTaskScreen()))),
+        _ToolCard('Email', 'Compose and open mail', 'web', Icons.mail_rounded, const [Color(0xFFF472B6), Color(0xFFDB2777)],
+            (c) => _openGroup(c, _view('email', label: 'Email', description: 'Compose and open mail'))),
+        _ToolCard('Smart Habits', 'Your most-used commands', 'apps', Icons.auto_awesome, const [Color(0xFFA78BFA), Color(0xFF6D4AFF)],
+            (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const HabitsScreen()))),
+        _ToolCard('Schedules', 'Run tasks on a timetable', 'apps', Icons.schedule_rounded, const [Color(0xFF2DD4BF), Color(0xFF0D9488)],
+            (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()))),
+      ];
+
+  static const _chips = [('all', 'All'), ('system', 'System'), ('files', 'Files'), ('web', 'Web'), ('apps', 'Apps')];
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = _cards().where((c) => _filter == 'all' || c.category == _filter).toList();
+    final dark = isDark(context);
+    return Scaffold(
+      body: PageBackground(
+        child: SafeArea(
+          bottom: false,
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('Tools', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                    Container(
+                      decoration: BoxDecoration(color: dark ? const Color(0xFF1B1945) : const Color(0xFFEFEBFF), borderRadius: BorderRadius.circular(14)),
+                      child: IconButton(
+                        tooltip: 'Profile',
+                        icon: Icon(Icons.person_outline_rounded, color: accentOf(context)),
+                        onPressed: () => ref.read(mainTabProvider.notifier).go(MainTab.profile),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _chips.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final selected = _filter == _chips[i].$1;
+                      return GestureDetector(
+                        onTap: () => setState(() => _filter = _chips[i].$1),
+                        child: AnimatedContainer(
+                          duration: kAnimFast,
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            gradient: selected ? AppTheme.brandGradient : null,
+                            color: selected ? null : (dark ? const Color(0xFF17153B) : const Color(0xFFEEEAFB)),
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: selected ? [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
+                          ),
+                          child: Text(_chips[i].$2, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: selected ? Colors.white : AppTheme.textLight)),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: Colors.red.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
+                      child: Row(children: [
+                        const Icon(Icons.cloud_off, color: Colors.red, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13))),
+                        TextButton(onPressed: _load, child: const Text('Retry')),
+                      ]),
+                    ),
+                  ),
+                const SizedBox(height: 18),
+                AnimatedSwitcher(
+                  duration: kAnimMedium,
+                  child: GridView.builder(
+                    key: ValueKey(_filter),
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: 0.98),
+                    itemCount: cards.length,
+                    itemBuilder: (context, i) {
+                      final c = cards[i];
+                      return FadeSlideIn.stagger(
+                        index: i,
+                        child: PressScale(
+                          child: SoftCard(
+                            padding: const EdgeInsets.all(16),
+                            onTap: () => c.open(context),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                GradientIcon(icon: c.icon, colors: c.colors, size: 54),
+                                const Spacer(),
+                                Text(c.title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark, height: 1.2)),
+                                const SizedBox(height: 4),
+                                Text(c.subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.3)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                if (_loading)
+                  const Padding(padding: EdgeInsets.only(top: 18), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)))),
+              ],
             ),
-            title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text(subtitle, style: const TextStyle(fontSize: 12.5)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onTap,
           ),
         ),
       ),

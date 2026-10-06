@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- QR scanner for pairing with the desktop app -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Voice input in the chat box -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- Gallery: photos & videos (Android 13+), legacy storage read for Android 12 and below -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
@@ -64,6 +66,9 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

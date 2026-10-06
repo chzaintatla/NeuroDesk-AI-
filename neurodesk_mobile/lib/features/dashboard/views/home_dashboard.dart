@@ -13,8 +13,8 @@ import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/dashboard_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/device_viewmodel.dart';
 import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
-import 'package:neurodesk/features/history/views/history_screen.dart' show statusLook;
-import 'package:neurodesk/features/history/views/task_detail_screen.dart';
+import 'package:neurodesk/features/history/views/history_screen.dart' show statusLook, openTask;
+import 'package:neurodesk/features/tools/views/create_task_screen.dart';
 import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/tools/views/apps_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
@@ -186,7 +186,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       _Tile('File Management', Icons.folder_rounded, const [Color(0xFF34D399), Color(0xFF059669)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.tools)),
       _Tile('App Control', Icons.apps_rounded, const [Color(0xFFFBBF24), Color(0xFFF97316)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen()))),
       _Tile('System Tasks', Icons.settings_rounded, const [Color(0xFFF472B6), Color(0xFFDB2777)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.tools)),
-      _Tile('Custom Tasks', Icons.tune_rounded, const [Color(0xFF2DD4BF), Color(0xFF0D9488)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.chat)),
+      _Tile('Custom Tasks', Icons.tune_rounded, const [Color(0xFF2DD4BF), Color(0xFF0D9488)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const CreateTaskScreen()))),
     ];
 
     return Stack(
@@ -437,7 +437,7 @@ class _TaskRow extends ConsumerWidget {
     final look = statusLook(command.status);
     return InkWell(
       borderRadius: BorderRadius.circular(20),
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(command: command))),
+      onTap: () => openTask(context, command),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
         child: Row(children: [
@@ -459,7 +459,7 @@ class _TaskRow extends ConsumerWidget {
             icon: Icon(Icons.more_vert, color: AppTheme.textLight),
             onSelected: (v) {
               if (v == 'details') {
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => TaskDetailScreen(command: command)));
+                openTask(context, command);
               } else if (v == 'again' && deviceId != null) {
                 ref.read(historyViewModelProvider.notifier).sendCommand(deviceId!, command.command);
                 showStatusSnackBar(context, 'Sent to your PC.');

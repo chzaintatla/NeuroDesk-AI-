@@ -17,6 +17,12 @@ import 'package:neurodesk/features/auth/views/otp_verification_screen.dart';
 import 'package:neurodesk/features/auth/views/register_screen.dart';
 import 'package:neurodesk/features/auth/views/splash_screen.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
+import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
+import 'package:neurodesk/features/chat/views/chat_screen.dart';
+import 'package:neurodesk/features/history/views/history_screen.dart';
+import 'package:neurodesk/features/tasks/task_screens.dart';
+import 'package:neurodesk/features/tools/views/create_task_screen.dart';
+import 'package:neurodesk/features/tools/views/tools_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -56,15 +62,23 @@ void main() {
           {'id': 1, 'user_id': 1, 'device_id': 1, 'command': 'Web Research: best laptops 2026', 'status': 'failed', 'created_at': ts(70), 'result': 'x'},
         ];
     server.routes['GET /notifications/'] = (o) => [];
+    server.routes['GET /actions/catalog'] = (o) => {'groups': []};
+    server.routes['GET /commands/1/result'] = (o) => {'command_id': 1, 'status': 'completed', 'output': '', 'started_at': ts(3), 'ended_at': DateTime.now().toUtc().subtract(const Duration(minutes: 2)).subtract(const Duration(seconds: 36)).toIso8601String()};
+    server.routes['GET /commands/1'] = (o) => {'id': 1, 'command': 'Open VS Code and create project'};
+    server.routes['GET /commands/2/result'] = (o) => {'command_id': 2, 'status': 'running', 'output': ''};
+    server.routes['GET /commands/2'] = (o) => {'id': 2, 'command': 'Open VS Code and create a new project folder'};
     ApiClient().useAdapterForTesting(server);
   });
 
-  Future<void> shoot(WidgetTester t, String name, Widget screen, {required ThemeMode mode}) async {
+  Future<void> shoot(WidgetTester t, String name, Widget screen, {required ThemeMode mode, void Function(ProviderContainer)? seed}) async {
     t.view.physicalSize = const Size(390 * 2, 844 * 2);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
     final key = GlobalKey();
-    await t.pumpWidget(ProviderScope(
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await t.pumpWidget(UncontrolledProviderScope(
+      container: container,
       child: Consumer(builder: (context, ref, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -82,8 +96,13 @@ void main() {
       }
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });
+    if (seed != null) seed(container);
     await t.pump(const Duration(milliseconds: 1500));
     await t.pump(const Duration(milliseconds: 1500));
+    // the fake server answers on real time: let it, then let the entrance animations finish
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    await t.pump(const Duration(milliseconds: 2000));
+    await t.pump(const Duration(milliseconds: 2000));
     final problem = t.takeException();
     await t.runAsync(() async {
       final boundary = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
@@ -94,7 +113,24 @@ void main() {
     expect(problem, isNull, reason: '$name should lay out without errors');
   }
 
+  void seedChat(ProviderContainer c) {
+    final vm = c.read(chatViewModelProvider.notifier);
+    vm.addMessage(ChatMessage(text: 'Open VS Code and create a new project folder', isUser: true, timestamp: '10:30'));
+    vm.addMessage(ChatMessage(text: "On it! Open VS Code and create a new project folder", isUser: false, timestamp: '10:30', isTask: true, taskStatus: 'Completed', commandId: 1, command: 'Open VS Code and create a new project folder'));
+    vm.addMessage(ChatMessage(text: 'Open Chrome', isUser: true, timestamp: '10:31'));
+    vm.addMessage(ChatMessage(text: 'On it! Open Chrome', isUser: false, timestamp: '10:31', isTask: true, taskStatus: 'Running', commandId: 2, command: 'Open Chrome'));
+  }
+
+  final seeds = <String, void Function(ProviderContainer)>{'chat': seedChat};
+
   final screens = <String, Widget Function()>{
+    'chat': () => const ChatScreen(),
+    'tools': () => const ToolsScreen(),
+    'create_task': () => const CreateTaskScreen(),
+    'executing': () => const ExecutionScreen(commandId: 2, command: 'Opening VS Code and creating a new project folder'),
+    'task_done': () => const TaskResultScreen(commandId: 1, command: 'Open VS Code and create project'),
+    'history': () => const HistoryScreen(),
+    'profile': () => const ProfileScreen(),
     'splash': () => const SplashScreen(),
     'onboarding': () => const OnboardingScreen(),
     'login': () => const LoginScreen(),
@@ -107,8 +143,10 @@ void main() {
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     for (final e in screens.entries) {
       testWidgets('${e.key} (${mode.name})', (t) async {
-        await shoot(t, '${e.key}_${mode.name}', e.value(), mode: mode);
+        await shoot(t, '${e.key}_${mode.name}', e.value(), mode: mode, seed: seeds[e.key]);
         // leave the splash's navigation timer and others to finish
+        await t.pump(const Duration(seconds: 6));
+        await t.pumpWidget(const SizedBox());
         await t.pump(const Duration(seconds: 3));
       });
     }
