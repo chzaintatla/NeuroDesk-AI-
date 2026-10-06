@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/theme.dart';
 import '../../../core/animations.dart';
-import '../../../core/responsive_layout.dart';
+import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
 
 class OtpVerificationScreen extends ConsumerStatefulWidget {
@@ -17,155 +17,237 @@ class OtpVerificationScreen extends ConsumerStatefulWidget {
 }
 
 class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
-  static const _resendCooldown = 60; // matches the server's resend wait
-  final _otpController = TextEditingController();
-  Timer? _timer;
-  int _secondsLeft = _resendCooldown; // a code was just sent when this screen opened
-  bool _resending = false;
+  static const _expirySeconds = 300; // matches the server's OTP_EXPIRE_MINUTES (5)
+  static const _resendWaitSeconds = 60; // matches the server's resend cooldown
 
-  String get email => widget.email;
+  final _controllers = List.generate(6, (_) => TextEditingController());
+  final _focusNodes = List.generate(6, (_) => FocusNode());
+  Timer? _timer;
+  int _expiresIn = _expirySeconds;
+  int _resendIn = _resendWaitSeconds;
+  bool _resending = false;
+  bool _verifying = false;
+  int _failures = 0;
+
+  String get _email => widget.email;
+  String get _code => _controllers.map((c) => c.text).join();
 
   @override
   void initState() {
     super.initState();
-    _startCooldown();
+    _startTimers();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusNodes.first.requestFocus());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
-    _otpController.dispose();
+    for (final c in _controllers) {
+      c.dispose();
+    }
+    for (final f in _focusNodes) {
+      f.dispose();
+    }
     super.dispose();
   }
 
-  void _startCooldown([int seconds = _resendCooldown]) {
+  void _startTimers() {
     _timer?.cancel();
-    setState(() => _secondsLeft = seconds);
+    setState(() {
+      _expiresIn = _expirySeconds;
+      _resendIn = _resendWaitSeconds;
+    });
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return t.cancel();
-      setState(() => _secondsLeft--);
-      if (_secondsLeft <= 0) t.cancel();
+      setState(() {
+        if (_expiresIn > 0) _expiresIn--;
+        if (_resendIn > 0) _resendIn--;
+      });
     });
+  }
+
+  String _mmss(int s) => '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+
+  void _onChanged(int i, String value) {
+    var digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 1 && digits.length < 4) digits = digits.substring(digits.length - 1); // typed over a filled box
+    if (digits.length > 1) {
+      // Pasted a whole code: spread it across the boxes.
+      for (var k = 0; k < 6; k++) {
+        _controllers[k].text = k < digits.length ? digits[k] : '';
+      }
+      _focusNodes[(digits.length - 1).clamp(0, 5)].requestFocus();
+      setState(() {});
+      return;
+    }
+    _controllers[i].text = digits;
+    if (digits.isNotEmpty && i < 5) _focusNodes[i + 1].requestFocus();
+    setState(() {});
+  }
+
+  KeyEventResult _onKey(int i, KeyEvent e) {
+    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.backspace && _controllers[i].text.isEmpty && i > 0) {
+      _controllers[i - 1].clear();
+      _focusNodes[i - 1].requestFocus();
+      setState(() {});
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _verify() async {
+    if (_code.length != 6) {
+      setState(() => _failures++);
+      showStatusSnackBar(context, 'Please enter all 6 digits of your verification code', kind: StatusKind.failed);
+      return;
+    }
+    setState(() => _verifying = true);
+    final error = await ref.read(authViewModelProvider).verifyOtp(_email, _code);
+    if (!mounted) return;
+    setState(() => _verifying = false);
+    if (error == null) {
+      showStatusSnackBar(context, 'Email verified! You can now sign in.');
+      context.go('/login');
+    } else {
+      setState(() => _failures++);
+      showStatusSnackBar(context, error, kind: StatusKind.failed);
+    }
   }
 
   Future<void> _resend() async {
     setState(() => _resending = true);
-    final error = await ref.read(authViewModelProvider).resendOtp(email);
+    final error = await ref.read(authViewModelProvider).resendOtp(_email);
     if (!mounted) return;
     setState(() => _resending = false);
     if (error == null) {
-      _startCooldown();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A new code has been sent to your email.')));
+      for (final c in _controllers) {
+        c.clear();
+      }
+      _focusNodes.first.requestFocus();
+      _startTimers();
+      showStatusSnackBar(context, 'A new 6-digit code is on its way to your email.');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showStatusSnackBar(context, error, kind: StatusKind.failed);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final responsive = ResponsiveLayout(
-      screenWidth: MediaQuery.of(context).size.width,
-      screenHeight: MediaQuery.of(context).size.height,
-    );
-
-    final isLoading = ref.watch(authLoadingProvider);
-    final otpController = _otpController;
-
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundWhite,
-      body: Stack(children: [
- const Positioned.fill(child: AnimatedBackdrop()),
- Center(
-        child: Container(
-          width: responsive.isWeb ? 500 : double.infinity,
-          padding: EdgeInsets.all(responsive.paddingMargin40),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: staggerList([
-              Icon(Icons.mark_email_read, size: responsive.iconSize1 * 1.5, color: AppTheme.primaryBlue),
-              SizedBox(height: responsive.paddingMargin20),
-              Text(
-                'Verify Email',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: responsive.fontTitle * 0.8,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textDark,
+    return AuthShell(
+      maxFormWidth: 520,
+      builder: (p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: staggerList([
+          Center(
+            child: ScaleIn(
+              child: Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  color: p.softCard,
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: [BoxShadow(color: kPurple.withValues(alpha: 0.15), blurRadius: 24, offset: const Offset(0, 10))],
                 ),
-              ),
-              SizedBox(height: responsive.paddingMargin8),
-              Text(
-                'We sent a 6-digit code to $email. Please enter it below.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: responsive.baseFontSize, color: AppTheme.textLight),
-              ),
-              SizedBox(height: responsive.paddingMargin40),
-              
-              Text('OTP Code', style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-              SizedBox(height: responsive.paddingMargin8),
-              TextField(
-                controller: otpController,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: responsive.fontTitle, letterSpacing: 8.0),
-                decoration: InputDecoration(
-                  counterText: "",
-                  hintText: '000000',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(responsive.borderRadius / 2),
-                    borderSide: const BorderSide(color: AppTheme.borderGrey),
+                child: Stack(alignment: Alignment.center, children: [
+                  Icon(Icons.mail_rounded, size: 46, color: p.accent),
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle, border: Border.all(color: p.card, width: 2)),
+                      child: const Icon(Icons.check, size: 12, color: Colors.white),
+                    ),
                   ),
-                  contentPadding: EdgeInsets.symmetric(vertical: responsive.paddingMargin15),
-                ),
+                ]),
               ),
-              SizedBox(height: responsive.paddingMargin30),
-              
-              SizedBox(
-                height: responsive.buttonStyle,
-                child: PressScale(child: ElevatedButton(
-                  onPressed: isLoading ? null : () async {
-                    final otp = otpController.text.trim();
-                    if (otp.length != 6) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a valid 6-digit OTP')));
-                      return;
-                    }
-                    
-                    final vm = ref.read(authViewModelProvider);
-                    final error = await vm.verifyOtp(email, otp);
-                    
-                    if (context.mounted) {
-                      if (error == null) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Verification successful! You can now login.')));
-                        context.go('/login');
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-                      }
-                    }
-                  },
-                  child: isLoading
-                      ? const CircularProgressIndicator(color: AppTheme.backgroundWhite)
-                      : Text('Verify & Continue', style: TextStyle(fontSize: responsive.fontButton)),
-                )),
-              ),
-              SizedBox(height: responsive.paddingMargin15),
-              TextButton(
-                onPressed: (_secondsLeft > 0 || _resending) ? null : _resend,
-                child: Text(
-                  _resending
-                      ? 'Sending...'
-                      : _secondsLeft > 0
-                          ? 'Resend code in ${_secondsLeft}s'
-                          : "Didn't get a code? Resend",
-                  style: TextStyle(fontSize: responsive.baseFontSize),
-                ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          AuthTitle(lead: 'Verify Your', accent: 'Email', p: p),
+          const SizedBox(height: 12),
+          Text('We have sent a 6-digit verification code to',
+              textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15)),
+          const SizedBox(height: 4),
+          Text(_email, textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 16)),
+          const SizedBox(height: 30),
+          Shake(
+            trigger: _failures,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [for (var i = 0; i < 6; i++) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 12), child: _box(i, p))],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text('Enter the 6-digit code sent to your email', textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 13.5)),
+          const SizedBox(height: 22),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            decoration: BoxDecoration(color: p.softCard, borderRadius: BorderRadius.circular(16)),
+            child: Row(children: [
+              Icon(Icons.schedule_rounded, color: p.accent, size: 28),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text.rich(TextSpan(children: [
+                    TextSpan(text: _expiresIn > 0 ? 'Code expires in ' : 'Code expired. '),
+                    if (_expiresIn > 0) TextSpan(text: _mmss(_expiresIn), style: TextStyle(color: p.accent)),
+                  ]), style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 15)),
+                  const SizedBox(height: 2),
+                  Text(_expiresIn > 0 ? 'For your security, this code will expire in 5 minutes.' : 'Request a new code to continue.',
+                      style: TextStyle(color: p.body, fontSize: 13)),
+                ]),
               ),
             ]),
           ),
+          const SizedBox(height: 22),
+          Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text("Didn't receive the code? ", style: TextStyle(color: p.body, fontSize: 14.5)),
+            if (_resending)
+              Text('Sending...', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700))
+            else if (_resendIn > 0)
+              Text('Resend in ${_resendIn}s', style: TextStyle(color: p.hint, fontWeight: FontWeight.w700))
+            else
+              InkWell(onTap: _resend, child: Text('Resend Code', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, decoration: TextDecoration.underline))),
+          ]),
+          const SizedBox(height: 22),
+          Row(children: [
+            Expanded(flex: 2, child: OutlineActionButton(text: 'Back', icon: Icons.arrow_back_rounded, p: p, onPressed: () => context.go('/signup'))),
+            const SizedBox(width: 14),
+            Expanded(flex: 3, child: GradientButton(text: 'Verify Code', loading: _verifying, onPressed: _verify)),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _box(int i, AuthPalette p) {
+    final filled = _controllers[i].text.isNotEmpty;
+    return SizedBox(
+      width: 58,
+      height: 64,
+      child: Focus(
+        onKeyEvent: (_, e) => _onKey(i, e),
+        child: TextField(
+          controller: _controllers[i],
+          focusNode: _focusNodes[i],
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (v) => _onChanged(i, v),
+          style: TextStyle(color: p.title, fontSize: 24, fontWeight: FontWeight.w700),
+          cursorColor: p.accent,
+          decoration: InputDecoration(
+            counterText: '',
+            filled: true,
+            fillColor: p.fieldFill,
+            contentPadding: EdgeInsets.zero,
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: filled ? p.accent : p.fieldBorder, width: filled ? 1.6 : 1)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.accent, width: 2)),
+          ),
         ),
       ),
- ]),
     );
   }
 }

@@ -1,16 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
-import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:network_info_plus/network_info_plus.dart';
-import '../../../core/theme.dart';
 import '../../../core/config/app_config.dart';
-import '../../../core/responsive_layout.dart';
+import '../../../core/animations.dart';
+import '../../../core/widgets/agent_control_card.dart';
+import '../../../core/widgets/auth_widgets.dart';
 import '../../agent/viewmodels/agent_provider.dart';
 
 class DesktopConnectionScreen extends ConsumerStatefulWidget {
@@ -22,13 +25,16 @@ class DesktopConnectionScreen extends ConsumerStatefulWidget {
 
 class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScreen> {
   static const _baseUrl = AppConfig.backendUrl;
+  static const _refreshSeconds = 300; // the QR is regenerated every 5 minutes
 
   String? _error;
   String _deviceName = 'Desktop Agent';
-  String _osInfo = 'Windows';
   String? _localIp;
   int? _deviceId;
   bool _loading = true;
+
+  Timer? _timer;
+  int _secondsLeft = _refreshSeconds;
 
   @override
   void initState() {
@@ -36,227 +42,275 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
     _setup();
   }
 
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    setState(() => _secondsLeft = _refreshSeconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (_secondsLeft > 1) {
+        setState(() => _secondsLeft--);
+      } else {
+        _setup(); // time's up: refresh the code
+      }
+    });
+  }
+
+  String get _formattedTimer =>
+      '${(_secondsLeft ~/ 60).toString().padLeft(2, '0')}:${(_secondsLeft % 60).toString().padLeft(2, '0')}';
+
   Future<void> _setup() async {
-    setState(() { _loading = true; _error = null; });
-
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      // 1. Get local IP
-      final info = NetworkInfo();
-      _localIp = await info.getWifiIP() ?? '127.0.0.1';
+      _localIp = await NetworkInfo().getWifiIP() ?? '127.0.0.1';
 
-      // 2. Get device info
       try {
-        final plugin = DeviceInfoPlugin();
-        if (Platform.isWindows) {
-          final w = await plugin.windowsInfo;
-          _deviceName = w.computerName;
-          _osInfo = 'Windows ${w.productName}';
-        }
+        if (Platform.isWindows) _deviceName = (await DeviceInfoPlugin().windowsInfo).computerName;
       } catch (_) {}
 
-      // 3. Start local agent server
       await ref.read(agentProvider.notifier).startServer(_localIp!);
 
-      // 4. Register / fetch device from backend
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('auth_token') ?? '';
-
       final deviceId = await _registerDevice(token);
       if (deviceId == null) {
-        setState(() { _error = 'Could not register device with backend.\nMake sure the backend is running.'; _loading = false; });
+        setState(() {
+          _error = 'Could not register this PC with the NeuroDesk server.\nCheck your internet connection and try again.';
+          _loading = false;
+        });
         return;
       }
 
-      // 5. Connect WebSocket
       await prefs.setInt('device_id', deviceId);
       ref.read(agentProvider.notifier).connectToBackend(deviceId);
-
-      setState(() { _deviceId = deviceId; _loading = false; });
+      setState(() {
+        _deviceId = deviceId;
+        _loading = false;
+      });
+      _startTimer();
     } catch (e) {
-      setState(() { _error = 'Setup failed: $e'; _loading = false; });
+      setState(() {
+        _error = 'Setup failed: $e';
+        _loading = false;
+      });
     }
   }
 
   Future<int?> _registerDevice(String token) async {
-    final headers = {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    };
-
-    // Try to find existing Windows desktop device
+    final headers = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
     try {
-      final listResp = await http.get(Uri.parse('$_baseUrl/devices/'), headers: headers);
+      final listResp = await http.get(Uri.parse('$_baseUrl/devices/'), headers: headers).timeout(const Duration(seconds: 60));
       if (listResp.statusCode == 200) {
-        final devices = jsonDecode(listResp.body) as List;
-        final desktop = devices.where((d) => d['os'] == 'Windows').toList();
+        final desktop = (jsonDecode(listResp.body) as List).where((d) => d['os'] == 'Windows').toList();
         if (desktop.isNotEmpty) {
           final id = desktop.first['id'] as int;
-          // Mark online
-          await http.put(
-            Uri.parse('$_baseUrl/devices/$id'),
-            headers: headers,
-            body: jsonEncode({'status': 'online'}),
-          );
+          await http.put(Uri.parse('$_baseUrl/devices/$id'), headers: headers, body: jsonEncode({'status': 'online'}));
           return id;
         }
       }
     } catch (_) {}
 
-    // Register new device
     try {
-      final regResp = await http.post(
-        Uri.parse('$_baseUrl/devices/register'),
-        headers: headers,
-        body: jsonEncode({'device_name': _deviceName, 'os': 'Windows', 'status': 'online'}),
-      );
-      if (regResp.statusCode == 200) {
-        return jsonDecode(regResp.body)['id'] as int?;
-      }
+      final regResp = await http
+          .post(Uri.parse('$_baseUrl/devices/register'),
+              headers: headers, body: jsonEncode({'device_name': _deviceName, 'os': 'Windows', 'status': 'online'}))
+          .timeout(const Duration(seconds: 60));
+      if (regResp.statusCode == 200) return jsonDecode(regResp.body)['id'] as int?;
     } catch (_) {}
-
     return null;
   }
 
-  String get _qrData => jsonEncode({
-    'server_url': AppConfig.publicBackendUrl(_localIp),
-    'device_id': _deviceId,
-  });
+  String get _qrData => jsonEncode({'server_url': AppConfig.publicBackendUrl(_localIp), 'device_id': _deviceId});
+
+  void _showManual(AuthPalette p) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        title: Text('Manual connection', style: TextStyle(color: p.title, fontWeight: FontWeight.w800)),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('If scanning does not work, use these details:', style: TextStyle(color: p.body)),
+          const SizedBox(height: 14),
+          _kv('Server', AppConfig.backendUrl, p),
+          _kv('Device ID', _deviceId?.toString() ?? 'not registered yet', p),
+          _kv('This PC', _deviceName, p),
+        ]),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: _qrData));
+              showStatusSnackBar(context, 'Connection details copied');
+            },
+            child: const Text('Copy details'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
+  Widget _kv(String k, String v, AuthPalette p) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          SizedBox(width: 90, child: Text(k, style: TextStyle(color: p.body))),
+          Flexible(child: SelectableText(v, style: TextStyle(color: p.title, fontWeight: FontWeight.w700))),
+        ]),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final responsive = ResponsiveLayout(
-      screenWidth: MediaQuery.of(context).size.width,
-      screenHeight: MediaQuery.of(context).size.height,
-    );
-
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundWhite,
-      body: Center(
-        child: Container(
-          width: responsive.isWeb ? 500 : double.infinity,
-          padding: EdgeInsets.all(responsive.paddingMargin40),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Header
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset('assets/images/applogo.png', width: 40, height: 40),
-                    SizedBox(width: responsive.paddingMargin8),
-                    Text('NeuroDesk AI', style: TextStyle(fontSize: responsive.fontTitle * 0.5, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-                  ],
-                ),
-                SizedBox(height: responsive.paddingMargin8),
-                Text(
-                  'Scan QR with your mobile app to connect',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: responsive.baseFontSize, color: AppTheme.textLight),
-                ),
-                SizedBox(height: responsive.paddingMargin40),
-
-                if (_error != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(color: Colors.red.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
-                    child: Text(_error!, style: const TextStyle(color: Colors.red), textAlign: TextAlign.center),
-                  ),
-                  SizedBox(height: responsive.paddingMargin20),
-                  Center(
-                    child: OutlinedButton.icon(
-                      onPressed: _setup,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Retry'),
-                    ),
-                  ),
-                ] else if (_loading) ...[
-                  const Center(child: CircularProgressIndicator()),
-                  SizedBox(height: responsive.paddingMargin15),
-                  const Text('Setting up desktop agent...', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
-                ] else ...[
-                  // Device status card
-                  Container(
-                    padding: EdgeInsets.all(responsive.paddingMargin20),
-                    decoration: BoxDecoration(
-                      color: AppTheme.secondaryBlue.withOpacity(0.4),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.desktop_windows, size: 48, color: AppTheme.primaryBlue),
-                        SizedBox(width: responsive.paddingMargin15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(_deviceName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize, color: AppTheme.textDark)),
-                              Text(_osInfo, style: TextStyle(color: AppTheme.textLight, fontSize: responsive.baseFontSize * 0.9)),
-                              Text('IP: ${_localIp ?? "-"}', style: TextStyle(color: AppTheme.textLight, fontSize: responsive.baseFontSize * 0.85)),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(color: AppTheme.successGreen.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppTheme.successGreen, shape: BoxShape.circle)),
-                              const SizedBox(width: 6),
-                              const Text('Online', style: TextStyle(color: AppTheme.successGreen, fontSize: 12, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  SizedBox(height: responsive.paddingMargin30),
-
-                  // QR Code
-                  Text('Scan with NeuroDesk Mobile', textAlign: TextAlign.center,
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize * 1.1, color: AppTheme.textDark)),
-                  SizedBox(height: responsive.paddingMargin15),
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 24, offset: const Offset(0, 6))],
-                        border: Border.all(color: AppTheme.borderGrey),
-                      ),
-                      child: QrImageView(
-                        data: _qrData,
-                        version: QrVersions.auto,
-                        size: 240,
-                        backgroundColor: Colors.white,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: responsive.paddingMargin15),
-                  Text(
-                    'Server: ${AppConfig.publicBackendUrl(_localIp)}  •  Device: #$_deviceId',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppTheme.textLight, fontSize: responsive.baseFontSize * 0.85),
-                  ),
-                ],
-
-                SizedBox(height: responsive.paddingMargin40),
-
-                SizedBox(
-                  height: responsive.buttonStyle,
-                  child: ElevatedButton(
-                    onPressed: () => context.go('/dashboard'),
-                    child: Text('Go to Dashboard', style: TextStyle(fontSize: responsive.fontButton)),
-                  ),
-                ),
-              ],
+    return AuthShell(
+      artAsset: 'assets/images/QR_code.png',
+      artFraction: 0.49,
+      artFractionDark: 0.49,
+      cardStyle: true,
+      maxFormWidth: 700,
+      builder: (p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: staggerList([
+          AuthTitle(lead: 'Connect Your', accent: 'Mobile App', p: p),
+          const SizedBox(height: 10),
+          Text('Scan the QR code with your NeuroDesk mobile app\nto link this device.',
+              textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15, height: 1.4)),
+          const SizedBox(height: 14),
+          Center(child: _qrTile(p)),
+          const SizedBox(height: 12),
+          _expiryCard(p),
+          const SizedBox(height: 10),
+          AgentControlCard(p: p, compact: true),
+          const SizedBox(height: 14),
+          Text('How to Connect', textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 12),
+          LayoutBuilder(builder: (context, c) {
+            final narrow = c.maxWidth < 560;
+            final cards = [
+              _step(1, Icons.smartphone_rounded, 'Open Mobile App', 'Launch the NeuroDesk mobile app on your phone.', p),
+              _step(2, Icons.qr_code_scanner_rounded, 'Tap Scan QR', 'Sign in on your phone and scan this QR code.', p),
+              _step(3, Icons.link_rounded, 'Get Connected', 'Your device will be securely linked.', p),
+            ];
+            return narrow
+                ? Column(children: [for (final w in cards) Padding(padding: const EdgeInsets.only(bottom: 10), child: w)])
+                : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    for (var i = 0; i < 3; i++) ...[if (i > 0) const SizedBox(width: 12), Expanded(child: cards[i])]
+                  ]);
+          }),
+          const SizedBox(height: 20),
+          Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+            Text('Having trouble?', style: TextStyle(color: p.body)),
+            InkWell(
+              onTap: () => _showManual(p),
+              child: Text('Use manual connection', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => context.go('/dashboard'),
+              icon: const Icon(Icons.dashboard_outlined, size: 18),
+              label: const Text('Go to Dashboard'),
             ),
           ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _qrTile(AuthPalette p) {
+    return Container(
+      width: 210,
+      height: 210,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFD9D4FF), width: 1.5),
+        boxShadow: [BoxShadow(color: kPurple.withValues(alpha: 0.16), blurRadius: 28, offset: const Offset(0, 8))],
+      ),
+      child: AnimatedSwitcher(
+        duration: kAnimMedium,
+        child: _loading
+            ? const Center(key: ValueKey('l'), child: CircularProgressIndicator(color: kPurple))
+            : _error != null
+                ? Column(key: const ValueKey('e'), mainAxisAlignment: MainAxisAlignment.center, children: [
+                    const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 36),
+                    const SizedBox(height: 8),
+                    Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF475569), fontSize: 12)),
+                    const SizedBox(height: 8),
+                    TextButton.icon(onPressed: _setup, icon: const Icon(Icons.refresh, size: 16), label: const Text('Retry')),
+                  ])
+                : ScaleIn(
+                    key: const ValueKey('q'),
+                    child: QrImageView(
+                      data: _qrData,
+                      version: QrVersions.auto,
+                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF1E1B4B)),
+                      dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Color(0xFF1E1B4B)),
+                    ),
+                  ),
+      ),
+    );
+  }
+
+  Widget _expiryCard(AuthPalette p) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: BoxDecoration(color: p.softCard, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        Icon(Icons.schedule_rounded, color: p.accent, size: 28),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: 'QR code refreshes in '),
+                TextSpan(text: _formattedTimer, style: TextStyle(color: p.accent)),
+              ]),
+              style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 15),
+            ),
+            const SizedBox(height: 2),
+            Text('A new code is generated every 5 minutes.', style: TextStyle(color: p.body, fontSize: 13)),
+          ]),
         ),
+        IconButton(tooltip: 'Refresh now', onPressed: _loading ? null : _setup, icon: Icon(Icons.refresh_rounded, color: p.icon)),
+      ]),
+    );
+  }
+
+  Widget _step(int n, IconData icon, String title, String body, AuthPalette p) {
+    return HoverLift(
+      lift: 3,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+        decoration: BoxDecoration(
+          color: p.softCard.withValues(alpha: p.dark ? 1 : 0.55),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: p.fieldBorder),
+        ),
+        child: Column(children: [
+          Row(children: [
+            Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(color: kPurple, shape: BoxShape.circle),
+              child: Text('$n', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+            ),
+            const Spacer(),
+          ]),
+          Icon(icon, size: 30, color: p.title),
+          const SizedBox(height: 8),
+          Text(title, textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 14)),
+          const SizedBox(height: 4),
+          Text(body, textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 12, height: 1.3)),
+        ]),
       ),
     );
   }

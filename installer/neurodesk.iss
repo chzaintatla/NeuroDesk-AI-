@@ -45,7 +45,7 @@ Source: "..\neurodesk_agent\dist\NeuroDeskAgent\*"; DestDir: "{app}\agent"; Flag
 [Registry]
 ; HKLM Run = starts for every user at logon, inside that user's session (not as a
 ; Session 0 service), so opening apps / files / the Desktop works as expected.
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NeuroDeskAgent"; ValueData: """{app}\agent\{#AgentExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NeuroDeskAgent"; ValueData: """{app}\agent\{#AgentExeName}"" --autostart"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

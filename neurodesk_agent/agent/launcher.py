@@ -55,6 +55,11 @@ def _serve(app, port: int):
 
 
 def main():
+    # The Windows startup entry passes --autostart. The desktop app's "Start with Windows"
+    # switch creates this flag file to opt out without needing admin rights.
+    if "--autostart" in sys.argv and (data_dir() / "autostart.off").exists():
+        return
+
     _redirect_output_if_windowless()
     import logging
     logging.basicConfig(level=logging.INFO, stream=sys.stdout,

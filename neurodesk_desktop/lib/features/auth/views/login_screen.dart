@@ -1,193 +1,150 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/animations.dart';
-import '../../../core/responsive_layout.dart';
+import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
 
-class LoginScreen extends ConsumerWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final responsive = ResponsiveLayout(
-      screenWidth: MediaQuery.of(context).size.width,
-      screenHeight: MediaQuery.of(context).size.height,
-    );
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
 
-    final screenSize = MediaQuery.of(context).size;
-    final cardWidth = screenSize.width > 600 ? 460.0 : screenSize.width * 0.9;
-    final buttonHeight = (screenSize.height * 0.06).clamp(48.0, 56.0);
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  static const _rememberKey = 'remembered_email';
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _obscure = true;
+  bool _remember = true;
+  int _failures = 0;
 
-    final isLoading = ref.watch(authLoadingProvider);
-    final emailController = TextEditingController();
-    final passwordController = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    _loadRemembered();
+  }
 
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundWhite,
-      body: Stack(children: [
-        const Positioned.fill(child: AnimatedBackdrop()),
-        Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-            child: Container(
-              width: cardWidth,
-              padding: EdgeInsets.all(responsive.paddingMargin30),
-              decoration: BoxDecoration(
-                color: AppTheme.backgroundWhite.withOpacity(0.92),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppTheme.borderGrey.withOpacity(0.6)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: staggerList([
-                  // Logo and Title
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      ScaleIn(child: Image.asset('assets/images/applogo.png', width: responsive.iconSize1, height: responsive.iconSize1)),
-                      SizedBox(width: responsive.paddingMargin8),
-                      Text(
-                        'NeuroDesk AI',
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: responsive.paddingMargin8),
-                  Text(
-                    'Welcome back!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: responsive.baseFontSize, color: AppTheme.textLight),
-                  ),
-                  SizedBox(height: responsive.paddingMargin30),
-                  
-                  // Email Field
-                  Text('Email', style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-                  SizedBox(height: responsive.paddingMargin8),
-                  TextField(
-                    controller: emailController,
-                    decoration: InputDecoration(
-                      hintText: 'Enter your email',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      contentPadding: EdgeInsets.symmetric(horizontal: responsive.paddingMargin15, vertical: 14),
-                    ),
-                  ),
-                  SizedBox(height: responsive.paddingMargin20),
-                  
-                  // Password Field
-                  Text('Password', style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-                  SizedBox(height: responsive.paddingMargin8),
-                  TextField(
-                    controller: passwordController,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                      hintText: 'Enter your password',
-                      suffixIcon: const Icon(Icons.visibility_off, color: AppTheme.textLight),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      contentPadding: EdgeInsets.symmetric(horizontal: responsive.paddingMargin15, vertical: 14),
-                    ),
-                  ),
-                  
-                  // Forgot Password
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () {},
-                      child: Text(
-                        'Forgot Password?',
-                        style: TextStyle(color: AppTheme.primaryBlue, fontSize: responsive.baseFontSize * 0.9),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: responsive.paddingMargin20),
-                  
-                  // Login Button
-                  SizedBox(
-                    height: buttonHeight,
-                    child: PressScale(child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: isLoading ? null : () async {
-                        final email = emailController.text;
-                        final password = passwordController.text;
-                        final emailRegex = RegExp(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$");
-                        if (!emailRegex.hasMatch(email)) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invalid email format')));
-                          return;
-                        }
-                        
-                        final vm = ref.read(authViewModelProvider);
-                        final error = await vm.login(email, password);
-                        
-                        if (context.mounted) {
-                          if (error == null) {
-                            context.go('/connection');
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-                          }
-                        }
-                      },
-                      child: isLoading
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(color: AppTheme.backgroundWhite, strokeWidth: 2.5),
-                            )
-                          : const Text('Login', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    )),
-                  ),
-                  SizedBox(height: responsive.paddingMargin30),
-                  
-                  // Sign Up
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text("Don't have an account? ", style: TextStyle(color: AppTheme.textLight, fontSize: responsive.baseFontSize)),
-                      InkWell(
-                        onTap: () {
-                          context.push('/signup');
-                        },
-                        child: Text("Sign up", style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-                      ),
-                    ],
-                  ),
-                ]),
-              ),
+  Future<void> _loadRemembered() async {
+    try {
+      final saved = (await SharedPreferences.getInstance()).getString(_rememberKey);
+      if (saved != null && mounted) setState(() => _email.text = saved);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  static final _emailRegex = RegExp(r'^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$');
+
+  void _fail(String message) {
+    setState(() => _failures++);
+    showStatusSnackBar(context, message, kind: StatusKind.failed);
+  }
+
+  Future<void> _submit() async {
+    final email = _email.text.trim();
+    if (!_emailRegex.hasMatch(email)) return _fail('Please enter a valid email address');
+    if (_password.text.isEmpty) return _fail('Please enter your password');
+
+    final error = await ref.read(authViewModelProvider).login(email, _password.text);
+    if (!mounted) return;
+    if (error != null) return _fail(error);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _remember ? await prefs.setString(_rememberKey, email) : await prefs.remove(_rememberKey);
+    } catch (_) {}
+    if (mounted) context.go('/connection');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loading = ref.watch(authLoadingProvider);
+    return AuthShell(
+      builder: (p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: staggerList([
+          AuthTitle(lead: 'Welcome', accent: 'Back', p: p),
+          const SizedBox(height: 10),
+          Text('Sign in to your NeuroDesk AI account',
+              textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15)),
+          const SizedBox(height: 28),
+          SocialButtons(
+              p: p,
+              githubFirst: false,
+              onTap: () => showStatusSnackBar(context, 'Social sign-in is coming soon. Please use email for now.', kind: StatusKind.loading)),
+          const SizedBox(height: 20),
+          OrDivider(p: p),
+          const SizedBox(height: 20),
+          AuthField(
+              label: 'Email Address',
+              hint: 'Enter your email address',
+              icon: Icons.mail_outline,
+              controller: _email,
+              p: p,
+              keyboardType: TextInputType.emailAddress,
+              action: TextInputAction.next),
+          const SizedBox(height: 18),
+          Shake(
+            trigger: _failures,
+            child: AuthField(
+              label: 'Password',
+              hint: 'Enter your password',
+              icon: Icons.lock_outline,
+              controller: _password,
+              p: p,
+              obscure: _obscure,
+              onToggleObscure: () => setState(() => _obscure = !_obscure),
+              action: TextInputAction.done,
+              onSubmitted: (_) => loading ? null : _submit(),
             ),
           ),
-        ),
-      ]),
+          const SizedBox(height: 14),
+          Row(children: [
+            InkWell(
+              onTap: () => setState(() => _remember = !_remember),
+              borderRadius: BorderRadius.circular(6),
+              child: Row(children: [
+                AnimatedContainer(
+                  duration: kAnimFast,
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: _remember ? kPurple : Colors.transparent,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: _remember ? kPurple : p.fieldBorder, width: 1.5),
+                  ),
+                  child: _remember ? const Icon(Icons.check, size: 15, color: Colors.white) : null,
+                ),
+                const SizedBox(width: 10),
+                Text('Remember me', style: TextStyle(color: p.label, fontSize: 14)),
+              ]),
+            ),
+            const Spacer(),
+            InkWell(
+              onTap: () => showStatusSnackBar(context, 'Password reset is coming soon.', kind: StatusKind.loading),
+              child: Text('Forgot password?', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 14)),
+            ),
+          ]),
+          const SizedBox(height: 22),
+          GradientButton(text: 'Sign In', loading: loading, onPressed: _submit),
+          const SizedBox(height: 22),
+          Wrap(alignment: WrapAlignment.center, children: [
+            Text("Don't have an account? ", style: TextStyle(color: p.body, fontSize: 15)),
+            InkWell(
+              onTap: () => context.go('/signup'),
+              child: Text('Sign up', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
+            ),
+          ]),
+        ]),
+      ),
     );
   }
 }

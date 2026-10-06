@@ -123,10 +123,7 @@ class TaskHistoryScreen extends ConsumerWidget {
   Widget _taskRow(CommandRecord cmd) {
     final isCompleted = cmd.status == 'completed';
     final isFailed = cmd.status == 'failed';
-    final isRunning = cmd.status == 'running' || cmd.status == 'pending';
     final statusColor = isFailed ? AppTheme.errorRed : isCompleted ? AppTheme.successGreen : AppTheme.primaryBlue;
-    final icon = isFailed ? Icons.error_outline : isCompleted ? Icons.check_circle_outline : isRunning ? Icons.sync : Icons.help_outline;
-
     return Row(
       children: [
         AnimatedStatusIcon(kind: statusKindOf(cmd.status), size: 24),

@@ -1,198 +1,152 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/theme.dart';
 import '../../../core/animations.dart';
-import '../../../core/responsive_layout.dart';
+import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
 
-class SignupScreen extends ConsumerWidget {
+class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final responsive = ResponsiveLayout(
-      screenWidth: MediaQuery.of(context).size.width,
-      screenHeight: MediaQuery.of(context).size.height,
-    );
+  ConsumerState<SignupScreen> createState() => _SignupScreenState();
+}
 
-    final screenSize = MediaQuery.of(context).size;
-    final cardWidth = screenSize.width > 600 ? 460.0 : screenSize.width * 0.9;
-    final buttonHeight = (screenSize.height * 0.06).clamp(48.0, 56.0);
+class _SignupScreenState extends ConsumerState<SignupScreen> {
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _obscure = true;
+  int _failures = 0;
 
-    final isLoading = ref.watch(authLoadingProvider);
-    final nameController = TextEditingController();
-    final emailController = TextEditingController();
-    final passwordController = TextEditingController();
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
 
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundWhite,
-      body: Stack(children: [
-        const Positioned.fill(child: AnimatedBackdrop()),
-        Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-            child: Container(
-              width: cardWidth,
-              padding: EdgeInsets.all(responsive.paddingMargin30),
-              decoration: BoxDecoration(
-                color: AppTheme.backgroundWhite.withOpacity(0.92),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppTheme.borderGrey.withOpacity(0.6)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: staggerList([
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.memory, size: responsive.iconSize1, color: AppTheme.primaryBlue),
-                      SizedBox(width: responsive.paddingMargin8),
-                      Text(
-                        'Create Account',
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: responsive.paddingMargin30),
-                  
-                  Text('Name', style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-                  SizedBox(height: responsive.paddingMargin8),
-                  TextField(
-                    controller: nameController,
-                    decoration: InputDecoration(
-                      hintText: 'Enter your full name',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      contentPadding: EdgeInsets.symmetric(horizontal: responsive.paddingMargin15, vertical: 14),
-                    ),
-                  ),
-                  SizedBox(height: responsive.paddingMargin20),
-                  
-                  Text('Email', style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-                  SizedBox(height: responsive.paddingMargin8),
-                  TextField(
-                    controller: emailController,
-                    decoration: InputDecoration(
-                      hintText: 'Enter your email',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      contentPadding: EdgeInsets.symmetric(horizontal: responsive.paddingMargin15, vertical: 14),
-                    ),
-                  ),
-                  SizedBox(height: responsive.paddingMargin20),
-                  
-                  Text('Password', style: TextStyle(fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-                  SizedBox(height: responsive.paddingMargin8),
-                  TextField(
-                    controller: passwordController,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                      hintText: 'Create a strong password',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: AppTheme.borderGrey),
-                      ),
-                      contentPadding: EdgeInsets.symmetric(horizontal: responsive.paddingMargin15, vertical: 14),
-                    ),
-                  ),
-                  SizedBox(height: responsive.paddingMargin30),
-                  
-                  SizedBox(
-                    height: buttonHeight,
-                    child: PressScale(child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: isLoading ? null : () async {
-                        final email = emailController.text;
-                        final password = passwordController.text;
-                        final name = nameController.text;
-                        
-                        final emailRegex = RegExp(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$");
-                        if (!emailRegex.hasMatch(email)) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invalid email format')));
-                          return;
-                        }
-                        
-                        final passwordRegex = RegExp(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$");
-                        if (!passwordRegex.hasMatch(password)) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password must contain upper, lower, digit, special char, and 8+ chars')));
-                          return;
-                        }
-                        
-                        final vm = ref.read(authViewModelProvider);
-                        final error = await vm.signup(name, email, password);
+  static final _emailRegex = RegExp(r'^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$');
+  bool get _minLength => _password.text.length >= 8;
+  bool get _lettersNumbers => RegExp(r'[a-zA-Z]').hasMatch(_password.text) && RegExp(r'\d').hasMatch(_password.text);
+  bool get _special => RegExp(r'[@$!%*?&]').hasMatch(_password.text);
 
-                        if (context.mounted) {
-                          if (error == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Account created! Enter the verification code sent to your email.')),
-                            );
-                            context.go('/verify-otp', extra: email);
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-                          }
-                        }
-                      },
-                      child: isLoading
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(color: AppTheme.backgroundWhite, strokeWidth: 2.5),
-                            )
-                          : const Text('Sign Up', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    )),
-                  ),
-                  SizedBox(height: responsive.paddingMargin30),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text("Already have an account? ", style: TextStyle(color: AppTheme.textLight, fontSize: responsive.baseFontSize)),
-                      InkWell(
-                        onTap: () {
-                          context.pop();
-                        },
-                        child: Text("Login", style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: responsive.baseFontSize)),
-                      ),
-                    ],
-                  ),
-                ]),
-              ),
+  void _fail(String message) {
+    setState(() => _failures++);
+    showStatusSnackBar(context, message, kind: StatusKind.failed);
+  }
+
+  Future<void> _submit() async {
+    final name = _name.text.trim();
+    final email = _email.text.trim();
+    final password = _password.text;
+    if (name.isEmpty) return _fail('Please enter your full name');
+    if (!_emailRegex.hasMatch(email)) return _fail('Please enter a valid email address');
+    if (!(_minLength && _lettersNumbers && _special)) return _fail('Password must meet all the requirements below');
+
+    final error = await ref.read(authViewModelProvider).signup(name, email, password);
+    if (!mounted) return;
+    if (error == null) {
+      context.go('/verify-otp', extra: email);
+    } else {
+      _fail(error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loading = ref.watch(authLoadingProvider);
+    return AuthShell(
+      builder: (p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: staggerList([
+          AuthTitle(lead: 'Create Your', accent: 'Account', p: p),
+          const SizedBox(height: 10),
+          Text('Join NeuroDesk AI and unlock the power of AI on your desktop.',
+              textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15, height: 1.4)),
+          const SizedBox(height: 26),
+          SocialButtons(p: p, onTap: () => showStatusSnackBar(context, 'Social sign-in is coming soon. Please use email for now.', kind: StatusKind.loading)),
+          const SizedBox(height: 18),
+          OrDivider(p: p),
+          const SizedBox(height: 18),
+          AuthField(label: 'Full Name', hint: 'Enter your full name', icon: Icons.person_outline, controller: _name, p: p, action: TextInputAction.next),
+          const SizedBox(height: 16),
+          AuthField(
+              label: 'Email Address',
+              hint: 'Enter your email address',
+              icon: Icons.mail_outline,
+              controller: _email,
+              p: p,
+              keyboardType: TextInputType.emailAddress,
+              action: TextInputAction.next),
+          const SizedBox(height: 16),
+          Shake(
+            trigger: _failures,
+            child: AuthField(
+              label: 'Password',
+              hint: 'Create a strong password',
+              icon: Icons.lock_outline,
+              controller: _password,
+              p: p,
+              obscure: _obscure,
+              onToggleObscure: () => setState(() => _obscure = !_obscure),
+              onChanged: (_) => setState(() {}),
+              action: TextInputAction.done,
+              onSubmitted: (_) => loading ? null : _submit(),
             ),
           ),
+          const SizedBox(height: 12),
+          _Requirement('At least 8 characters', _minLength, p),
+          _Requirement('Use letters and numbers', _lettersNumbers, p),
+          _Requirement('Use a special character (e.g. !@#\$)', _special, p),
+          const SizedBox(height: 20),
+          GradientButton(text: 'Create Account', loading: loading, onPressed: _submit),
+          const SizedBox(height: 18),
+          Wrap(alignment: WrapAlignment.center, children: [
+            Text('Already have an account? ', style: TextStyle(color: p.body, fontSize: 15)),
+            InkWell(
+              onTap: () => context.go('/login'),
+              child: Text('Sign in', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          Text.rich(
+            TextSpan(style: TextStyle(color: p.body, fontSize: 12.5, height: 1.4), children: [
+              const TextSpan(text: 'By creating an account, you agree to our '),
+              TextSpan(text: 'Terms of Service', style: TextStyle(color: p.accent, fontWeight: FontWeight.w600)),
+              const TextSpan(text: ' and '),
+              TextSpan(text: 'Privacy Policy', style: TextStyle(color: p.accent, fontWeight: FontWeight.w600)),
+              const TextSpan(text: '.'),
+            ]),
+            textAlign: TextAlign.center,
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Requirement extends StatelessWidget {
+  final String text;
+  final bool met;
+  final AuthPalette p;
+  const _Requirement(this.text, this.met, this.p);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(children: [
+        AnimatedSwitcher(
+          duration: kAnimFast,
+          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+          child: met
+              ? Icon(Icons.check_circle, key: const ValueKey('y'), size: 18, color: p.ok)
+              : Icon(Icons.radio_button_unchecked, key: const ValueKey('n'), size: 18, color: p.hint),
         ),
+        const SizedBox(width: 10),
+        Flexible(child: Text(text, style: TextStyle(color: met ? p.title : p.body, fontSize: 13.5))),
       ]),
     );
   }

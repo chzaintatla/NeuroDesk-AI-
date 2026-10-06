@@ -77,6 +77,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     }
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final authState = ref.watch(authViewModelProvider);
     final mediaQuery = MediaQuery.of(context);
     final cardWidth = mediaQuery.size.width > 500 ? 440.0 : double.infinity;
     final buttonHeight = (mediaQuery.size.height * 0.065).clamp(48.0, 56.0);

@@ -3,11 +3,12 @@
 ///   flutter run -d windows --dart-define=BACKEND_URL=https://api.example.com
 ///   flutter build windows --release --dart-define=BACKEND_URL=https://api.example.com
 ///
-/// Defaults to a backend running on this machine (python run.py).
+/// Defaults to the live NeuroDesk server. For a backend on this PC use
+/// --dart-define=BACKEND_URL=http://127.0.0.1:8001
 class AppConfig {
   static const String backendUrl = String.fromEnvironment(
     'BACKEND_URL',
-    defaultValue: 'http://127.0.0.1:8001',
+    defaultValue: 'https://neurodeskai-backend.onrender.com',
   );
 
   /// Same host as [backendUrl], with http(s) swapped for ws(s).
