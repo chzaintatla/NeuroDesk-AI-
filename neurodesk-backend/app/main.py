@@ -9,6 +9,7 @@ from app.database.migrate import add_missing_columns
 from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
+from app.services.dispatch_service import redeliver_pending
 
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)
@@ -64,7 +65,7 @@ def _authenticate_ws(token: Optional[str], device_id: int) -> bool:
 
 
 @app.websocket("/ws/{device_id}")
-async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Optional[str] = None):
+async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Optional[str] = None, client: str = "unknown"):
     """One socket per device carries every message type — commands, permission
     prompts, task results, heartbeats — each wrapped in the common envelope
     from app.websocket.protocol (message_id/type/task_id/timestamp/payload).
@@ -73,8 +74,19 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await manager.connect(websocket, device_id)
+    await manager.connect(websocket, device_id, client=client)
     try:
+        if client == "mobile":
+            # Tell the desktop its phone just connected (the desktop moves on to the dashboard).
+            await manager.send_to_kind(build_message("peer.connected", {"client": "mobile"}), device_id, "desktop", "unknown")
+        elif client == "desktop":
+            if manager.has_mobile(device_id):
+                await websocket.send_text(json.dumps(build_message("peer.connected", {"client": "mobile"})))
+            db = SessionLocal()
+            try:
+                await redeliver_pending(db, device_id, websocket)
+            finally:
+                db.close()
         while True:
             raw = await websocket.receive_text()
             try:

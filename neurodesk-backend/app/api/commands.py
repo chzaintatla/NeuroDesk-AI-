@@ -1,13 +1,14 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
 from app.database.models import User, Command, Device, TaskExecution, CommandHistory, SystemInventory
 from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents.langchain_agent import run_agent_loop
-from app.services.dispatch_service import create_and_dispatch
+from app.services.dispatch_service import create_and_dispatch, send_task
 from app.services.learning_service import record_outcome
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
@@ -68,7 +69,8 @@ async def send_command(
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
 
     # AI Brain: intent detection -> (clarify, or) context -> plan -> tool selection.
-    result = run_agent_loop(db, current_user.id, command_in.command)
+    # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
+    result = await run_in_threadpool(run_agent_loop, db, current_user.id, command_in.command)
 
     if result["type"] == "clarification":
         new_command = Command(
@@ -148,14 +150,7 @@ async def confirm_command(
     command.status = "pending"
     db.commit()
 
-    await manager.send_to_device(
-        build_message(
-            "task.execute",
-            {"command_id": command.id, "command_text": command.command, "execution_plan": plan, "status": "pending"},
-            task_id=str(command.id),
-        ),
-        command.device_id
-    )
+    await send_task(command, plan)
     return {"message": "Command confirmed and dispatched"}
 
 

@@ -91,19 +91,12 @@ _PLANNER_PROMPT = ChatPromptTemplate.from_messages([
 
 
 def _invoke_json(prompt: ChatPromptTemplate, **kwargs) -> Optional[dict]:
-    client = _get_client()
-    if not client:
-        return None
     messages = prompt.format_messages(**kwargs)
+    text = ai_service.llm_json([{"role": m.type if m.type != "human" else "user", "content": m.content} for m in messages])
+    if not text:
+        return None
     try:
-        response = client.chat.completions.create(
-            messages=[{"role": m.type if m.type != "human" else "user", "content": m.content} for m in messages],
-            model=settings.GROQ_MODEL,
-            response_format={"type": "json_object"},
-            max_tokens=2048,
-            temperature=0.1,
-        )
-        return JsonOutputParser().parse(response.choices[0].message.content)
+        return JsonOutputParser().parse(text)
     except Exception:
         return None
 
@@ -212,6 +205,8 @@ def select_tools(plan: Plan) -> List[dict]:
     annotated = []
     for step in plan.steps:
         step_dict = step.dict()
+        if step_dict.get("powershell_command"):
+            step_dict["powershell_command"] = ai_service.fix_user_paths(step_dict["powershell_command"])
         category = category_for_plan(step_dict)
         risk = risk_for_plan(step_dict, category)
         step_dict["category"] = category

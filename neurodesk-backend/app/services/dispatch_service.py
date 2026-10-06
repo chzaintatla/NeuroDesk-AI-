@@ -11,12 +11,80 @@ back a Command that has been through Permission -> Risk -> dispatch exactly
 once, the same way every time.
 """
 import json
+import logging
+from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.database.models import Command, TaskExecution, Notification, User
 from app.security import permission_service
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
+
+
+log = logging.getLogger("neurodesk.dispatch")
+
+# A task issued while the PC was offline is held and re-sent when the PC reconnects, but only for
+# this long: running "shut down" an hour later, when the user has forgotten it, would be a surprise.
+QUEUE_WINDOW = timedelta(minutes=10)
+QUEUED_NOTICE = "Your PC is offline. This task will run automatically when it reconnects (within 10 minutes)."
+
+
+def _task_message(command: Command, plan: dict) -> dict:
+    return build_message(
+        "task.execute",
+        {"command_id": command.id, "command_text": command.command, "execution_plan": plan, "status": "pending"},
+        task_id=str(command.id),
+    )
+
+
+async def send_task(command: Command, plan: dict) -> bool:
+    """Sends a (permitted) task to the device. If no desktop is connected the phone is told the
+    task is queued instead of leaving it looking stuck. Returns True if a desktop was online."""
+    await manager.send_to_device(_task_message(command, plan), command.device_id)
+    online = manager.has_desktop(command.device_id)
+    if not online:
+        await manager.send_to_device(
+            build_message("task.result", {"command_id": command.id, "status": "queued", "output": QUEUED_NOTICE},
+                          task_id=str(command.id)),
+            command.device_id,
+        )
+    return online
+
+
+async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
+    """Called when a desktop (re)connects: hand it the tasks it missed while offline, oldest
+    first, and close out anything too old to still make sense. Returns how many were re-sent."""
+    now = datetime.utcnow()
+    pending = (
+        db.query(Command)
+        .filter(Command.device_id == device_id, Command.status == "pending")
+        .order_by(Command.id.asc())
+        .all()
+    )
+    sent = 0
+    for command in pending:
+        age = now - (command.created_at or now)
+        if age > QUEUE_WINDOW:
+            command.status = "failed"
+            execution = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
+            if execution:
+                execution.status = "failed"
+                execution.result = "Your PC was offline for too long, so this task did not run. Please send it again."
+                execution.ended_at = now
+            continue
+        try:
+            plan = json.loads(command.execution_plan or "{}")
+        except Exception:
+            plan = {}
+        try:
+            await websocket.send_text(json.dumps(_task_message(command, plan)))
+            sent += 1
+        except Exception:
+            break
+    db.commit()
+    if sent:
+        log.info("Re-sent %d queued task(s) to device %s", sent, device_id)
+    return sent
 
 
 async def create_and_dispatch(db: Session, user: User, device_id: int, command_text: str, plan: dict) -> Command:
@@ -79,13 +147,6 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
             db, user.id, "command_dispatched", result="allowed",
             category=verdict["category"], command_id=command.id, device_id=device_id,
         )
-        await manager.send_to_device(
-            build_message(
-                "task.execute",
-                {"command_id": command.id, "command_text": command_text, "execution_plan": plan, "status": "pending"},
-                task_id=str(command.id),
-            ),
-            device_id,
-        )
+        await send_task(command, plan)
 
     return command

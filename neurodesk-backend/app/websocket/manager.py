@@ -9,9 +9,12 @@ class ConnectionManager:
         self.active_connections: Dict[int, List[WebSocket]] = {}
         # user_id -> list of device_ids  (for broadcasting to all user devices)
         self.user_devices: Dict[int, List[int]] = {}
+        # websocket -> "desktop" | "mobile" | "unknown" (older builds don't say)
+        self.kinds: Dict[WebSocket, str] = {}
 
-    async def connect(self, websocket: WebSocket, device_id: int, user_id: int = 0):
+    async def connect(self, websocket: WebSocket, device_id: int, user_id: int = 0, client: str = "unknown"):
         await websocket.accept()
+        self.kinds[websocket] = client if client in ("desktop", "mobile") else "unknown"
         self.active_connections.setdefault(device_id, []).append(websocket)
         if user_id:
             self.user_devices.setdefault(user_id, [])
@@ -19,6 +22,7 @@ class ConnectionManager:
                 self.user_devices[user_id].append(device_id)
 
     def disconnect(self, websocket: WebSocket, device_id: int):
+        self.kinds.pop(websocket, None)
         connections = self.active_connections.get(device_id, [])
         if websocket in connections:
             connections.remove(websocket)
@@ -61,6 +65,25 @@ class ConnectionManager:
                     await conn.send_text(message)
                 except Exception:
                     pass
+
+    def _of_kind(self, device_id: int, *kinds: str) -> List[WebSocket]:
+        return [c for c in self.active_connections.get(device_id, []) if self.kinds.get(c, "unknown") in kinds]
+
+    def has_desktop(self, device_id: int) -> bool:
+        """True if something that can run tasks is connected. Builds that don't identify
+        themselves ("unknown") count, so older apps are never wrongly reported offline."""
+        return bool(self._of_kind(device_id, "desktop", "unknown"))
+
+    def has_mobile(self, device_id: int) -> bool:
+        return bool(self._of_kind(device_id, "mobile"))
+
+    async def send_to_kind(self, message: dict, device_id: int, *kinds: str):
+        text = json.dumps(message)
+        for conn in self._of_kind(device_id, *kinds):
+            try:
+                await conn.send_text(text)
+            except Exception:
+                self.disconnect(conn, device_id)
 
     def is_device_online(self, device_id: int) -> bool:
         return bool(self.active_connections.get(device_id))

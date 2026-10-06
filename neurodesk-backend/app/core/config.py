@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     REPLICATE_API_TOKEN: Optional[str] = None
     GROQ_API_KEY: Optional[str] = None
     GROQ_MODEL: str = "openai/gpt-oss-20b"
+    # gpt-oss "thinks" before answering; "low" is ~8x faster and avoids JSON failures for planning.
+    GROQ_REASONING_EFFORT: str = "low"
     OPENAI_API_KEY: Optional[str] = None
 
     # Email (Gmail SMTP). Legacy SMTP_USER / SMTP_PASSWORD names still work.

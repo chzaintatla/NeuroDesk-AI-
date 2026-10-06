@@ -1,7 +1,9 @@
 import json
+import logging
 import os
 import re
-from openai import OpenAI
+from typing import Optional
+from openai import BadRequestError, OpenAI
 from app.core.config import settings
 
 _DESTRUCTIVE_PATTERN = re.compile(
@@ -10,11 +12,47 @@ _DESTRUCTIVE_PATTERN = re.compile(
 )
 
 
+log = logging.getLogger("neurodesk.ai")
+_client = None
+
+
 def _get_groq_client():
+    """One shared client. Short timeout and a single retry so a slow or failing Groq can never
+    hold a command request for minutes (the OpenAI defaults are a 10 minute timeout, 2 retries)."""
+    global _client
     api_key = settings.GROQ_API_KEY or os.environ.get("GROQ_API_KEY")
     if not api_key:
         return None
-    return OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1")
+    if _client is None:
+        _client = OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1", timeout=25.0, max_retries=1)
+    return _client
+
+
+def llm_json(messages: list, max_tokens: int = 2048, temperature: float = 0.1) -> Optional[str]:
+    """Asks the model for a JSON object and returns its text, or None if it can't answer.
+    Retries once when Groq reports it failed to produce valid JSON (gpt-oss does this
+    occasionally); other errors are logged instead of being silently swallowed."""
+    client = _get_groq_client()
+    if not client:
+        return None
+    extra = {"reasoning_effort": settings.GROQ_REASONING_EFFORT} if "gpt-oss" in settings.GROQ_MODEL else {}
+    for attempt in (1, 2):
+        try:
+            response = client.chat.completions.create(
+                messages=messages,
+                model=settings.GROQ_MODEL,
+                response_format={"type": "json_object"},
+                max_tokens=max_tokens,
+                temperature=temperature,
+                **extra,
+            )
+            return response.choices[0].message.content
+        except BadRequestError as exc:
+            log.warning("Groq could not produce valid JSON (attempt %d): %s", attempt, str(exc)[:200])
+        except Exception as exc:
+            log.error("Groq request failed: %s: %s", type(exc).__name__, str(exc)[:200])
+            return None
+    return None
 
 
 PLANNER_SYSTEM_PROMPT = """You are NeuroDesk AI — an intelligent Windows desktop automation planner.
@@ -45,6 +83,7 @@ Guidelines:
 - Use `Get-ChildItem`, `Copy-Item`, `Move-Item` for file tasks.
 - For file retrieval (get/find/send me a file), set agent_type to "file_fetch", target to the filename/query, and include a "drives" field listing drives to search (e.g. ["C:", "D:"]). Set powershell_command to empty string.
 - For media control (play, pause, stop, next, previous, volume up/down, mute), set agent_type to "media_action" and target to the action name: "play_pause", "next", "prev", "stop", "volume_up", "volume_down", "mute". Set powershell_command to empty.
+- PATHS: never invent a user name or use placeholders such as <User>, <username>, USERNAME or YourName. The script runs on the user's own PC, so use `$env:USERPROFILE` (for example "$env:USERPROFILE\\Desktop", "$env:USERPROFILE\\Documents", "$env:USERPROFILE\\Downloads") inside DOUBLE quotes. Scripts must work in Windows PowerShell 5.1.
 - Use `shutdown /s /t 5` for shutdown, `shutdown /r /t 5` for restart.
 - For searches, use `Get-ChildItem -Recurse -Filter "*.ext"`.
 - Set requires_confirmation to true for any command involving: Remove-Item, del, rd /s, format, diskpart, shutdown, restart, reg delete, Clear-, or any destructive operation.
@@ -53,34 +92,42 @@ Always produce a safe, complete PowerShell script that accomplishes the user's r
 """
 
 
+# A made-up profile folder such as C:\Users\<User>\ , C:\Users\USERNAME\ or C:\Users\%USERNAME%\
+_FAKE_PROFILE = r"C:\\Users\\(?:<[^>\\]*>|%USERNAME%|\$env:USERNAME|USERNAME|UserName|username|YourUsername|YourName|User|user)"
+
+
+def fix_user_paths(script: str) -> str:
+    """Repairs scripts where the model invented the Windows profile folder, by pointing them at
+    the real one ($env:USERPROFILE). `$env:` only expands inside double quotes, so a single-quoted
+    string that contains the placeholder is converted to a double-quoted one."""
+    if not script or not re.search(_FAKE_PROFILE, script):
+        return script
+
+    def single_quoted(m):
+        inner = re.sub(_FAKE_PROFILE, lambda _m: "$env:USERPROFILE", m.group(1))
+        inner = inner.replace("`", "``").replace('"', '`"')
+        return '"' + inner + '"'
+
+    script = re.sub(r"'([^']*" + _FAKE_PROFILE + r"[^']*)'", single_quoted, script)
+    return re.sub(_FAKE_PROFILE, lambda _m: "$env:USERPROFILE", script)
+
+
 def generate_execution_plan(command: str) -> str:
     """Use Groq LLM to generate a structured execution plan for the given command."""
-    client = _get_groq_client()
-
-    if client:
+    plan_str = llm_json([
+        {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
+        {"role": "user", "content": command},
+    ])
+    if plan_str:
+        # Ensure requires_confirmation is set for destructive powershell
         try:
-            response = client.chat.completions.create(
-                messages=[
-                    {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
-                    {"role": "user", "content": command}
-                ],
-                model=settings.GROQ_MODEL,
-                response_format={"type": "json_object"},
-                max_tokens=2048,
-                temperature=0.1,
-            )
-            plan_str = response.choices[0].message.content
-            # Ensure requires_confirmation is set for destructive powershell
-            try:
-                plan = json.loads(plan_str)
-                ps = plan.get("powershell_command", "")
-                if ps and _DESTRUCTIVE_PATTERN.search(ps):
-                    plan["requires_confirmation"] = True
-                return json.dumps(plan)
-            except Exception:
-                return plan_str
+            plan = json.loads(plan_str)
+            ps = plan.get("powershell_command", "")
+            if ps and _DESTRUCTIVE_PATTERN.search(ps):
+                plan["requires_confirmation"] = True
+            return json.dumps(plan)
         except Exception:
-            pass  # fall through to rule-based
+            return plan_str
 
     return _rule_based_plan(command)
 

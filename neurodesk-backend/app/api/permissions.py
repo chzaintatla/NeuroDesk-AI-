@@ -9,6 +9,7 @@ from app.schemas.permission_schema import (
     PermissionOut, PermissionUpdate, PermissionRequestOut, PermissionDecision, AuditLogOut,
 )
 from app.security import permission_service
+from app.services.dispatch_service import send_task
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 
@@ -98,19 +99,8 @@ async def respond_to_request(
             plan = json.loads(command.execution_plan or "{}")
         except Exception:
             plan = {}
-        await manager.send_to_device(
-            build_message(
-                "task.execute",
-                {
-                    "command_id": command.id,
-                    "command_text": command.command,
-                    "execution_plan": plan,
-                    "status": "pending",
-                },
-                task_id=str(command.id),
-            ),
-            command.device_id,
-        )
+        db.commit()  # status must be 'pending' in the DB before the desktop can report back
+        await send_task(command, plan)
     else:
         raise HTTPException(status_code=400, detail="decision must be allow_once, always_allow or deny")
 
