@@ -1,4 +1,6 @@
 import 'package:neurodesk/features/tools/views/tools_screen.dart';
+import 'package:neurodesk/features/tools/views/apps_screen.dart';
+import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -98,6 +100,24 @@ class ProfileScreen extends ConsumerWidget {
                                   'Notifications',
                                   onTap: () {
                                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+                                  },
+                                ),
+                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                _buildMenuTile(
+                                  context,
+                                  Icons.apps_rounded,
+                                  'Applications',
+                                  onTap: () {
+                                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppsScreen()));
+                                  },
+                                ),
+                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                                _buildMenuTile(
+                                  context,
+                                  Icons.schedule,
+                                  'Schedules',
+                                  onTap: () {
+                                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()));
                                   },
                                 ),
                                 const Divider(height: 1, color: Color(0xFFE2E8F0)),

@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/features/tools/views/apps_screen.dart';
+import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 
 /// Everything the desktop app offers in its sidebar, on the phone: System, Browser, Email, Files
 /// (from the server catalog, so both apps always match) and Smart Habits.
@@ -103,6 +105,12 @@ class _ToolsScreenState extends State<ToolsScreen> {
                   children: staggerList([
                     const Text('Control your PC with one tap.', style: TextStyle(color: AppTheme.textLight, fontSize: 14)),
                     const SizedBox(height: 16),
+                    _row('Applications', 'See what is installed, open apps, close running ones.', Icons.apps_rounded, () {
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppsScreen()));
+                    }),
+                    _row('Schedules', 'Make your PC run tasks by itself, on a timetable.', Icons.schedule, () {
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()));
+                    }),
                     for (final g in _groups) _row(g['label'] as String, g['description'] as String, _icons[g['icon']] ?? Icons.bolt, () {
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActionsScreen(group: g)));
                     }),

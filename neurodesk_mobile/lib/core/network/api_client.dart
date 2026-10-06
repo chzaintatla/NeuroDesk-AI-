@@ -18,8 +18,10 @@ class ApiClient {
   static Dio _buildDio(String baseUrl) {
     return Dio(BaseOptions(
       baseUrl: baseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 10),
+      // Render's free plan sleeps when idle and takes 30-50 s to wake: 10 s made the first request of the
+      // day look like "cannot reach the server".
+      connectTimeout: const Duration(seconds: 45),
+      receiveTimeout: const Duration(seconds: 60),
     ));
   }
 
@@ -57,6 +59,10 @@ class ApiClient {
     );
   }
 
+  /// Lets tests answer requests with a fake server.
+  @visibleForTesting
+  void useAdapterForTesting(HttpClientAdapter adapter) => _dio.httpClientAdapter = adapter;
+
   /// Call after saving a new server URL to pick it up immediately.
   void refreshBaseUrl() {
     getServerUrl().then((url) {
@@ -85,6 +91,10 @@ class ApiClient {
 
   Future<Response> put(String endpoint, {Map<String, dynamic>? body}) async {
     return await _dio.put(endpoint, data: body);
+  }
+
+  Future<Response> patch(String endpoint, {Map<String, dynamic>? body}) async {
+    return await _dio.patch(endpoint, data: body);
   }
 
   Future<Response> delete(String endpoint) async {
