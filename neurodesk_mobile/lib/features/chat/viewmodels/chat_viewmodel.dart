@@ -172,6 +172,27 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     _setLoading(true);
 
     try {
+      // Requests that need a choice ("find zain cv.pdf", "open chrome") are handled as guided flows.
+      Map<String, dynamic>? flow;
+      try {
+        final r = await apiClient.post('/flows/interpret', body: {'text': prompt});
+        if (r.data is Map && r.data['flow'] != null) flow = Map<String, dynamic>.from(r.data as Map);
+      } catch (_) {/* not available: fall back to the normal planner */}
+
+      if (flow != null) {
+        final run = flow['run'] as Map;
+        final commandId = await _runAction(deviceId, run['action'] as String, Map<String, dynamic>.from(run['params'] as Map),
+            flow: {'step': 'list', 'flow': flow['flow'], 'browser': flow['browser'], 'url': flow['url'], 'query': flow['query'], 'folder': flow['folder']},
+            placeholder: placeholder);
+        if (commandId != null) {
+          final i = _indexOfCommand(commandId);
+          if (i != -1 && state[i].taskStatus == 'Running') {
+            _upsertTask(commandId, text: flow['title'] as String? ?? 'Working on it...', status: 'Running', output: '');
+          }
+        }
+        return;
+      }
+
       final response = await apiClient.post(
         '/commands/send',
         body: {'command': prompt, 'device_id': deviceId},
@@ -182,26 +203,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       _removeMessage(placeholder); // by identity: a permission card may have arrived after it
 
       if (commandId != null && serverStatus != 'clarification_needed') {
-        // A result (or permission prompt) can reach us over the WebSocket before this POST returns.
-        final buffered = _pendingResults.remove(commandId);
-        if (_indexOfCommand(commandId) == -1) {
-          final String status;
-          final String text;
-          if (buffered != null) {
-            status = buffered['status']!;
-            text = 'Task #$commandId';
-          } else if (serverStatus == 'awaiting_permission') {
-            status = 'Permission Required';
-            text = 'Task #$commandId is waiting for your approval...';
-          } else if (serverStatus == 'denied') {
-            status = 'Denied';
-            text = 'Task #$commandId was blocked by your permission settings.';
-          } else {
-            status = 'Running';
-            text = 'Sent to your PC (task #$commandId)';
-          }
-          _upsertTask(commandId, text: text, status: status, output: buffered?['output'] ?? '');
-        }
+        _registerCard(commandId, serverStatus);
       }
     } on DioException catch (e) {
       _removeMessage(placeholder);
@@ -215,6 +217,154 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       addMessage(ChatMessage(text: 'Error: $e', isUser: false, timestamp: t));
     } finally {
       _setLoading(false);
+    }
+  }
+
+  /// Creates the card for [commandId] unless one exists. A result (or permission prompt) can reach us
+  /// over the WebSocket before the POST that created the task returns; that is applied here.
+  void _registerCard(int commandId, String serverStatus) {
+    final buffered = _pendingResults.remove(commandId);
+    if (_indexOfCommand(commandId) != -1) return;
+    final String status;
+    final String text;
+    var output = '';
+    if (buffered != null) {
+      final v = _flowView(commandId, buffered['status']!, buffered['output'] ?? '');
+      status = v.status;
+      text = v.text ?? 'Task #$commandId';
+      output = v.output;
+    } else if (serverStatus == 'awaiting_permission') {
+      status = 'Permission Required';
+      text = 'Task #$commandId is waiting for your approval...';
+    } else if (serverStatus == 'denied') {
+      status = 'Denied';
+      text = 'Task #$commandId was blocked by your permission settings.';
+    } else {
+      status = 'Running';
+      text = 'Sent to your PC (task #$commandId)';
+    }
+    _upsertTask(commandId, text: text, status: status, output: output);
+    if (buffered != null) _afterFlowResult(commandId, status);
+  }
+
+  // ---------------------------------------------------------------- guided flows
+  // commandId -> what the task was for, so its result can be turned into a list the user picks from.
+  final Map<int, Map<String, dynamic>> _flows = {};
+
+  /// Starts a quick action on the PC and gives it a card. Returns the command id, or null on failure.
+  Future<int?> _runAction(int deviceId, String action, Map<String, dynamic> params,
+      {Map<String, dynamic>? flow, ChatMessage? placeholder}) async {
+    try {
+      final res = await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action, 'params': params});
+      final commandId = res.data['command_id'] as int;
+      if (flow != null) _flows[commandId] = flow;
+      if (placeholder != null) _removeMessage(placeholder);
+      _registerCard(commandId, (res.data['status'] as String? ?? 'pending').toLowerCase());
+      return commandId;
+    } on DioException catch (e) {
+      if (placeholder != null) _removeMessage(placeholder);
+      addMessage(ChatMessage(text: 'Failed to send: ${e.response?.data?['detail'] ?? e.message}', isUser: false, timestamp: _timeStr()));
+    } catch (e) {
+      if (placeholder != null) _removeMessage(placeholder);
+      addMessage(ChatMessage(text: 'Error: $e', isUser: false, timestamp: _timeStr()));
+    }
+    return null;
+  }
+
+  static String _fileSize(String bytes) {
+    final n = int.tryParse(bytes) ?? 0;
+    if (n >= 1 << 20) return '${(n / (1 << 20)).toStringAsFixed(1)} MB';
+    if (n >= 1 << 10) return '${(n / (1 << 10)).toStringAsFixed(0)} KB';
+    return '$n B';
+  }
+
+  /// Turns a finished search / profile-list result into a pick-one list on the card.
+  ({String status, String output, String? text}) _flowView(int commandId, String status, String output) {
+    final flow = _flows[commandId];
+    if (flow == null || flow['step'] != 'list' || status != 'Completed') return (status: status, output: output, text: null);
+    final lines = output.split('\n').map((l) => l.trim()).where((l) => l.contains('|')).toList();
+    final isFile = flow['flow'] == 'find_file';
+    final items = <Map<String, String>>[];
+    for (final l in lines) {
+      final p = l.split('|');
+      if (isFile && p.length >= 3) {
+        final path = p[0];
+        final cut = path.lastIndexOf('\\');
+        final folder = cut > 0 ? path.substring(0, cut) : '';
+        items.add({'label': cut >= 0 ? path.substring(cut + 1) : path, 'sub': '${_fileSize(p[1])} · ${p[2]}\n$folder', 'value': path});
+      } else if (!isFile && p.length >= 2) {
+        final email = p.length > 2 ? p[2].trim() : '';
+        items.add({'label': p[1].trim().isEmpty ? p[0] : p[1].trim(), 'sub': email, 'value': p[0].trim()});
+      }
+    }
+    if (isFile) {
+      final q = flow['query'];
+      if (items.isEmpty) {
+        final more = flow['folder'] != 'all'
+            ? [{'label': 'Search my whole PC', 'sub': 'Slower, looks in every folder and drive', 'value': 'all', 'kind': 'search_all'}]
+            : <Map<String, String>>[];
+        return (
+          status: more.isEmpty ? 'Completed' : 'Choose',
+          output: more.isEmpty ? '' : '__choices:${jsonEncode({'commandId': commandId, 'items': more})}',
+          text: 'No file matching “$q” was found.',
+        );
+      }
+      return (
+        status: 'Choose',
+        output: '__choices:${jsonEncode({'commandId': commandId, 'items': items})}',
+        text: items.length == 1 ? 'I found 1 file matching “$q”. Tap it to send it here.' : 'I found ${items.length} files matching “$q”. Tap the one you want.',
+      );
+    }
+    final b = '${flow['browser']}';
+    final name = b.isEmpty ? 'browser' : b[0].toUpperCase() + b.substring(1);
+    if (items.isEmpty) return (status: 'Failed', output: '', text: 'No $name profiles were found on your PC.');
+    if (items.length == 1) _lastProfileList[commandId] = items.first['value']!;
+    return (
+      status: items.length == 1 ? 'Running' : 'Choose',
+      output: items.length == 1 ? '' : '__choices:${jsonEncode({'commandId': commandId, 'items': items})}',
+      text: items.length == 1 ? 'Opening $name...' : 'Which $name profile should I use?',
+    );
+  }
+
+  /// A single profile needs no question: open it straight away.
+  void _afterFlowResult(int commandId, String status) {
+    final flow = _flows[commandId];
+    if (flow == null || flow['step'] != 'list' || flow['flow'] != 'browser_profile' || status != 'Running') return;
+    final out = _lastProfileList.remove(commandId);
+    if (out != null) Future.microtask(() => _openProfile(commandId, out));
+  }
+
+  final Map<int, String> _lastProfileList = {};
+
+  Future<void> _openProfile(int listCommandId, String profileDir) async {
+    final flow = _flows[listCommandId];
+    final deviceId = (await SharedPreferences.getInstance()).getInt('paired_device_id');
+    if (flow == null || deviceId == null) return;
+    final params = <String, dynamic>{'browser': flow['browser'], 'profile': profileDir};
+    if (flow['url'] != null && '${flow['url']}'.isNotEmpty) params['url'] = flow['url'];
+    await _runAction(deviceId, 'browser_open_profile', params);
+  }
+
+  /// The user tapped one of the choices on a card.
+  Future<void> selectChoice(int commandId, Map<String, dynamic> item) async {
+    final flow = _flows[commandId];
+    final deviceId = (await SharedPreferences.getInstance()).getInt('paired_device_id');
+    if (flow == null || deviceId == null) {
+      addMessage(ChatMessage(text: 'That choice has expired. Please send your request again.', isUser: false, timestamp: _timeStr()));
+      return;
+    }
+    final label = '${item['label']}';
+    final value = '${item['value']}';
+    if (item['kind'] == 'search_all') {
+      _upsertTask(commandId, text: 'Searching your whole PC...', status: 'Resolved', output: '');
+      await _runAction(deviceId, 'file_search', {'query': '${flow['query']}', 'folder': 'all'},
+          flow: {...flow, 'folder': 'all', 'step': 'list'});
+    } else if (flow['flow'] == 'find_file') {
+      _upsertTask(commandId, text: 'You picked $label', status: 'Resolved', output: '');
+      await _runAction(deviceId, 'file_send', {'path': value}, flow: {'step': 'send', 'flow': 'find_file'});
+    } else {
+      _upsertTask(commandId, text: 'You picked $label', status: 'Resolved', output: '');
+      await _openProfile(commandId, value);
     }
   }
 
@@ -262,9 +412,12 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       if (commandId != null) _pendingResults[commandId] = {'status': status, 'output': output};
       return;
     }
+    if (commandId != null && state[i].taskStatus == 'Resolved' && _flows.containsKey(commandId)) return;
+    final v = commandId == null ? (status: status, output: output, text: null as String?) : _flowView(commandId, status, output);
     final next = [...state];
-    next[i] = state[i].copyWith(taskStatus: status, taskOutput: output);
+    next[i] = state[i].copyWith(text: v.text, taskStatus: v.status, taskOutput: v.output);
     state = next;
+    if (commandId != null) _afterFlowResult(commandId, v.status);
   }
 
   void updateLastTaskStatus(String status, String output, {int? commandId}) => updateTaskStatus(commandId, status, output);
@@ -289,18 +442,28 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       final res = await apiClient.get('/commands/history');
       final byId = {for (final c in (res.data as List)) (c['id'] as int): (c['status'] as String? ?? '')};
       final next = [...state];
+      final guided = <int>[];
       var changed = false;
       for (var i = 0; i < next.length; i++) {
         final m = next[i];
         final server = m.commandId == null ? null : byId[m.commandId];
         if (!m.isTask || server == null || !_inFlightLabels.contains(m.taskStatus)) continue;
         final label = taskStatusLabel(server);
+        if (label == 'Completed' && _flows[m.commandId]?['step'] != null) {
+          // a guided task: its output is what the user picks from, so fetch it rather than clearing it
+          guided.add(m.commandId!);
+          continue;
+        }
         if (_terminalLabels.contains(label) || label == 'Running') {
           next[i] = m.copyWith(taskStatus: label, taskOutput: _terminalLabels.contains(label) ? '' : m.taskOutput);
           changed = true;
         }
       }
       if (changed) state = next;
+      for (final id in guided) {
+        final r = await apiClient.get('/commands/$id/result');
+        updateTaskStatus(id, 'Completed', (r.data['output'] as String?) ?? '');
+      }
     } catch (_) {}
   }
 

@@ -440,6 +440,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 _buildConfirmButtons(msg.taskOutput!)
               else if (msg.taskOutput!.startsWith('__clarify:'))
                 _buildClarificationOptions(msg.taskOutput!)
+              else if (msg.taskOutput!.startsWith('__choices:'))
+                _buildChoices(msg.taskOutput!)
               else if (msg.taskOutput!.startsWith('__permission:'))
                 _buildPermissionButtons(msg.taskOutput!)
               else if (msg.taskOutput!.contains('__file_id:'))
@@ -493,6 +495,48 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
           onPressed: () => ref.read(chatViewModelProvider.notifier).downloadFile(fileId, fileName),
         ),
+      ],
+    );
+  }
+
+  /// A pick-one list: the files that matched a search, or the browser's profiles.
+  Widget _buildChoices(String taskOutput) {
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(taskOutput.replaceFirst('__choices:', '')) as Map<String, dynamic>;
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final commandId = data['commandId'] as int? ?? 0;
+    final items = (data['items'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ?? [];
+    final vm = ref.read(chatViewModelProvider.notifier);
+    return Column(
+      children: [
+        for (final item in items)
+          Container(
+            margin: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: ListTile(
+              dense: true,
+              key: ValueKey('choice_${item['value']}'),
+              leading: Icon(
+                item['kind'] == 'search_all'
+                    ? Icons.travel_explore
+                    : (item.containsKey('value') && '${item['value']}'.contains('\\') ? Icons.insert_drive_file_outlined : Icons.account_circle_outlined),
+                color: AppTheme.primaryBlue,
+              ),
+              title: Text('${item['label']}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: ('${item['sub'] ?? ''}').isEmpty
+                  ? null
+                  : Text('${item['sub']}', style: TextStyle(fontSize: 11, color: AppTheme.textLight), maxLines: 3, overflow: TextOverflow.ellipsis),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+              onTap: () => vm.selectChoice(commandId, item),
+            ),
+          ),
       ],
     );
   }

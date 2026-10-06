@@ -195,6 +195,9 @@ class AgentNotifier extends Notifier<AgentState> {
       case 'media_action':
         commandPayload = {'type': 'media_action', 'target': target, 'action': target};
         break;
+      case 'file_send':
+        commandPayload = {'type': 'file_send', 'path': target, 'command_id': commandId};
+        break;
       case 'file_fetch':
         final drives = (plan['drives'] as List?)?.cast<String>() ?? ['C:', 'D:', 'E:', 'F:'];
         commandPayload = {

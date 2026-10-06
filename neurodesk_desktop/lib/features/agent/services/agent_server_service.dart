@@ -147,6 +147,12 @@ Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void 
             final fetchResult = await _fetchFileAndUpload(fetchTarget, drives, commandId);
             return fetchResult;
 
+          case 'file_send':
+            // The user picked this exact file from a list of matches: send it as it is, no searching.
+            final sendPath = data['path'] as String? ?? '';
+            final sendCommandId = data['command_id'] as int? ?? 0;
+            return await _sendFileAtPath(sendPath, sendCommandId);
+
           case 'powershell':
             final String psRawCmd = data['command'] ?? '';
             if (psRawCmd.isNotEmpty) {
@@ -282,6 +288,40 @@ if (\$found) { Write-Output \$found } else { Write-Output "NOT_FOUND" }
     } catch (e) {
       _log('File fetch error: $e');
       return jsonEncode({'status': 'error', 'output': 'Error: $e', 'exitCode': 1});
+    }
+  }
+
+  /// Uploads one specific file (chosen by the user) to the backend so the phone can download it.
+  Future<String> _sendFileAtPath(String path, int commandId) async {
+    String fail(String message) => jsonEncode({'status': 'error', 'output': message, 'exitCode': 1});
+    try {
+      final file = File(path);
+      if (path.isEmpty || !await file.exists()) return fail('That file is no longer there: $path');
+      final size = await file.length();
+      if (size > 100 * 1024 * 1024) {
+        return fail('That file is ${(size / 1048576).toStringAsFixed(0)} MB. Files over 100 MB cannot be sent to the phone.');
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('access_token') ?? '';
+      final request = http.MultipartRequest('POST', Uri.parse('${AppConfig.backendUrl}/files/upload'))
+        ..headers['Authorization'] = 'Bearer $token'
+        ..fields['command_id'] = '$commandId'
+        ..files.add(await http.MultipartFile.fromPath('file', path));
+      final response = await request.send();
+      final body = await response.stream.bytesToString();
+      if (response.statusCode != 200) return fail('Upload failed: $body');
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      final name = data['name'] as String? ?? path.split(r'\').last;
+      return jsonEncode({
+        'status': 'success',
+        'output': 'File ready to download: $name',
+        'file_id': data['file_id'],
+        'file_name': name,
+        'exitCode': 0,
+      });
+    } catch (e) {
+      _log('File send error: $e');
+      return fail('Could not send the file: $e');
     }
   }
 
