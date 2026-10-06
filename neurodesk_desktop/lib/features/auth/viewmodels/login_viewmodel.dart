@@ -42,6 +42,14 @@ class AuthViewModel {
 
   Future<String?> resendOtp(String email) => authRepository.resendOtp(email);
 
+  Future<String?> forgotPassword(String email) => authRepository.forgotPassword(email);
+
+  Future<({String? error, String? token})> verifyResetCode(String email, String code) =>
+      authRepository.verifyResetCode(email, code);
+
+  Future<String?> resetPassword(String email, String token, String password) =>
+      authRepository.resetPassword(email, token, password);
+
   Future<String?> verifyOtp(String email, String otp) async {
     ref.read(authLoadingProvider.notifier).setLoading(true);
     String? error = await authRepository.verifyOtp(email, otp);

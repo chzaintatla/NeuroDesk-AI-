@@ -7,6 +7,8 @@ import '../../features/auth/views/onboarding_screen.dart';
 import '../../features/auth/views/login_screen.dart';
 import '../../features/auth/views/signup_screen.dart';
 import '../../features/auth/views/otp_verification_screen.dart';
+import '../../features/auth/views/forgot_password_screen.dart';
+import '../../features/auth/views/new_password_screen.dart';
 import '../../features/connection/views/desktop_connection_screen.dart';
 import '../../features/dashboard/views/dashboard_shell.dart';
 import '../../features/dashboard/views/dashboard_screen.dart';
@@ -60,6 +62,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/verify-otp',
         builder: (context, state) => OtpVerificationScreen(email: state.extra as String? ?? ''),
+      ),
+      GoRoute(path: '/forgot-password', builder: (_, __) => const ForgotPasswordScreen()),
+      GoRoute(
+        path: '/reset-code',
+        builder: (context, state) => OtpVerificationScreen(email: state.extra as String? ?? '', reset: true),
+      ),
+      GoRoute(
+        path: '/new-password',
+        builder: (context, state) {
+          final extra = (state.extra as Map?) ?? const {};
+          return NewPasswordScreen(email: extra['email'] as String? ?? '', token: extra['token'] as String? ?? '');
+        },
       ),
       GoRoute(path: '/connection', builder: (_, __) => const DesktopConnectionScreen()),
       ShellRoute(

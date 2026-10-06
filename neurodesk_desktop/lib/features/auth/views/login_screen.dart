@@ -122,7 +122,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
             const Spacer(),
             InkWell(
-              onTap: () => showStatusSnackBar(context, 'Password reset is coming soon.', kind: StatusKind.loading),
+              onTap: () => context.go('/forgot-password'),
               child: Text('Forgot password?', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 14)),
             ),
           ]),

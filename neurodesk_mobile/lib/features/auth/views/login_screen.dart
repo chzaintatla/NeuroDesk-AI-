@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/features/auth/views/register_screen.dart';
+import 'package:neurodesk/features/auth/views/forgot_password_screen.dart';
 import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
@@ -136,7 +137,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () {},
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
                       child: const Text('Forgot Password?', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold)),
                     ),
                   ),

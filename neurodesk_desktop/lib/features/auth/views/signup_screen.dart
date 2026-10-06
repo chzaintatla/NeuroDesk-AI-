@@ -29,7 +29,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   static final _emailRegex = RegExp(r'^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$');
   bool get _minLength => _password.text.length >= 8;
-  bool get _lettersNumbers => RegExp(r'[a-zA-Z]').hasMatch(_password.text) && RegExp(r'\d').hasMatch(_password.text);
+  bool get _lettersNumbers => RegExp(r'[a-z]').hasMatch(_password.text) && RegExp(r'[A-Z]').hasMatch(_password.text) && RegExp(r'\d').hasMatch(_password.text);
   bool get _special => RegExp(r'[@$!%*?&]').hasMatch(_password.text);
 
   void _fail(String message) {
@@ -94,7 +94,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           ),
           const SizedBox(height: 12),
           _Requirement('At least 8 characters', _minLength, p),
-          _Requirement('Use letters and numbers', _lettersNumbers, p),
+          _Requirement('Upper and lower case letters, and a number', _lettersNumbers, p),
           _Requirement('Use a special character (e.g. !@#\$)', _special, p),
           const SizedBox(height: 20),
           GradientButton(text: 'Create Account', loading: loading, onPressed: _submit),

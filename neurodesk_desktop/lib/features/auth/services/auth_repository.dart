@@ -63,6 +63,49 @@ class AuthRepository {
     }
   }
 
+  String _detail(String body, String fallback) {
+    try {
+      final d = jsonDecode(body)['detail'];
+      return d is String ? d : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  /// Emails a password-reset code. The server answers the same way whether or not the
+  /// account exists, so a null result only means "request accepted".
+  Future<String?> forgotPassword(String email) async {
+    try {
+      final response = await _apiClient.post('/auth/forgot-password', body: {'email': email});
+      return response.statusCode == 200 ? null : _detail(response.body, 'Could not send the code');
+    } catch (e) {
+      return 'Cannot reach server at ${ApiClient.baseUrl}';
+    }
+  }
+
+  /// Checks the emailed code. On success returns a short-lived token for [resetPassword].
+  Future<({String? error, String? token})> verifyResetCode(String email, String code) async {
+    try {
+      final response = await _apiClient.post('/auth/verify-reset-code', body: {'email': email, 'code': code});
+      if (response.statusCode == 200) {
+        return (error: null, token: jsonDecode(response.body)['reset_token'] as String?);
+      }
+      return (error: _detail(response.body, 'Invalid code'), token: null);
+    } catch (e) {
+      return (error: 'Cannot reach server at ${ApiClient.baseUrl}', token: null);
+    }
+  }
+
+  Future<String?> resetPassword(String email, String token, String newPassword) async {
+    try {
+      final response = await _apiClient.post('/auth/reset-password',
+          body: {'email': email, 'reset_token': token, 'new_password': newPassword});
+      return response.statusCode == 200 ? null : _detail(response.body, 'Could not reset the password');
+    } catch (e) {
+      return 'Cannot reach server at ${ApiClient.baseUrl}';
+    }
+  }
+
   Future<String?> login(String email, String password) async {
     try {
       final response = await _apiClient.postFormData(

@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neurodesk_desktop/core/animations.dart';
 import 'package:neurodesk_desktop/core/theme.dart';
+import 'package:neurodesk_desktop/features/auth/views/forgot_password_screen.dart';
 import 'package:neurodesk_desktop/features/auth/views/login_screen.dart';
+import 'package:neurodesk_desktop/features/auth/views/new_password_screen.dart';
 import 'package:neurodesk_desktop/features/auth/views/onboarding_screen.dart';
 import 'package:neurodesk_desktop/features/auth/views/otp_verification_screen.dart';
 import 'package:neurodesk_desktop/features/auth/views/signup_screen.dart';
@@ -36,6 +38,9 @@ void main() {
   testWidgets('onboarding renders and handles the mouse', (t) => _smoke(t, const OnboardingScreen()));
   testWidgets('login renders and handles the mouse', (t) => _smoke(t, const LoginScreen()));
   testWidgets('signup renders and handles the mouse', (t) => _smoke(t, const SignupScreen()));
+  testWidgets('forgot password renders and handles the mouse', (t) => _smoke(t, const ForgotPasswordScreen()));
+  testWidgets('reset code (otp, reset mode) renders', (t) => _smoke(t, const OtpVerificationScreen(email: 'a@b.com', reset: true)));
+  testWidgets('new password renders and handles the mouse', (t) => _smoke(t, const NewPasswordScreen(email: 'a@b.com', token: 't')));
   testWidgets('otp renders and handles the mouse', (t) => _smoke(t, const OtpVerificationScreen(email: 'a@b.com')));
 
   testWidgets('staggerList leaves Expanded/Spacer unwrapped', (t) async {

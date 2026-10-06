@@ -10,7 +10,10 @@ import '../viewmodels/login_viewmodel.dart';
 class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String email;
 
-  const OtpVerificationScreen({super.key, required this.email});
+  /// false: confirms a new account's email. true: the code from "Forgot password".
+  final bool reset;
+
+  const OtpVerificationScreen({super.key, required this.email, this.reset = false});
 
   @override
   ConsumerState<OtpVerificationScreen> createState() => _OtpVerificationScreenState();
@@ -102,7 +105,20 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
       return;
     }
     setState(() => _verifying = true);
-    final error = await ref.read(authViewModelProvider).verifyOtp(_email, _code);
+    final vm = ref.read(authViewModelProvider);
+    if (widget.reset) {
+      final result = await vm.verifyResetCode(_email, _code);
+      if (!mounted) return;
+      setState(() => _verifying = false);
+      if (result.error == null && result.token != null) {
+        context.go('/new-password', extra: {'email': _email, 'token': result.token});
+      } else {
+        setState(() => _failures++);
+        showStatusSnackBar(context, result.error ?? 'Invalid code', kind: StatusKind.failed);
+      }
+      return;
+    }
+    final error = await vm.verifyOtp(_email, _code);
     if (!mounted) return;
     setState(() => _verifying = false);
     if (error == null) {
@@ -116,7 +132,8 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
   Future<void> _resend() async {
     setState(() => _resending = true);
-    final error = await ref.read(authViewModelProvider).resendOtp(_email);
+    final vm = ref.read(authViewModelProvider);
+    final error = widget.reset ? await vm.forgotPassword(_email) : await vm.resendOtp(_email);
     if (!mounted) return;
     setState(() => _resending = false);
     if (error == null) {
@@ -166,7 +183,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           const SizedBox(height: 20),
           AuthTitle(lead: 'Verify Your', accent: 'Email', p: p),
           const SizedBox(height: 12),
-          Text('We have sent a 6-digit verification code to',
+          Text(widget.reset ? 'We have sent a 6-digit password reset code to' : 'We have sent a 6-digit verification code to',
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15)),
           const SizedBox(height: 4),
           Text(_email, textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 16)),
@@ -212,7 +229,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           ]),
           const SizedBox(height: 22),
           Row(children: [
-            Expanded(flex: 2, child: OutlineActionButton(text: 'Back', icon: Icons.arrow_back_rounded, p: p, onPressed: () => context.go('/signup'))),
+            Expanded(flex: 2, child: OutlineActionButton(text: 'Back', icon: Icons.arrow_back_rounded, p: p, onPressed: () => context.go(widget.reset ? '/forgot-password' : '/signup'))),
             const SizedBox(width: 14),
             Expanded(flex: 3, child: GradientButton(text: 'Verify Code', loading: _verifying, onPressed: _verify)),
           ]),
