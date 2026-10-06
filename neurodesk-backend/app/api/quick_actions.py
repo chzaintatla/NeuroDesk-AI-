@@ -155,6 +155,145 @@ def _app_close(p):
 _RUNNING = ('Get-Process | Where-Object { $_.MainWindowTitle } | Sort-Object ProcessName | '
             'ForEach-Object { $_.ProcessName + "|" + $_.MainWindowTitle + "|" + $_.Id }')
 
+# ---- Guided flows: search -> the phone shows the matches -> the user picks one (hidden from the Tools catalog) ----
+
+_SEARCH_FOLDERS = {"downloads", "documents", "desktop", "pictures", "music", "videos", "main", "all"}
+_QUERY_BAD = re.compile(r'[\\/:*?"<>|`$\r\n]')
+_FILE_PATH_OK = re.compile(r'[A-Za-z]:\\[^<>:"|?*\r\n\t]{1,400}')
+_PROFILE_OK = re.compile(r"[A-Za-z0-9 ._()@\-]{1,80}")
+_BROWSERS = {
+    "chrome": ("Chrome", "chrome", [r"$env:ProgramFiles\Google\Chrome\Application\chrome.exe", r"${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", r"$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"]),
+    "edge": ("Edge", "msedge", [r"${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", r"$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"]),
+    "brave": ("Brave", "brave", [r"$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", r"${env:ProgramFiles(x86)}\BraveSoftware\Brave-Browser\Application\brave.exe", r"$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe"]),
+    "firefox": ("Firefox", "firefox", [r"$env:ProgramFiles\Mozilla Firefox\firefox.exe", r"${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe"]),
+}
+
+
+def _ps_str(value: str) -> str:
+    """A PowerShell single-quoted literal: the only special character inside is the quote itself."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+_KNOWN_FOLDERS = (
+    "$dl = $null; try { $dl = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch {}; "
+    "if (-not $dl) { $dl = Join-Path $env:USERPROFILE 'Downloads' }; "
+    "$F = @{ downloads = $dl; documents = [Environment]::GetFolderPath('MyDocuments'); desktop = [Environment]::GetFolderPath('Desktop'); "
+    "pictures = [Environment]::GetFolderPath('MyPictures'); music = [Environment]::GetFolderPath('MyMusic'); videos = [Environment]::GetFolderPath('MyVideos') }; "
+)
+
+
+def search_terms(query: str):
+    """Splits what the user typed into (whole phrase, name words, extension).
+    "Zain's CV.pdf" -> ("zains cv.pdf"? no: possessives dropped) ("zain cv.pdf", ["zain", "cv"], "pdf").
+    The extension is kept apart so that "pdf" alone can never make an unrelated file a match."""
+    q = query.lower().replace("\u2019", "'")
+    q = re.sub(r"'s\b", "", q).replace("'", "").strip()
+    m = re.search(r"\.([a-z0-9]{1,5})$", q)
+    ext = m.group(1) if m else ""
+    name_part = q[: m.start()] if m else q
+    words = [w for w in re.split(r"[\s_\-.()\[\]]+", name_part) if w]
+    return q, words, ext
+
+
+def _file_search(p):
+    query = (p.get("query") or "").strip()
+    if len(query) < 2 or len(query) > 100 or _QUERY_BAD.search(query):
+        raise HTTPException(status_code=400, detail="Enter a file name to look for")
+    full, words, ext = search_terms(query)
+    if not words:
+        raise HTTPException(status_code=400, detail="Enter part of the file name, not just the file type")
+    folder = (p.get("folder") or "main").lower()
+    if folder not in _SEARCH_FOLDERS:
+        raise HTTPException(status_code=400, detail="Unknown folder")
+    if folder == "main":
+        roots = "@($F['downloads'], $F['documents'], $F['desktop'], $F['pictures'])"
+    elif folder == "all":
+        roots = "@($env:USERPROFILE) + @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -ne 'C:\\' } | ForEach-Object { $_.Root })"
+    else:
+        roots = f"@($F['{folder}'])"
+    token_list = ", ".join(_ps_str(w) for w in words)
+    # A file is a match when at least half of the name words start a word in its name ("cat" finds
+    # "cathedral.pdf" but not "Application.json"). Ranking: exact name first, then most words matched
+    # (+1 if the file type matches too), then newest. Output per line: path|bytes|modified
+    script = (
+        _KNOWN_FOLDERS
+        + f"$full = {_ps_str(full)}; $tokens = @({token_list}); $ext = {_ps_str(ext)}; "
+        "$need = [Math]::Max(1, [Math]::Ceiling($tokens.Count / 2)); "
+        f"$roots = {roots}; "
+        "$hits = foreach ($r in $roots) { if ($r -and (Test-Path -LiteralPath $r)) { "
+        "Get-ChildItem -LiteralPath $r -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "
+        "$n = $_.Name.ToLower(); $w = $n -split '[\\s_\\-.()\\[\\]]+'; $s = 0; "
+        "foreach ($t in $tokens) { if ($w | Where-Object { $_.StartsWith($t) }) { $s++ } }; "
+        "if ($s -ge $need) { $e = 0; if ($n -eq $full) { $e = 2 } elseif ($n.Contains($full)) { $e = 1 }; "
+        "if ($ext -and $n.EndsWith('.' + $ext)) { $s++ }; "
+        "[pscustomobject]@{ P = $_.FullName; E = $e; S = $s; L = $_.Length; M = $_.LastWriteTime } } } } }; "
+        "$hits | Sort-Object P -Unique | Sort-Object @{ Expression = 'E'; Descending = $true }, @{ Expression = 'S'; Descending = $true }, "
+        "@{ Expression = 'M'; Descending = $true } | Select-Object -First 15 "
+        "| ForEach-Object { $_.P + '|' + $_.L + '|' + $_.M.ToString('yyyy-MM-dd HH:mm') }"
+    )
+    return f"Search for {query}", _plan("file", "search", query, script)
+
+
+def _file_send(p):
+    path = (p.get("path") or "").strip()
+    if not _FILE_PATH_OK.fullmatch(path):
+        raise HTTPException(status_code=400, detail="That is not a valid file path")
+    name = path.rsplit("\\", 1)[-1]
+    return f"Send the file {name}", _plan("file", "send", path, "", "file_send")
+
+
+def _browser_key(p):
+    key = (p.get("browser") or "").lower()
+    if key not in _BROWSERS:
+        raise HTTPException(status_code=400, detail="Choose Chrome, Edge, Firefox or Brave")
+    return key
+
+
+def _browser_profiles(p):
+    key = _browser_key(p)
+    label = _BROWSERS[key][0]
+    if key == "firefox":
+        script = (
+            "$ini = Join-Path $env:APPDATA 'Mozilla\\Firefox\\profiles.ini'; "
+            "if (-not (Test-Path -LiteralPath $ini)) { throw 'Firefox profiles were not found. Is Firefox installed?' }; "
+            "Get-Content -LiteralPath $ini | ForEach-Object { if ($_ -match '^Name=(.+)$') { $n = $Matches[1] -replace '\\|', ' '; $n + '|' + $n + '|' } }"
+        )
+    else:
+        folder = {"chrome": r"Google\Chrome", "edge": r"Microsoft\Edge", "brave": r"BraveSoftware\Brave-Browser"}[key]
+        script = (
+            f"$ls = Join-Path $env:LOCALAPPDATA '{folder}\\User Data\\Local State'; "
+            f"if (-not (Test-Path -LiteralPath $ls)) {{ throw '{label} profiles were not found. Is {label} installed?' }}; "
+            "$j = Get-Content -LiteralPath $ls -Raw -Encoding UTF8 | ConvertFrom-Json; "
+            "foreach ($p in $j.profile.info_cache.PSObject.Properties) { "
+            "($p.Name + '|' + ($p.Value.name -replace '\\|', ' ') + '|' + ($p.Value.user_name -replace '\\|', ' ')) }"
+        )
+    return f"List {label} profiles", _plan("browser", "list_profiles", key, script)
+
+
+def _browser_open_profile(p):
+    key = _browser_key(p)
+    label, fallback, candidates = _BROWSERS[key]
+    profile = (p.get("profile") or "").strip()
+    if not _PROFILE_OK.fullmatch(profile):
+        raise HTTPException(status_code=400, detail="That profile name has characters that are not allowed")
+    url = (p.get("url") or "").strip()
+    if url:
+        if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
+            url = "https://" + url
+        if not _URL_OK.fullmatch(url):
+            raise HTTPException(status_code=400, detail="That doesn't look like a valid web address")
+    exe_list = ", ".join(f'"{c}"' for c in candidates)
+    args = f"@('-no-remote', '-P', '\"{profile}\"')" if key == "firefox" else f"@('--profile-directory=\"{profile}\"')"
+    script = (
+        f"$exe = @({exe_list}) | Where-Object {{ $_ -and (Test-Path -LiteralPath $_) }} | Select-Object -First 1; "
+        f"if (-not $exe) {{ $exe = '{fallback}' }}; "
+        f"$a = {args}; "
+        + (f"$a += {_ps_str(url)}; " if url else "")
+        + f"Start-Process $exe -ArgumentList $a; \"Opened {label} ({profile})\""
+    )
+    return f"Open {label} ({profile})", _plan("browser", "open_profile", profile, script)
+
+
 _SCREENSHOT = ('Add-Type -AssemblyName System.Windows.Forms,System.Drawing; '
                '$b=[System.Windows.Forms.SystemInformation]::VirtualScreen; '
                '$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; '
@@ -200,6 +339,11 @@ _ACTIONS: Dict[str, tuple] = {
     "app_open": ("apps", "Open app", "apps", [{"name": "name", "label": "App name", "required": True}], _app_open),
     "app_close": ("apps", "Close app", "close", [{"name": "pid", "label": "Process id", "required": True}], _app_close),
     "apps_running": ("apps", "Running apps", "list", [], _simple("List running apps", "system", "list_apps", _RUNNING)),
+    # Guided flows (hidden from the Tools catalog; the chat drives these)
+    "file_search": ("flows", "Search for a file", "search", [{"name": "query", "label": "File name", "required": True}], _file_search),
+    "file_send": ("flows", "Send one file", "send", [{"name": "path", "label": "Path", "required": True}], _file_send),
+    "browser_profiles": ("flows", "List browser profiles", "people", [{"name": "browser", "label": "Browser", "required": True}], _browser_profiles),
+    "browser_open_profile": ("flows", "Open a browser profile", "open_in_browser", [{"name": "browser"}, {"name": "profile"}, {"name": "url"}], _browser_open_profile),
     # Files
     "file_open": ("files", "Open a folder", "folder_open", _P_FOLDER, _open_folder),
     "file_list": ("files", "List recent files", "list", _P_FOLDER, _list_folder),
