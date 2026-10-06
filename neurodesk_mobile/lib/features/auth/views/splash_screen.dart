@@ -4,10 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
-import 'package:neurodesk/core/network/network_config.dart';
 import 'package:neurodesk/features/auth/views/onboarding_screen.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
-import 'package:neurodesk/features/auth/views/server_config_screen.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
 import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 
@@ -44,7 +42,6 @@ class _SplashScreenState extends State<SplashScreen> {
 
     final prefs = await SharedPreferences.getInstance();
     final isFirstOpen = prefs.getBool('first_open') ?? true;
-    final serverConfigured = await isServerUrlConfigured();
     final token = prefs.getString('access_token');
     final isLoggedIn = token != null && token.isNotEmpty;
     final deviceId = prefs.getInt('paired_device_id');
@@ -52,11 +49,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
     Widget destination;
 
-    if (!serverConfigured) {
-      // No server URL — must configure first
-      if (isFirstOpen) await prefs.setBool('first_open', false);
-      destination = const ServerConfigScreen();
-    } else if (isFirstOpen) {
+    if (isFirstOpen) {
       await prefs.setBool('first_open', false);
       destination = const OnboardingScreen();
     } else if (!isLoggedIn) {

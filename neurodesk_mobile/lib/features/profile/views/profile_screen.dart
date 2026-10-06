@@ -5,7 +5,6 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/network/network_config.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
-import 'package:neurodesk/features/auth/views/server_config_screen.dart';
 import 'package:neurodesk/features/profile/views/neuro_memory_screen.dart';
 import 'package:neurodesk/features/profile/views/about_screen.dart';
 import 'package:neurodesk/features/dashboard/views/notifications_screen.dart';
@@ -111,17 +110,6 @@ class ProfileScreen extends ConsumerWidget {
                                 ),
                                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                                 _buildMenuTile(context, Icons.verified_user_outlined, 'Security'),
-                                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                                _buildMenuTile(
-                                  context,
-                                  Icons.dns_outlined,
-                                  'Server URL',
-                                  onTap: () {
-                                    Navigator.of(context).push(MaterialPageRoute(
-                                      builder: (_) => const ServerConfigScreen(navigateToLogin: false),
-                                    ));
-                                  },
-                                ),
                                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                                 _buildMenuTile(context, Icons.help_outline, 'Help & Support'),
                                 const Divider(height: 1, color: Color(0xFFE2E8F0)),

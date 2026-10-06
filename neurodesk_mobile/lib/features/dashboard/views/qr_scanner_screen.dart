@@ -4,8 +4,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk/core/network/api_client.dart';
-import 'package:neurodesk/core/network/network_config.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
@@ -120,12 +118,6 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
 
   Future<void> _connect(int deviceId, String? serverUrl) async {
     try {
-      if (serverUrl != null && serverUrl.isNotEmpty) {
-        await setServerUrl(serverUrl);
-        apiClient.refreshBaseUrl();
-        setState(() => _statusMessage = 'Server configured. Connecting...');
-      }
-
       await ref.read(webSocketServiceProvider).connect(deviceId);
 
       // Persist pairing so splash skips QR next time
