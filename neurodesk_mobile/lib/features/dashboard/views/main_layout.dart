@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
-import 'package:neurodesk/core/notifications/notification_service.dart';
+import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/features/dashboard/views/home_dashboard.dart';
 import 'package:neurodesk/features/chat/views/chat_screen.dart';
 import 'package:neurodesk/features/history/views/history_screen.dart';
@@ -23,7 +24,13 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     // Signed in by now, so a notification prompt has context.
-    WidgetsBinding.instance.addPostFrameCallback((_) => NotificationService.instance.requestPermission());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Only prompt if not decided yet; the sheet explains why before the system dialog.
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('notif_prompted') ?? false) return; // asked once; they can enable it from Settings later
+      await prefs.setBool('notif_prompted', true);
+      if (mounted) await PermissionGate.ensure(context, AppPermission.notifications);
+    });
   }
 
   @override

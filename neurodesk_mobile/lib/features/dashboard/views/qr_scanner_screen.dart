@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/network/network_config.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
+import 'package:neurodesk/core/animations.dart';
+import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
 
@@ -20,6 +23,66 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   final MobileScannerController controller = MobileScannerController();
   bool _isConnecting = false;
   String? _statusMessage;
+  bool? _cameraGranted; // null while we're checking / asking
+
+  @override
+  void initState() {
+    super.initState();
+    // Ask for the camera only now, as the user opens the scanner.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _requestCamera());
+  }
+
+  Future<void> _requestCamera() async {
+    final granted = await PermissionGate.ensure(context, AppPermission.camera);
+    if (mounted) setState(() => _cameraGranted = granted);
+  }
+
+  /// Scan a QR code from a saved screenshot / photo instead of the live camera.
+  Future<void> _pickFromGallery() async {
+    if (!await PermissionGate.ensure(context, AppPermission.gallery)) return;
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null || !mounted) return;
+    final capture = await controller.analyzeImage(picked.path);
+    if (!mounted) return;
+    if (capture == null || capture.barcodes.isEmpty) {
+      showStatusSnackBar(context, 'No QR code found in that image.', kind: StatusKind.failed);
+      return;
+    }
+    _onDetect(capture);
+  }
+
+  Widget _permissionPanel() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_cameraGranted == null)
+              const CircularProgressIndicator(color: AppTheme.primaryBlue)
+            else ...[
+              const Icon(Icons.no_photography_outlined, size: 56, color: Colors.white54),
+              const SizedBox(height: 16),
+              const Text('Camera access is needed to scan the QR code',
+                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16)),
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: _requestCamera,
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('Allow camera'),
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _pickFromGallery,
+                icon: const Icon(Icons.photo_library_outlined, color: Colors.white70),
+                label: const Text('Choose a QR image instead', style: TextStyle(color: Colors.white70)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   void _onDetect(BarcodeCapture capture) {
     if (_isConnecting) return;
@@ -101,8 +164,15 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: const Text('Scan Desktop QR', style: TextStyle(color: Colors.white)),
+        actions: [
+          IconButton(
+            tooltip: 'Choose QR image from gallery',
+            icon: const Icon(Icons.photo_library_outlined, color: Colors.white),
+            onPressed: _pickFromGallery,
+          ),
+        ],
       ),
-      body: Stack(
+      body: (_cameraGranted == true) ? Stack(
         children: [
           // Camera
           MobileScanner(
@@ -181,7 +251,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
               ),
             ),
         ],
-      ),
+      ) : _permissionPanel(),
     );
   }
 }

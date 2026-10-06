@@ -8,6 +8,8 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>NeuroDesk AI uses the camera to scan the QR code that pairs this phone with your computer.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>NeuroDesk AI needs access to your photos and videos so you can choose an image, such as a saved QR code.</string>
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>NeuroDesk AI sends notifications when your computer finishes a task or needs your approval.</string>
 	<key>UIBackgroundModes</key>
