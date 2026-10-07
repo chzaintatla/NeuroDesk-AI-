@@ -185,11 +185,46 @@ class DesktopPairingScreen extends ConsumerWidget {
                 ),
                 child: const Text('Connect'),
               ),
+              TextButton.icon(
+                onPressed: () => _confirmRemove(context, ref, device),
+                style: TextButton.styleFrom(foregroundColor: Colors.red, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                icon: const Icon(Icons.link_off, size: 18),
+                label: const Text('Remove', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmRemove(BuildContext context, WidgetRef ref, DeviceModel device) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.link_off, color: Colors.red),
+        title: Text('Remove ${device.deviceName}?'),
+        content: const Text('This PC will be disconnected and can no longer be controlled from NeuroDesk. '
+            'Any tasks waiting for it are cancelled. To use it again, pair it with a new QR code.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remove PC'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final ws = ref.read(webSocketServiceProvider);
+    final error = await ref.read(deviceViewModelProvider.notifier).removeDevice(device.id);
+    if (error == null && ws.deviceId == device.id) ws.disconnect();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(error ?? '${device.deviceName} was removed.'),
+      backgroundColor: error == null ? null : Colors.red,
+    ));
   }
 
   Widget _buildInstructionStep(int step, String text) {

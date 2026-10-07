@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,7 +41,8 @@ class DeviceViewModel extends Notifier<AsyncValue<List<DeviceModel>>> {
       final response = await apiClient.get('/devices/');
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data;
-        final devices = data.map((json) => DeviceModel.fromJson(json)).toList();
+        // removed (revoked) PCs are gone for good: they can only come back by pairing again
+        final devices = data.map((json) => DeviceModel.fromJson(json)).where((d) => d.status != 'revoked').toList();
         state = AsyncValue.data(devices);
         // Auto-pair with first Windows desktop device found
         if (devices.isNotEmpty) {
@@ -55,6 +57,23 @@ class DeviceViewModel extends Notifier<AsyncValue<List<DeviceModel>>> {
     } catch (e, stack) {
       state = AsyncValue.error(e.toString(), stack);
     }
+  }
+
+  /// Removes (unpairs) a PC: its credential stops working, it is disconnected and its queued tasks are
+  /// cancelled on the server. Returns null on success, else a message to show.
+  Future<String?> removeDevice(int id) async {
+    try {
+      await apiClient.post('/devices/$id/revoke');
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return (data is Map ? data['detail']?.toString() : null) ?? 'Could not remove this PC. Check your internet and try again.';
+    } catch (_) {
+      return 'Could not remove this PC. Check your internet and try again.';
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getInt('paired_device_id') == id) await prefs.remove('paired_device_id');
+    await refresh();
+    return null;
   }
 
   Future<void> refresh() async {

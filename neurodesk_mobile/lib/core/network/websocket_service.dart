@@ -16,6 +16,7 @@ class WebSocketService {
   bool get isConnected => _isConnected;
 
   int? _deviceId;
+  int? get deviceId => _deviceId;
   Timer? _reconnectTimer;
   bool _wantConnected = false;
   bool _hasConnectedBefore = false;
