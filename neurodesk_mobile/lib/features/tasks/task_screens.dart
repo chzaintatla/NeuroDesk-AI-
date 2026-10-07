@@ -67,6 +67,7 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
   final _clock = Stopwatch()..start();
   String _status = 'pending';
   String _output = '';
+  List<Map<String, dynamic>> _events = [];
   bool _cancelling = false;
   bool _left = false;
   String? _cmd;
@@ -96,10 +97,15 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
   Future<void> _tick() async {
     try {
       final r = await apiClient.get('/commands/${widget.commandId}/result');
+      List<Map<String, dynamic>> events = _events;
+      try {
+        events = [for (final e in (await apiClient.get('/commands/${widget.commandId}/events')).data as List) Map<String, dynamic>.from(e as Map)];
+      } catch (_) {/* older server: keep the generic steps */}
       if (!mounted) return;
       setState(() {
         _status = (r.data['status'] as String?) ?? _status;
         _output = (r.data['output'] as String?) ?? '';
+        _events = events;
       });
       if (const {'completed', 'failed', 'cancelled', 'denied'}.contains(_status) && !_left) {
         _left = true;
@@ -168,12 +174,24 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
                 Expanded(
                   child: ListView(
                     children: [
-                      for (var i = 0; i < _steps.length; i++)
-                        FadeSlideIn.stagger(
-                          index: i,
-                          offset: const Offset(0, 12),
-                          child: _StepRow(label: i == 1 && waiting ? 'Waiting for approval...' : _steps[i], state: i < done ? _StepState.done : i == done ? _StepState.active : _StepState.todo),
-                        ),
+                      if (_events.isEmpty)
+                        for (var i = 0; i < _steps.length; i++)
+                          FadeSlideIn.stagger(
+                            index: i,
+                            offset: const Offset(0, 12),
+                            child: _StepRow(label: i == 1 && waiting ? 'Waiting for approval...' : _steps[i], state: i < done ? _StepState.done : i == done ? _StepState.active : _StepState.todo),
+                          )
+                      else
+                        // what really happened, from the server; the newest step spins until the task ends
+                        for (var i = 0; i < _events.length; i++)
+                          FadeSlideIn(
+                            key: ValueKey('ev${_events[i]['id']}'),
+                            offset: const Offset(0, 12),
+                            child: _StepRow(
+                              label: '${_events[i]['message']}',
+                              state: (i == _events.length - 1 && !const {'completed', 'failed', 'cancelled', 'denied'}.contains(_status)) ? _StepState.active : _StepState.done,
+                            ),
+                          ),
                     ],
                   ),
                 ),
@@ -263,6 +281,9 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
 
   Future<Map<String, dynamic>> _load() async {
     final data = Map<String, dynamic>.from((await apiClient.get('/commands/${widget.commandId}/result')).data as Map);
+    try {
+      data['events'] = (await apiClient.get('/commands/${widget.commandId}/events')).data;
+    } catch (_) {}
     _cmd = widget.command;
     if (_cmd == null) {
       try {
@@ -302,6 +323,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
               final start = _parseUtc(d['started_at']);
               final end = _parseUtc(d['ended_at']);
               final output = _cleanOutput((d['output'] as String?) ?? '');
+              final events = [for (final e in ((d['events'] as List?) ?? const [])) Map<String, dynamic>.from(e as Map)];
               final label = {'completed': 'Completed', 'failed': 'Failed', 'cancelled': 'Cancelled', 'denied': 'Denied'}[status] ?? status;
               final color = ok ? AppTheme.successGreen : Colors.red;
 
@@ -341,6 +363,28 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                                 ]),
                               ),
                             ),
+                            if (events.isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              FadeSlideIn(
+                                delay: const Duration(milliseconds: 420),
+                                child: SoftCard(
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    Text('Steps', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textDark)),
+                                    const SizedBox(height: 8),
+                                    for (final e in events)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 5),
+                                        child: Row(children: [
+                                          Icon(const {'failed', 'cancelled', 'permission_denied'}.contains(e['event_type']) ? Icons.cancel : Icons.check_circle, size: 18, color: const {'failed', 'cancelled', 'permission_denied'}.contains(e['event_type']) ? Colors.red : AppTheme.successGreen),
+                                          const SizedBox(width: 10),
+                                          Expanded(child: Text('${e['message']}', style: TextStyle(color: AppTheme.textDark, fontSize: 14.5))),
+                                          if (_parseUtc(e['created_at']) != null) Text(DateFormat('h:mm:ss a').format(_parseUtc(e['created_at'])!), style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
+                                        ]),
+                                      ),
+                                  ]),
+                                ),
+                              ),
+                            ],
                             if (output.isNotEmpty && ok) ...[
                               const SizedBox(height: 14),
                               SoftCard(

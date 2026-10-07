@@ -8,7 +8,9 @@ from app.api.deps import get_db, get_current_user
 from app.database.models import User, Command, Device, TaskExecution, CommandHistory, SystemInventory
 from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents.langchain_agent import run_agent_loop
-from app.services.dispatch_service import create_and_dispatch, send_task
+from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation
+from app.services import context_service, conversation_service
+from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
 from app.services.learning_service import record_outcome
 from app.websocket.manager import manager
@@ -47,6 +49,8 @@ async def _try_answer_from_inventory(db: Session, user_id: int, device_id: int, 
 
     command.status = "completed"
     db.commit()
+    await emit_event(db, command, "completed", "Answered from the PC's stored details")
+    await finish_in_conversation(db, command, "completed", answer)
 
     await manager.send_to_device(
         build_message("task.result", {"command_id": command.id, "status": "completed", "output": answer},
@@ -56,29 +60,43 @@ async def _try_answer_from_inventory(db: Session, user_id: int, device_id: int, 
     return True
 
 
-@router.post("/send", response_model=CommandOut)
-async def send_command(
-    command_in: CommandCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    device = db.query(Device).filter(
-        Device.id == command_in.device_id,
-        Device.user_id == current_user.id
-    ).first()
+async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, source: str = "",
+                            conversation_id: int = None) -> Command:
+    """One typed request, end to end: (save it in its chat) -> understand it in the light of that chat and the
+    PC's current state -> plan -> permission check -> send to the PC. Used by POST /commands/send and by
+    POST /conversations/{id}/messages."""
+    device = db.query(Device).filter(Device.id == device_id, Device.user_id == user.id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
 
+    conv = None
+    extra_context = ""
+    if conversation_id:
+        conv = conversation_service.get_owned(db, user.id, conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        # what the planner is told must be built BEFORE this message is added, so it sees only what came earlier
+        extra_context = context_service.build_chat_context(db, conv.id, device_id)
+        user_msg = conversation_service.add_message(db, conv, "user", text[:2000], meta={"source": source or "mobile"})
+        if conversation_service.set_provisional_title(conv, text):
+            db.commit()
+        await conversation_service.push_message(db, user.id, user_msg)
+        if db.query(conversation_service.Message).filter_by(conversation_id=conv.id, role="user").count() == 2:
+            # a couple of messages in: let the model write a better title, without making the user wait
+            import asyncio
+            asyncio.create_task(conversation_service.improve_title_later(conv.id, user.id))
+
     # AI Brain: intent detection -> (clarify, or) context -> plan -> tool selection.
     # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
-    result = await run_in_threadpool(run_agent_loop, db, current_user.id, command_in.command)
+    result = await run_in_threadpool(run_agent_loop, db, user.id, text, extra_context)
 
     if result["type"] == "clarification":
         new_command = Command(
-            user_id=current_user.id,
-            device_id=command_in.device_id,
-            command=command_in.command,
+            user_id=user.id,
+            device_id=device_id,
+            command=text,
             status="clarification_needed",
+            conversation_id=conv.id if conv else None,
             execution_plan=json.dumps({
                 "type": "clarification",
                 "intent": result["intent"],
@@ -88,33 +106,33 @@ async def send_command(
         db.add(new_command)
         db.commit()
         db.refresh(new_command)
+        if conv:
+            ask = "I need a little more detail. " + " / ".join(result["options"][:3])
+            msg = conversation_service.add_message(db, conv, "assistant", ask, "text", new_command.id, {"options": result["options"]})
+            await conversation_service.push_message(db, user.id, msg, new_command.status)
         await manager.send_to_device(
             build_message(
                 "clarification",
                 {"command_id": new_command.id, "intent": result["intent"], "options": result["options"]},
                 task_id=str(new_command.id),
             ),
-            command_in.device_id,
+            device_id,
         )
         return new_command
 
     plan = result["plan"]
 
-    # "What OS/RAM/apps do I have" doesn't need a round trip to the desktop —
-    # the agent already pushed a discovery snapshot on startup (see
-    # neurodesk_desktop main.dart _pushSystemInventory), so answer from that
-    # instead of waking the device for something we already know. Per the
-    # plan's own guidance: don't send/fetch more than the user actually asked
-    # for, and don't make the agent do work the backend can already answer.
-    # This is the one path that deliberately skips the Permission Engine —
-    # reading back our own cached, already-known system facts is safe by
-    # construction, not something that needs a risk check.
+    # "What OS/RAM/apps do I have" doesn't need a round trip to the desktop: the agent already pushed a
+    # discovery snapshot on startup (see neurodesk_desktop main.dart _pushSystemInventory), so answer from
+    # that. This is the one path that deliberately skips the Permission Engine: reading back our own
+    # cached, already-known system facts is safe by construction.
     if plan.get("tool") == "system" and plan.get("action") == "info":
         pending_command = Command(
-            user_id=current_user.id,
-            device_id=command_in.device_id,
-            command=command_in.command,
+            user_id=user.id,
+            device_id=device_id,
+            command=text,
             status="pending",
+            conversation_id=conv.id if conv else None,
             execution_plan=json.dumps(plan),
         )
         db.add(pending_command)
@@ -122,24 +140,37 @@ async def send_command(
         db.refresh(pending_command)
         db.add(TaskExecution(command_id=pending_command.id, status="pending"))
         db.commit()
+        if conv:
+            task_msg = conversation_service.add_task_message(db, conv, pending_command, source)
+            await conversation_service.push_message(db, user.id, task_msg, pending_command.status)
+        await emit_event(db, pending_command, "task_created", "Task created")
 
-        answered = await _try_answer_from_inventory(db, current_user.id, command_in.device_id, pending_command)
+        answered = await _try_answer_from_inventory(db, user.id, device_id, pending_command)
         if answered:
             return pending_command
 
-    # Every tool execution — chat-originated or otherwise — goes through the
-    # same Permission Engine gate (which also creates the Notification row).
-    # See app/services/dispatch_service.py.
-    return await create_and_dispatch(db, current_user, command_in.device_id, command_in.command, plan, source=command_in.source or "")
+    # Every tool execution, chat-originated or otherwise, goes through the same Permission Engine gate
+    # (which also creates the Notification row). See app/services/dispatch_service.py.
+    return await create_and_dispatch(db, user, device_id, text, plan, source=source, conversation_id=conv.id if conv else None)
+
+
+@router.post("/send", response_model=CommandOut)
+async def send_command(
+    command_in: CommandCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return await plan_and_dispatch(db, current_user, command_in.device_id, command_in.command, command_in.source or "", command_in.conversation_id)
 
 
 @router.post("/{id}/confirm")
 async def confirm_command(
     id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """Confirm a destructive command that was awaiting user approval."""
-    command = db.query(Command).filter(Command.id == id).first()
+    command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
     if not command:
         raise HTTPException(status_code=404, detail="Command not found")
 
@@ -151,7 +182,8 @@ async def confirm_command(
     command.status = "pending"
     db.commit()
 
-    await send_task(command, plan)
+    await emit_event(db, command, "permission_granted", "You confirmed this task")
+    await send_task(command, plan, db)
     return {"message": "Command confirmed and dispatched"}
 
 
@@ -159,14 +191,19 @@ async def confirm_command(
 async def cancel_command(
     id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    """Cancel a command awaiting confirmation."""
-    command = db.query(Command).filter(Command.id == id).first()
+    """Cancel a command (awaiting confirmation, queued or running)."""
+    command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
     if not command:
         raise HTTPException(status_code=404, detail="Command not found")
 
+    if command.status in ("completed", "failed", "cancelled", "denied"):
+        return {"message": "Command already finished"}
     command.status = "cancelled"
     db.commit()
+    await emit_event(db, command, "cancelled", "Stopped by you")
+    await finish_in_conversation(db, command, "cancelled", "")
     return {"message": "Command cancelled"}
 
 
@@ -181,9 +218,10 @@ async def update_command_status(
     id: int,
     update: CommandStatusUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """Called by the desktop agent to update execution status."""
-    command = db.query(Command).filter(Command.id == id).first()
+    command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
     if not command:
         raise HTTPException(status_code=404, detail="Command not found")
 
@@ -205,6 +243,13 @@ async def update_command_status(
         db.add(history)
         db.commit()
         record_outcome(db, command, update.status)
+
+    if update.status == "running":
+        await emit_event(db, command, "running", "Running on your PC")
+    elif update.status in ("completed", "failed", "cancelled"):
+        done_text = {"completed": "Finished", "failed": "Failed", "cancelled": "Stopped"}[update.status]
+        await emit_event(db, command, update.status, done_text)
+        await finish_in_conversation(db, command, update.status, update.output)
 
     if update.status in ("completed", "failed"):
         first = next((l.strip() for l in (update.output or "").splitlines() if l.strip()), "")
@@ -234,6 +279,15 @@ def get_command_history(db: Session = Depends(get_db), current_user: User = Depe
         .order_by(Command.created_at.desc())
         .all()
     )
+
+
+@router.get("/{id}/events")
+def get_command_events(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """The step-by-step history of one task, oldest first."""
+    command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
+    if not command:
+        raise HTTPException(status_code=404, detail="Command not found")
+    return events_for(db, id)
 
 
 @router.get("/{id}/result")

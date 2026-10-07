@@ -8,6 +8,9 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import '../viewmodels/chat_viewmodel.dart';
+import 'package:neurodesk/features/chat/conversations.dart';
+import 'package:neurodesk/features/chat/views/conversation_drawer.dart';
+import 'package:neurodesk/features/chat/views/desktop_state_sheet.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/tasks/task_screens.dart';
@@ -25,6 +28,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  Timer? _listRefresh;
   // false = chat mode, true = desktop execution mode
   bool _desktopMode = true;
   StreamSubscription<String>? _wsSub;
@@ -32,6 +36,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(() {
+      if (_scroll.hasClients && _scroll.position.pixels <= 120) _maybeLoadOlder();
+    });
+    // pick up where the user left off
+    WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(conversationControllerProvider.notifier).restoreLast());
     // Connect WS to paired device channel so command_result events are received.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final prefs = await SharedPreferences.getInstance();
@@ -97,6 +106,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ref.read(chatViewModelProvider.notifier)
               .showPermissionPrompt(requestId, commandId, category, riskLevel, commandText);
         }
+      } else if (type == 'conversation.updated') {
+        final id = payload['conversation_id'] as int?;
+        final title = payload['title'] as String?;
+        if (id != null && title != null) ref.read(conversationControllerProvider.notifier).onServerTitle(id, title);
+      } else if (type == 'chat.message') {
+        _listRefresh?.cancel();
+        _listRefresh = Timer(const Duration(seconds: 1), () => ref.read(conversationControllerProvider.notifier).refreshList());
       } else if (type == 'notification.new') {
         // Saved by the server (title, text, time) and shown in the phone's notification shade when the app is in the background.
         ref.read(notificationsViewModelProvider.notifier).onLive(payload);
@@ -116,6 +132,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void dispose() {
     _wsSub?.cancel();
     _inputController.dispose();
+    _listRefresh?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -141,52 +158,65 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final messages = ref.watch(chatViewModelProvider);
     final vm = ref.read(chatViewModelProvider.notifier);
     final connected = ref.watch(webSocketServiceProvider).isConnected;
-    final dark = isDark(context);
+    final conv = ref.watch(conversationControllerProvider);
 
     ref.listen(chatViewModelProvider, (prev, next) {
-      if ((prev?.length ?? 0) != next.length) _scrollToEnd();
+      if ((prev?.length ?? 0) == next.length) return;
+      // older messages added above the current ones must not drag the view to the bottom
+      if (prev != null && prev.isNotEmpty && next.isNotEmpty && identical(prev.last, next.last)) return;
+      (prev == null || prev.isEmpty) ? _jumpToEnd() : _scrollToEnd();
     });
 
     return Scaffold(
+      drawer: const ConversationDrawer(),
       body: PageBackground(
         child: SafeArea(
           bottom: false,
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 10, 8),
+                padding: const EdgeInsets.fromLTRB(4, 6, 6, 8),
                 child: Row(
                   children: [
-                    IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Home', onPressed: () => ref.read(mainTabProvider.notifier).go(MainTab.home)),
-                    const RobotAvatar(size: 42),
-                    const SizedBox(width: 12),
+                    Builder(
+                      builder: (ctx) => IconButton(icon: const Icon(Icons.menu_rounded), tooltip: 'Conversations', onPressed: () => Scaffold.of(ctx).openDrawer()),
+                    ),
+                    const RobotAvatar(size: 40),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('AI Assistant', style: TextStyle(color: AppTheme.textDark, fontSize: 19, fontWeight: FontWeight.w800)),
+                          AnimatedSwitcher(
+                            duration: kAnimFast,
+                            child: Text(conv.activeTitle, key: ValueKey(conv.activeTitle), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppTheme.textDark, fontSize: 18, fontWeight: FontWeight.w800)),
+                          ),
                           Row(children: [
                             Container(width: 8, height: 8, decoration: BoxDecoration(color: connected ? AppTheme.successGreen : Colors.orange, shape: BoxShape.circle)),
                             const SizedBox(width: 6),
-                            Text(connected ? 'Online' : 'Connecting...', style: TextStyle(color: connected ? AppTheme.successGreen : Colors.orange, fontSize: 13, fontWeight: FontWeight.w600)),
+                            Text(connected ? 'Online' : 'Connecting...', style: TextStyle(color: connected ? AppTheme.successGreen : Colors.orange, fontSize: 12.5, fontWeight: FontWeight.w600)),
                           ]),
                         ],
                       ),
                     ),
+                    IconButton(
+                      tooltip: 'New conversation',
+                      icon: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(12)),
+                        child: const Icon(Icons.add, color: Colors.white, size: 20),
+                      ),
+                      onPressed: () => ref.read(conversationControllerProvider.notifier).startNew(),
+                    ),
                     PopupMenuButton<String>(
                       tooltip: 'Options',
-                      icon: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(color: dark ? const Color(0xFF1B1945) : const Color(0xFFEFEBFF), borderRadius: BorderRadius.circular(12)),
-                        child: Icon(_desktopMode ? Icons.desktop_windows_outlined : Icons.chat_bubble_outline, size: 20, color: accentOf(context)),
-                      ),
-                      onSelected: (v) {
-                        if (v == 'mode') setState(() => _desktopMode = !_desktopMode);
-                        if (v == 'clear') vm.clearConversation();
-                      },
+                      icon: Icon(Icons.more_vert, color: AppTheme.textDark),
+                      onSelected: _onMenu,
                       itemBuilder: (_) => [
                         PopupMenuItem(value: 'mode', child: Text(_desktopMode ? 'Switch to chat only' : 'Run commands on my PC')),
-                        const PopupMenuItem(value: 'clear', child: Text('Clear conversation')),
+                        const PopupMenuItem(value: 'state', child: Text('What NeuroDesk sees on my PC')),
+                        if (conv.activeId != null) const PopupMenuItem(value: 'rename', child: Text('Rename conversation')),
+                        if (conv.activeId != null) const PopupMenuItem(value: 'delete', child: Text('Delete conversation', style: TextStyle(color: Colors.red))),
                       ],
                     ),
                   ],
@@ -201,28 +231,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   child: const Text('Chat only: nothing will run on your PC. Use the menu to switch back.', style: TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
               Expanded(
-                child: ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  itemCount: messages.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index == 0) return _buildGreeting(showSuggestions: messages.isEmpty);
-                    final i = index - 1;
-                    final msg = messages[i];
-                    if (msg.isUser) {
-                      return FadeSlideIn(key: ValueKey('u$i'), offset: const Offset(36, 0), duration: kAnimFast * 1.5, child: _buildUserMessage(msg));
-                    }
-                    if (msg.isTask) {
-                      return FadeSlideIn(key: ValueKey('t$i'), duration: kAnimFast * 1.5, child: _buildTaskMessage(msg));
-                    }
-                    return FadeSlideIn(
-                      key: ValueKey('s$i'),
-                      offset: const Offset(-36, 0),
-                      duration: kAnimFast * 1.5,
-                      child: _buildSystemMessage(msg, isLoading: i == messages.length - 1 && vm.isLoading),
-                    );
-                  },
-                ),
+                child: vm.loadingConversation
+                    ? const Center(child: CircularProgressIndicator())
+                    : ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        itemCount: messages.length + (messages.isEmpty ? 1 : 0) + ((vm.hasMoreOlder || vm.loadingOlder) ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          final hasTop = vm.hasMoreOlder || vm.loadingOlder;
+                          if (hasTop && index == 0) {
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Center(
+                                child: vm.loadingOlder
+                                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
+                                    : TextButton(onPressed: _maybeLoadOlder, child: const Text('Load earlier messages')),
+                              ),
+                            );
+                          }
+                          final idx = index - (hasTop ? 1 : 0);
+                          if (messages.isEmpty) return _buildGreeting(showSuggestions: true);
+                          final msg = messages[idx];
+                          if (msg.isUser) {
+                            return FadeSlideIn(key: ValueKey('u${msg.timestamp}$idx${msg.text.hashCode}'), offset: const Offset(36, 0), duration: kAnimFast * 1.5, child: _buildUserMessage(msg));
+                          }
+                          if (msg.isTask) {
+                            return FadeSlideIn(key: ValueKey('t${msg.commandId ?? idx}'), duration: kAnimFast * 1.5, child: _buildTaskMessage(msg));
+                          }
+                          return FadeSlideIn(
+                            key: ValueKey('s${msg.timestamp}$idx${msg.text.hashCode}'),
+                            offset: const Offset(-36, 0),
+                            duration: kAnimFast * 1.5,
+                            child: _buildSystemMessage(msg, isLoading: idx == messages.length - 1 && vm.isLoading),
+                          );
+                        },
+                      ),
               ),
               _buildInput(vm),
             ],
@@ -230,6 +273,71 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
       ),
     );
+  }
+
+  void _jumpToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  /// Near the top: fetch older messages and keep the same message under the thumb.
+  Future<void> _maybeLoadOlder() async {
+    final vm = ref.read(chatViewModelProvider.notifier);
+    if (!_scroll.hasClients || !vm.hasMoreOlder || vm.loadingOlder) return;
+    final extentBefore = _scroll.position.maxScrollExtent;
+    final offsetBefore = _scroll.offset;
+    await vm.loadOlder();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(offsetBefore + (_scroll.position.maxScrollExtent - extentBefore));
+    });
+  }
+
+  Future<void> _onMenu(String v) async {
+    final cc = ref.read(conversationControllerProvider.notifier);
+    final active = ref.read(conversationControllerProvider);
+    if (v == 'mode') setState(() => _desktopMode = !_desktopMode);
+    if (v == 'state') _showDesktopState();
+    if (v == 'rename' && active.activeId != null) {
+      final controller = TextEditingController(text: active.activeTitle);
+      final title = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Rename conversation'),
+          content: TextField(controller: controller, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.sentences, onSubmitted: (v) => Navigator.pop(ctx, v)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Save'))),
+          ],
+        ),
+      );
+      if (title != null && title.trim().isNotEmpty && mounted) {
+        final ok = await cc.rename(active.activeId!, title.trim());
+        if (mounted && !ok) showStatusSnackBar(context, 'Could not rename it. Check your connection.', kind: StatusKind.failed);
+      }
+    }
+    if (v == 'delete' && active.activeId != null) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Delete conversation?'),
+          content: const Text('It will be removed from your history.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Delete'))),
+          ],
+        ),
+      );
+      if (sure == true && mounted) {
+        final ok = await cc.delete(active.activeId!);
+        if (mounted && !ok) showStatusSnackBar(context, 'Could not delete it. Check your connection.', kind: StatusKind.failed);
+      }
+    }
+  }
+
+  /// What NeuroDesk currently knows about the PC (it learns from tasks, and can be refreshed from the PC).
+  void _showDesktopState() {
+    showModalBottomSheet(context: context, isScrollControlled: true, builder: (ctx) => const DesktopStateSheet());
   }
 
   void _scrollToEnd() {

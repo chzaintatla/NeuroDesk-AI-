@@ -219,7 +219,7 @@ def select_tools(plan: Plan) -> List[dict]:
 # Orchestrator — the actual intent -> context -> plan -> tool-selection loop
 # ---------------------------------------------------------------------------
 
-def run_agent_loop(db: Session, user_id: int, command: str) -> dict:
+def run_agent_loop(db: Session, user_id: int, command: str, extra_context: str = "") -> dict:
     """Entry point used by the command API. Returns either:
 
     {"type": "clarification", "intent": ..., "confidence": ..., "options": [...]}
@@ -231,6 +231,8 @@ def run_agent_loop(db: Session, user_id: int, command: str) -> dict:
               desktop agent and permission engine, taken from the first step>}
     """
     context = build_context(db, user_id, command)
+    if extra_context:  # this conversation and the PC's current state, so follow-ups make sense
+        context = (context + "\n\n" if context else "Context:\n") + extra_context
     intent_result = detect_intent(command, context)
 
     if intent_result.confidence < CONFIDENCE_THRESHOLD:

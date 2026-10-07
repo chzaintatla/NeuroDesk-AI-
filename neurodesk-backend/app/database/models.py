@@ -47,8 +47,55 @@ class Command(Base):
     status = Column(String, default="pending")
     execution_plan = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    conversation_id = Column(Integer, nullable=True, index=True)  # the chat this task belongs to, if any
 
     owner = relationship("User", back_populates="commands")
+
+class Conversation(Base):
+    """One chat thread. Messages and tasks hang off it; the phone lists these like a chat app's history."""
+    __tablename__ = "conversations"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    title = Column(String, default="New conversation")
+    title_state = Column(String, default="auto")  # auto (first words) | ai (model-written) | user (renamed by hand)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+    last_message_at = Column(DateTime, default=datetime.utcnow)
+    is_archived = Column(Integer, default=0)
+    is_deleted = Column(Integer, default=0)
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), index=True)
+    role = Column(String)  # user | assistant | system | tool
+    content = Column(Text)
+    message_type = Column(String, default="text")  # text | task | result | status | error
+    command_id = Column(Integer, ForeignKey("commands.id"), nullable=True, index=True)
+    meta = Column(Text, nullable=True)  # JSON
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ExecutionEvent(Base):
+    """What happened to one task, in order: created, approved, sent to the PC, running, finished."""
+    __tablename__ = "execution_events"
+    id = Column(Integer, primary_key=True, index=True)
+    command_id = Column(Integer, ForeignKey("commands.id"), index=True)
+    device_id = Column(Integer, nullable=True)
+    event_type = Column(String)
+    message = Column(Text)
+    meta = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class DeviceState(Base):
+    """The last known state of a PC (open apps, active window, folder) as JSON, so it survives a restart."""
+    __tablename__ = "device_states"
+    device_id = Column(Integer, primary_key=True)
+    data = Column(Text, default="{}")
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
 
 class CommandHistory(Base):
     __tablename__ = "command_history"

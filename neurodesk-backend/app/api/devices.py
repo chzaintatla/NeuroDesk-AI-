@@ -7,6 +7,9 @@ from app.database.models import User, Device, SystemInventory, InstalledApplicat
 from app.schemas.device_schema import DeviceCreate, DeviceUpdate, DeviceOut
 from app.schemas.system_inventory_schema import SystemInventoryIn, SystemInventoryOut
 from app.security import permission_service
+from app.services import device_state_service
+from app.services.dispatch_service import finish_in_conversation
+from app.services.event_service import emit_event
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 
@@ -84,6 +87,9 @@ async def emergency_stop(id: int, db: Session = Depends(get_db), current_user: U
     for c in cancelled:
         c.status = "cancelled"
     db.commit()
+    for c in cancelled:
+        await emit_event(db, c, "cancelled", "Stopped by you")
+        await finish_in_conversation(db, c, "cancelled", "")
 
     permission_service.log_audit(
         db, current_user.id, "emergency_stop", result="allowed",
@@ -176,3 +182,23 @@ def _inventory_to_out(row: SystemInventory, apps: list) -> SystemInventoryOut:
         installed_applications=apps,
         updated_at=row.updated_at,
     )
+
+
+_STATE_KEYS = {"active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url"}
+
+
+@router.get("/{id}/state")
+def get_device_state(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """What NeuroDesk currently knows about this PC (open apps, active window, last folder...)."""
+    _get_owned_device(id, db, current_user)
+    return device_state_service.get_state(db, id)
+
+
+@router.put("/{id}/state")
+async def put_device_state(id: int, patch: dict, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """The agent (or an app) reports the PC's state. Only known keys are kept; null removes one."""
+    _get_owned_device(id, db, current_user)
+    clean = {k: v for k, v in (patch or {}).items() if k in _STATE_KEYS}
+    state = device_state_service.merge_state(db, id, clean)
+    await manager.send_to_device(build_message("device.state", {"device_id": id, "state": state}), id)
+    return state

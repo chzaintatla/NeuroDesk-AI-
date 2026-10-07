@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Command, TaskExecution, Notification, User
 from app.services.notify_service import notify
+from app.services import conversation_service, device_state_service
+from app.services.event_service import emit_event
 from app.security import permission_service
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
@@ -38,7 +40,7 @@ def _task_message(command: Command, plan: dict) -> dict:
     )
 
 
-async def send_task(command: Command, plan: dict) -> bool:
+async def send_task(command: Command, plan: dict, db: Session = None) -> bool:
     """Sends a (permitted) task to the device. If no desktop is connected the phone is told the
     task is queued instead of leaving it looking stuck. Returns True if a desktop was online."""
     await manager.send_to_device(_task_message(command, plan), command.device_id)
@@ -49,6 +51,11 @@ async def send_task(command: Command, plan: dict) -> bool:
                           task_id=str(command.id)),
             command.device_id,
         )
+    if db is not None:
+        if online:
+            await emit_event(db, command, "sent", "Sent to your PC")
+        else:
+            await emit_event(db, command, "queued", "Your PC is offline: queued")
     return online
 
 
@@ -80,6 +87,7 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
         try:
             await websocket.send_text(json.dumps(_task_message(command, plan)))
             sent += 1
+            await emit_event(db, command, "sent", "Your PC reconnected: sent the task")
         except Exception:
             break
     db.commit()
@@ -99,7 +107,8 @@ async def _ask_audience(message: dict, device_id: int, source: str):
         await manager.send_to_device(message, device_id)
 
 
-async def create_and_dispatch(db: Session, user: User, device_id: int, command_text: str, plan: dict, source: str = "") -> Command:
+async def create_and_dispatch(db: Session, user: User, device_id: int, command_text: str, plan: dict, source: str = "",
+                              conversation_id: int = None) -> Command:
     """Creates the Command row, runs it through the Permission Engine, and
     either dispatches it, holds it awaiting the user's decision, or denies it
     — mirroring exactly what app/api/commands.py's send_command does for
@@ -112,6 +121,7 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
         command=command_text,
         status="pending",
         execution_plan=json.dumps(plan),
+        conversation_id=conversation_id,
     )
     db.add(command)
     db.commit()
@@ -120,6 +130,13 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
     db.add(TaskExecution(command_id=command.id, status="pending"))
     db.commit()
 
+    if conversation_id:
+        conv = conversation_service.get_owned(db, user.id, conversation_id)
+        if conv:
+            task_msg = conversation_service.add_task_message(db, conv, command, source)
+            await conversation_service.push_message(db, user.id, task_msg, command.status)
+    await emit_event(db, command, "task_created", "Task created")
+
     # Permission Engine gate: Authentication (already done by the caller's
     # Depends(get_current_user)) -> Permission -> Risk Analysis -> Execution.
     verdict = permission_service.evaluate(db, user.id, plan, command)
@@ -127,6 +144,8 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
     if verdict["decision"] == "deny":
         command.status = "denied"
         db.commit()
+        await emit_event(db, command, "permission_denied", "Blocked by your permission settings")
+        await finish_in_conversation(db, command, "denied", "")
         await _ask_audience(
             build_message(
                 "permission.response",
@@ -139,6 +158,7 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
     elif verdict["decision"] == "ask":
         command.status = "awaiting_permission"
         db.commit()
+        await emit_event(db, command, "permission_requested", "Waiting for your approval")
         await notify(db, user.id, "Approval needed", f"“{command_text[:80]}” is waiting for your permission.",
                      kind="permission", device_id=device_id, command_id=command.id)
         await _ask_audience(
@@ -162,6 +182,21 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
             db, user.id, "command_dispatched", result="allowed",
             category=verdict["category"], command_id=command.id, device_id=device_id,
         )
-        await send_task(command, plan)
+        await emit_event(db, command, "permission_granted", "Allowed by your settings")
+        await send_task(command, plan, db)
 
     return command
+
+
+async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:
+    """A task ended: put the outcome in its chat, update what we know about the PC, and tell the apps."""
+    try:
+        state = device_state_service.apply_result(db, command, status, output)
+    except Exception:  # a state update must never break reporting a result
+        log.exception("device state update failed")
+        state = None
+    msg = conversation_service.add_result_message(db, command, status, output)
+    if msg is not None:
+        await conversation_service.push_message(db, command.user_id, msg, status)
+    if state:
+        await manager.send_to_device(build_message("device.state", {"device_id": command.device_id, "state": state}), command.device_id)

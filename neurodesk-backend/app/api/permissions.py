@@ -9,9 +9,11 @@ from app.schemas.permission_schema import (
     PermissionOut, PermissionUpdate, PermissionRequestOut, PermissionDecision, AuditLogOut,
 )
 from app.security import permission_service
-from app.services.dispatch_service import send_task
+from app.services.dispatch_service import send_task, finish_in_conversation
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
+
+from app.services.event_service import emit_event
 
 router = APIRouter(prefix="/permissions", tags=["Permissions"])
 
@@ -81,6 +83,9 @@ async def respond_to_request(
     if decision.decision == "deny":
         request.status = "denied"
         command.status = "denied"
+        db.commit()
+        await emit_event(db, command, "permission_denied", "You denied this task")
+        await finish_in_conversation(db, command, "denied", "")
         permission_service.log_audit(
             db, current_user.id, "permission_denied", result="denied",
             category=request.category, command_id=command.id,
@@ -100,7 +105,8 @@ async def respond_to_request(
         except Exception:
             plan = {}
         db.commit()  # status must be 'pending' in the DB before the desktop can report back
-        await send_task(command, plan)
+        await emit_event(db, command, "permission_granted", "You approved this task")
+        await send_task(command, plan, db)
     else:
         raise HTTPException(status_code=400, detail="decision must be allow_once, always_allow or deny")
 

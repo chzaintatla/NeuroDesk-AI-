@@ -17,6 +17,7 @@ import 'package:neurodesk/features/auth/views/otp_verification_screen.dart';
 import 'package:neurodesk/features/auth/views/register_screen.dart';
 import 'package:neurodesk/features/auth/views/splash_screen.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
+import 'package:neurodesk/features/chat/conversations.dart';
 import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/chat/views/chat_screen.dart';
 import 'package:neurodesk/features/history/views/history_screen.dart';
@@ -72,6 +73,28 @@ void main() {
           {'id': 3, 'title': 'Schedule ran', 'message': 'Standup', 'kind': 'schedule', 'is_read': true, 'created_at': ts(50)},
         ];
     server.routes['GET /actions/catalog'] = (o) => {'groups': []};
+    Map<String, dynamic> m(int id, String role, String text, {String type = 'text', int? cmd, String? st, String? command}) => {
+          'id': id, 'conversation_id': 5, 'role': role, 'content': text, 'message_type': type, 'command_id': cmd,
+          if (cmd != null) 'command_status': st, 'meta': command == null ? {} : {'command': command}, 'created_at': ts(30 - id),
+        };
+    server.routes['GET /conversations'] = (o) => [
+          {'id': 5, 'title': 'VS Code project setup', 'preview': 'Opened Visual Studio Code', 'last_message_at': ts(3), 'is_archived': false},
+          {'id': 4, 'title': 'Backend development', 'preview': 'Run the FastAPI server', 'last_message_at': ts(120), 'is_archived': false},
+          {'id': 3, 'title': 'Browser automation', 'preview': 'Open YouTube in Chrome', 'last_message_at': DateTime.now().toUtc().subtract(const Duration(days: 1)).toIso8601String(), 'is_archived': false},
+          {'id': 2, 'title': 'File organization', 'preview': 'Find zain cv.pdf', 'last_message_at': DateTime.now().toUtc().subtract(const Duration(days: 4)).toIso8601String(), 'is_archived': false},
+          {'id': 1, 'title': 'Email automation', 'preview': 'Draft a reply', 'last_message_at': DateTime.now().toUtc().subtract(const Duration(days: 20)).toIso8601String(), 'is_archived': false},
+        ];
+    server.routes['GET /conversations/5'] = (o) => {'id': 5, 'title': 'VS Code project setup', 'preview': '', 'is_archived': false};
+    server.routes['GET /conversations/5/messages?limit=50'] = (o) => {
+          'has_more': false,
+          'messages': [
+            m(1, 'user', 'Open VS Code'),
+            m(2, 'assistant', 'On it: Open VS Code', type: 'task', cmd: 1, st: 'completed', command: 'Open VS Code'),
+            m(3, 'assistant', 'Opened Visual Studio Code', type: 'result', cmd: 1),
+            m(4, 'user', 'Open my NeuroDesk project'),
+            m(5, 'assistant', 'On it: Open my NeuroDesk project', type: 'task', cmd: 2, st: 'running', command: 'Open my NeuroDesk project'),
+          ],
+        };
     server.routes['GET /commands/1/result'] = (o) => {'command_id': 1, 'status': 'completed', 'output': '', 'started_at': ts(3), 'ended_at': DateTime.now().toUtc().subtract(const Duration(minutes: 2)).subtract(const Duration(seconds: 36)).toIso8601String()};
     server.routes['GET /commands/1'] = (o) => {'id': 1, 'command': 'Open VS Code and create project'};
     server.routes['GET /commands/2/result'] = (o) => {'command_id': 2, 'status': 'running', 'output': ''};
@@ -131,10 +154,12 @@ void main() {
     vm.addMessage(ChatMessage(text: 'On it! Open Chrome', isUser: false, timestamp: '10:31', isTask: true, taskStatus: 'Running', commandId: 2, command: 'Open Chrome'));
   }
 
-  final seeds = <String, void Function(ProviderContainer)>{'chat': seedChat};
+  void openSaved(ProviderContainer c) => c.read(conversationControllerProvider.notifier).open(5);
+  final seeds = <String, void Function(ProviderContainer)>{'chat': openSaved, 'chat_drawer': openSaved};
 
   final screens = <String, Widget Function()>{
     'chat': () => const ChatScreen(),
+    'chat_drawer': () => const ChatScreen(),
     'tools': () => const ToolsScreen(),
     'create_task': () => const CreateTaskScreen(),
     'executing': () => const ExecutionScreen(commandId: 2, command: 'Opening VS Code and creating a new project folder'),
@@ -158,7 +183,7 @@ void main() {
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     for (final e in screens.entries) {
       testWidgets('${e.key} (${mode.name})', (t) async {
-        await shoot(t, '${e.key}_${mode.name}', e.value(), mode: mode, seed: seeds[e.key], act: e.key == 'drawer' ? (t) async { t.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer(); await t.pump(const Duration(milliseconds: 600)); } : null);
+        await shoot(t, '${e.key}_${mode.name}', e.value(), mode: mode, seed: seeds[e.key], act: (e.key == 'drawer' || e.key == 'chat_drawer') ? (t) async { t.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer(); await t.pump(const Duration(milliseconds: 600)); } : null);
         // leave the splash's navigation timer and others to finish
         await t.pump(const Duration(seconds: 6));
         await t.pumpWidget(const SizedBox());

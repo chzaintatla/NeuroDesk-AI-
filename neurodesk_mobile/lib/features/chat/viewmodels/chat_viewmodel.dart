@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
+import '../conversations.dart';
 import '../../../core/network/network_config.dart';
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
@@ -62,6 +63,10 @@ String taskStatusLabel(String status) {
       return 'Queued';
     case 'pending':
       return 'Pending';
+    case 'awaiting_permission':
+      return 'Permission Required';
+    case 'clarification_needed':
+      return 'Clarify';
     default:
       return status.isEmpty ? status : status[0].toUpperCase() + status.substring(1);
   }
@@ -82,10 +87,135 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   void addMessage(ChatMessage msg) => state = [...state, msg];
 
-  void clearConversation() {
+  // ---------------------------------------------------------------- saved conversations
+  int? _oldestId; // id of the oldest server message loaded, for "load older"
+  bool _hasMoreOlder = false;
+  bool _loadingOlder = false;
+  bool _loadingConversation = false;
+  bool get hasMoreOlder => _hasMoreOlder;
+  bool get loadingOlder => _loadingOlder;
+  bool get loadingConversation => _loadingConversation;
+
+  /// Forgets everything on screen (a new chat, or leaving a deleted one).
+  void resetLocal() {
     _flows.clear();
     _pendingResults.clear();
+    _lastProfileList.clear();
+    _oldestId = null;
+    _hasMoreOlder = false;
+    _loadingOlder = false;
+    _loadingConversation = false;
     state = [];
+  }
+
+  void clearConversation() => resetLocal();
+
+  String _clock(String? iso) {
+    final d = DateTime.tryParse(iso == null ? '' : (iso.endsWith('Z') ? iso : '${iso}Z'))?.toLocal();
+    if (d == null) return '';
+    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// Turns saved messages into what the chat shows. A task's outcome is a separate saved message; it is merged
+  /// into the task's card instead of appearing twice.
+  List<ChatMessage> _fromServer(List<Map<String, dynamic>> msgs) {
+    final results = <int, String>{};
+    for (final m in msgs) {
+      if (m['message_type'] == 'result' && m['command_id'] is int) results[m['command_id'] as int] = (m['content'] as String?) ?? '';
+    }
+    final out = <ChatMessage>[];
+    for (final m in msgs) {
+      final type = m['message_type'] as String? ?? 'text';
+      final content = (m['content'] as String?) ?? '';
+      final when = _clock(m['created_at'] as String?);
+      if (m['role'] == 'user') {
+        out.add(ChatMessage(text: content, isUser: true, timestamp: when));
+      } else if (type == 'result') {
+        continue;
+      } else if (type == 'task' && m['command_id'] is int) {
+        final id = m['command_id'] as int;
+        final meta = (m['meta'] as Map?) ?? const {};
+        final command = (meta['command'] as String?) ?? content.replaceFirst('On it: ', '');
+        final label = taskStatusLabel((m['command_status'] as String?) ?? 'pending');
+        final result = results[id] ?? '';
+        final showOutput = (label == 'Completed' && result.isNotEmpty && result != 'Done.') || label == 'Failed';
+        out.add(ChatMessage(
+          text: 'On it! $command',
+          isUser: false,
+          timestamp: when,
+          isTask: true,
+          taskStatus: label,
+          taskOutput: showOutput ? result : '',
+          commandId: id,
+          command: command,
+        ));
+      } else {
+        out.add(ChatMessage(text: content, isUser: false, timestamp: when));
+      }
+    }
+    return out;
+  }
+
+  /// Opens a saved conversation: the newest messages first; older ones load as the user scrolls up.
+  /// Returns false if it could not be opened.
+  Future<bool> loadConversation(int id) async {
+    resetLocal();
+    _loadingConversation = true;
+    state = [...state];
+    try {
+      final title = await apiClient.get('/conversations/$id');
+      ref.read(conversationControllerProvider.notifier).onServerTitle(id, (title.data['title'] as String?) ?? 'NeuroDesk AI');
+      final res = await apiClient.get('/conversations/$id/messages?limit=50');
+      final msgs = [for (final m in (res.data['messages'] as List)) Map<String, dynamic>.from(m as Map)];
+      _hasMoreOlder = res.data['has_more'] == true;
+      _oldestId = msgs.isEmpty ? null : msgs.map((m) => (m['id'] as num).toInt()).reduce((a, b) => a < b ? a : b);
+      state = _fromServer(msgs);
+      _loadingConversation = false;
+      await _attachPendingApprovals();
+      resyncTasks();
+      return true;
+    } catch (_) {
+      _loadingConversation = false;
+      state = [...state];
+      return false;
+    }
+  }
+
+  /// Older messages, added above the current ones.
+  Future<void> loadOlder() async {
+    final id = ref.read(conversationControllerProvider).activeId;
+    if (_loadingOlder || !_hasMoreOlder || id == null || _oldestId == null) return;
+    _loadingOlder = true;
+    state = [...state];
+    try {
+      final res = await apiClient.get('/conversations/$id/messages?limit=50&before=$_oldestId');
+      final msgs = [for (final m in (res.data['messages'] as List)) Map<String, dynamic>.from(m as Map)];
+      _hasMoreOlder = res.data['has_more'] == true;
+      if (msgs.isNotEmpty) _oldestId = msgs.map((m) => (m['id'] as num).toInt()).reduce((a, b) => a < b ? a : b);
+      _loadingOlder = false;
+      state = [..._fromServer(msgs), ...state];
+    } catch (_) {
+      _loadingOlder = false;
+      state = [...state];
+    }
+  }
+
+  /// A task that was waiting for approval when the chat was saved gets its Allow / Deny buttons back.
+  Future<void> _attachPendingApprovals() async {
+    if (!state.any((m) => m.isTask && m.taskStatus == 'Permission Required')) return;
+    try {
+      final r = await apiClient.get('/permissions/requests/pending');
+      final byCommand = {for (final x in (r.data as List)) (x['command_id'] as int): x['id'] as int};
+      final next = [...state];
+      for (var i = 0; i < next.length; i++) {
+        final m = next[i];
+        final req = m.commandId == null ? null : byCommand[m.commandId];
+        if (m.isTask && m.taskStatus == 'Permission Required' && req != null) {
+          next[i] = m.copyWith(taskOutput: '__permission:${jsonEncode({'requestId': req, 'commandId': m.commandId})}');
+        }
+      }
+      state = next;
+    } catch (_) {}
   }
 
   int _indexOfCommand(int commandId) => state.indexWhere((m) => m.isTask && m.commandId == commandId);
@@ -183,6 +313,12 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     _setLoading(true);
 
     try {
+      // Every message belongs to a saved conversation (made on the first one).
+      int? conversationId;
+      try {
+        conversationId = await ref.read(conversationControllerProvider.notifier).ensureActive();
+      } catch (_) {/* no history this time; the task still runs */}
+
       // Requests that need a choice ("find zain cv.pdf", "open chrome") are handled as guided flows.
       Map<String, dynamic>? flow;
       try {
@@ -207,7 +343,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
       final response = await apiClient.post(
         '/commands/send',
-        body: {'command': prompt, 'device_id': deviceId, 'source': 'mobile'},
+        body: {'command': prompt, 'device_id': deviceId, 'source': 'mobile', if (conversationId != null) 'conversation_id': conversationId},
       );
 
       final commandId = response.data['id'] as int?;
@@ -267,7 +403,14 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   Future<int?> _runAction(int deviceId, String action, Map<String, dynamic> params,
       {Map<String, dynamic>? flow, ChatMessage? placeholder, String? prompt}) async {
     try {
-      final res = await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action, 'params': params});
+      final conversationId = ref.read(conversationControllerProvider).activeId;
+      final res = await apiClient.post('/actions/run', body: {
+        'device_id': deviceId,
+        'action': action,
+        'params': params,
+        if (conversationId != null) 'conversation_id': conversationId,
+        if (conversationId != null && flow != null && flow['step'] == 'list' && prompt != null) 'prompt': prompt, // the user's own words, saved with the chat
+      });
       final commandId = res.data['command_id'] as int;
       if (flow != null) _flows[commandId] = flow;
       if (placeholder != null) _removeMessage(placeholder);

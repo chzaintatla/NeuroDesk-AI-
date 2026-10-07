@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.database.models import Device, User
 from app.services.dispatch_service import create_and_dispatch
+from app.services import conversation_service
 
 router = APIRouter(prefix="/actions", tags=["Quick Actions"])
 
@@ -374,6 +375,8 @@ class RunAction(BaseModel):
     device_id: int
     action: str
     params: Optional[dict] = None
+    conversation_id: Optional[int] = None  # run it as part of this chat
+    prompt: Optional[str] = None  # what the user typed, saved as their message
 
 
 @router.post("/run")
@@ -387,5 +390,14 @@ async def run_action(req: RunAction, user: User = Depends(get_current_user), db:
     # values are strings only; anything else is rejected rather than coerced
     params = {k: v for k, v in (req.params or {}).items() if isinstance(v, str)}
     label, plan = spec[4](params)
-    command = await create_and_dispatch(db, user, req.device_id, label, plan, source="mobile")
+    if req.conversation_id:
+        conv = conversation_service.get_owned(db, user.id, req.conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        if req.prompt and req.prompt.strip():
+            user_msg = conversation_service.add_message(db, conv, "user", req.prompt.strip()[:2000], meta={"source": "mobile"})
+            if conversation_service.set_provisional_title(conv, req.prompt):
+                db.commit()
+            await conversation_service.push_message(db, user.id, user_msg)
+    command = await create_and_dispatch(db, user, req.device_id, label, plan, source="mobile", conversation_id=req.conversation_id)
     return {"command_id": command.id, "status": command.status, "label": label}

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
+from app.api import conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -12,6 +12,7 @@ from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 from app.services.dispatch_service import redeliver_pending
+from app.services import device_state_service
 
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)
@@ -37,6 +38,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(commands.router)
+app.include_router(conversations.router)
 app.include_router(devices.router)
 app.include_router(automation.router)
 app.include_router(screen.router)
@@ -119,6 +121,15 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                         ),
                         device_id,
                     )
+                elif msg_type == "device.state" and client != "mobile":
+                    # the PC reporting what is open on it
+                    db = SessionLocal()
+                    try:
+                        keys = {"active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url"}
+                        state = device_state_service.merge_state(db, device_id, {k: v for k, v in (payload.get("state") or {}).items() if k in keys})
+                    finally:
+                        db.close()
+                    await manager.send_to_device(build_message("device.state", {"device_id": device_id, "state": state}), device_id)
                 elif msg_type == "heartbeat":
                     await websocket.send_text(json.dumps(build_message("heartbeat", {"ack": True})))
                 else:

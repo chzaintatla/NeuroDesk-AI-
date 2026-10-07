@@ -53,6 +53,6 @@ void main() {
     expect(taskStatusLabel('completed'), 'Completed');
     expect(taskStatusLabel('queued'), 'Queued');
     expect(taskStatusLabel('denied'), 'Denied');
-    expect(taskStatusLabel('awaiting_permission'), 'Awaiting_permission');
+    expect(taskStatusLabel('awaiting_permission'), 'Permission Required');
   });
 }
