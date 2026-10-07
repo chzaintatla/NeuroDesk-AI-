@@ -187,3 +187,31 @@ async def put_device_state(id: int, patch: dict, db: Session = Depends(get_db), 
     state = device_state_service.merge_state(db, id, clean)
     await manager.send_to_device(build_message("device.state", {"device_id": id, "state": state}), id)
     return state
+
+
+@router.post("/{id}/rotate-token")
+def rotate_device_token(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """A fresh credential for a paired PC; the old one stops working at once."""
+    from app.api.pairing import issue_device_token
+
+    device = _get_owned_device(id, db, current_user)
+    if device.revoked_at is not None or not device.token_hash:
+        raise HTTPException(status_code=409, detail="This PC is not paired. Pair it again with the QR code.")
+    token = issue_device_token(db, device)
+    permission_service.log_audit(db, current_user.id, "device_token_rotated", result="allowed", device_id=id)
+    return {"device_id": id, "device_token": token}
+
+
+@router.post("/{id}/revoke")
+async def revoke_device(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Unpairs a PC: its credential stops working, it is disconnected, and its queued tasks are cancelled.
+    It can only come back by pairing again with a new QR code."""
+    device = _get_owned_device(id, db, current_user)
+    device.token_hash = None
+    device.revoked_at = datetime.utcnow()
+    device.status = "revoked"
+    db.commit()
+    cancelled = await stop_device(db, id)
+    await manager.close_kind(id, "desktop", "unknown")
+    permission_service.log_audit(db, current_user.id, "device_revoked", result="allowed", device_id=id, detail=f"cancelled_commands={cancelled}")
+    return {"status": "revoked", "device_id": id}

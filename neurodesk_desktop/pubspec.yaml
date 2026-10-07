@@ -45,6 +45,7 @@ dependencies:
   web_socket_channel: ^3.0.1
   flutter_svg: ^2.3.0
   google_fonts: ^8.1.0
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:

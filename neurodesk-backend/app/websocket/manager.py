@@ -85,6 +85,15 @@ class ConnectionManager:
             except Exception:
                 self.disconnect(conn, device_id)
 
+    async def close_kind(self, device_id: int, *kinds: str, code: int = 1008):
+        """Disconnects these kinds of client from a device (a revoked PC)."""
+        for conn in self._of_kind(device_id, *kinds):
+            try:
+                await conn.close(code=code)
+            except Exception:
+                pass
+            self.disconnect(conn, device_id)
+
     def is_device_online(self, device_id: int) -> bool:
         return bool(self.active_connections.get(device_id))
 

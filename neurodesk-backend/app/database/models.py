@@ -34,6 +34,10 @@ class Device(Base):
     os = Column(String)
     status = Column(String)
     last_seen = Column(DateTime, default=datetime.utcnow)
+    # Device credential from QR pairing: only its hash is stored. Revoking clears it and refuses the PC.
+    token_hash = Column(String, nullable=True, index=True)
+    token_issued_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
 
     owner = relationship("User", back_populates="devices")
 
@@ -321,3 +325,20 @@ class TaskStep(Base):
     output_data = Column(Text, nullable=True)  # JSON: the standard tool result
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
+
+
+class PairingRequest(Base):
+    """A short-lived, one-time QR pairing: the desktop creates it, the phone claims it with the code from the QR
+    and approves it, and the desktop then collects the device credential once."""
+    __tablename__ = "pairing_requests"
+    id = Column(String, primary_key=True)              # random, not guessable
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    device_id = Column(Integer, ForeignKey("devices.id"), index=True)
+    code_hash = Column(String)
+    status = Column(String, default="pending")         # pending | claimed | approved | delivered | rejected | expired
+    attempts = Column(Integer, default=0)
+    issued_token = Column(String, nullable=True)       # held only until the desktop collects it
+    created_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime)
+    claimed_at = Column(DateTime, nullable=True)
+    approved_at = Column(DateTime, nullable=True)

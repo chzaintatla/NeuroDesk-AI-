@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
@@ -11,16 +13,30 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
 
-/// A NeuroDesk pairing code is JSON with a numeric device_id and the server address; anything else is not one.
-({int deviceId, String serverUrl})? parsePairingCode(String raw) {
+/// A NeuroDesk pairing code (version 2) is JSON with a one-time pairing id and code and the server address.
+/// It carries no login token or permanent secret. Older codes (a bare device_id) are not accepted.
+({String pairingId, String code, String serverUrl})? parsePairingCode(String raw) {
   try {
     final json = jsonDecode(raw);
     if (json is! Map) return null;
-    final id = json['device_id'];
+    final id = json['pairing_id'];
+    final code = json['code'];
     final url = json['server_url'];
-    if (id is int && url is String && url.startsWith('http')) return (deviceId: id, serverUrl: url);
+    if (json['v'] == 2 && id is String && id.isNotEmpty && code is String && code.isNotEmpty && url is String && url.startsWith('http')) {
+      return (pairingId: id, code: code, serverUrl: url);
+    }
   } catch (_) {}
   return null;
+}
+
+/// True for the old pairing QR (device id only), so the user can be told to update the desktop app.
+bool isLegacyPairingCode(String raw) {
+  try {
+    final json = jsonDecode(raw);
+    return json is Map && json['device_id'] is int && json['pairing_id'] == null;
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Pairs the phone with a PC: point the camera at the QR code on the desktop app, then tap Scan.
@@ -77,7 +93,12 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       final code = parsePairingCode(raw);
       if (code == null) {
         _stopScan();
-        showStatusSnackBar(context, 'That is not a NeuroDesk pairing code. Use the QR code shown in the NeuroDesk desktop app.', kind: StatusKind.failed);
+        showStatusSnackBar(
+            context,
+            isLegacyPairingCode(raw)
+                ? 'This QR code is from an older NeuroDesk desktop app. Update the desktop app and show the new code.'
+                : 'That is not a NeuroDesk pairing code. Use the QR code shown in the NeuroDesk desktop app.',
+            kind: StatusKind.failed);
         return;
       }
       _timeout?.cancel();
@@ -85,9 +106,60 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         _scanning = false;
         _connecting = true;
       });
-      _connect(code.deviceId);
+      _pair(code.pairingId, code.code);
       return;
     }
+  }
+
+  /// Claim the one-time code, ask the user to confirm the PC, approve it, then connect.
+  Future<void> _pair(String pairingId, String code) async {
+    final api = ApiClient();
+    try {
+      final claim = await api.post('/pairing/claim', body: {'pairing_id': pairingId, 'code': code});
+      final device = (claim.data['device'] as Map?) ?? const {};
+      final deviceId = device['id'] as int?;
+      if (deviceId == null || !mounted) throw StateError('no device');
+      final approved = await _confirmPc(device['name']?.toString() ?? 'this PC', device['os']?.toString() ?? '');
+      if (!approved) {
+        await api.post('/pairing/requests/$pairingId/reject');
+        if (mounted) {
+          setState(() => _connecting = false);
+          showStatusSnackBar(context, 'Pairing cancelled. Nothing was linked.', kind: StatusKind.failed);
+        }
+        return;
+      }
+      await api.post('/pairing/requests/$pairingId/approve');
+      await _connect(deviceId);
+    } on DioException catch (e) {
+      if (mounted) {
+        setState(() => _connecting = false);
+        final detail = e.response?.data is Map ? e.response?.data['detail']?.toString() : null;
+        showStatusSnackBar(context, detail ?? 'Could not reach the NeuroDesk server. Check your internet and try again.', kind: StatusKind.failed);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _connecting = false);
+        showStatusSnackBar(context, 'Pairing failed. Show a new QR code on the PC and try again.', kind: StatusKind.failed);
+      }
+    }
+  }
+
+  Future<bool> _confirmPc(String name, String os) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.computer_rounded),
+        title: const Text('Link this PC?'),
+        content: Text('$name${os.isNotEmpty ? ' ($os)' : ''} will be controlled from this phone. '
+            'Only approve a PC you own and are signed in to.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Approve')),
+        ],
+      ),
+    );
+    return ok ?? false;
   }
 
   Future<void> _connect(int deviceId) async {
@@ -101,7 +173,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _connecting = false);
-        showStatusSnackBar(context, 'Could not connect to that PC. Check your internet and try again.', kind: StatusKind.failed);
+        showStatusSnackBar(context, 'The PC is linked, but the connection failed. Check your internet and try again.', kind: StatusKind.failed);
       }
     }
   }

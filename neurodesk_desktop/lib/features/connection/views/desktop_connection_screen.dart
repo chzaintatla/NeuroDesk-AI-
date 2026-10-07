@@ -15,6 +15,7 @@ import '../../../core/animations.dart';
 import '../../../core/widgets/agent_control_card.dart';
 import '../../../core/widgets/auth_widgets.dart';
 import '../../../core/network/websocket_service.dart';
+import '../../../core/network/device_credential.dart';
 import '../../agent/viewmodels/agent_provider.dart';
 
 class DesktopConnectionScreen extends ConsumerStatefulWidget {
@@ -38,13 +39,22 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
   int _secondsLeft = _refreshSeconds;
   StreamSubscription<Map<String, dynamic>>? _peerSub;
   bool _paired = false;
+  // the one-time pairing shown in the QR (see backend app/api/pairing.py)
+  String? _pairingId;
+  String? _pairingCode;
+  String? _authToken;
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
     // Listen before connecting so the "phone connected" notice can't be missed.
+    // The phone approved this PC: collect the device credential right away (the poll below is the fallback).
     _peerSub = ref.read(desktopWsServiceProvider).messages.listen((msg) {
-      if (msg['type'] == 'peer.connected' && !_paired && mounted) _onPhoneConnected();
+      final id = (msg['payload'] as Map?)?['pairing_id'];
+      if (id == null || id != _pairingId || _paired || !mounted) return;
+      if (msg['type'] == 'pairing.approved') _checkPairing();
+      if (msg['type'] == 'pairing.rejected') _setup();
     });
     _setup();
   }
@@ -52,6 +62,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
   @override
   void dispose() {
     _timer?.cancel();
+    _poll?.cancel();
     _peerSub?.cancel();
     super.dispose();
   }
@@ -59,6 +70,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
   /// The phone scanned the code and connected: confirm it, then open the dashboard.
   Future<void> _onPhoneConnected() async {
     _timer?.cancel();
+    _poll?.cancel();
     setState(() => _paired = true);
     await Future.delayed(const Duration(milliseconds: 1600));
     if (mounted) context.go('/dashboard');
@@ -107,11 +119,24 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
 
       await prefs.setInt('device_id', deviceId);
       ref.read(agentProvider.notifier).connectToBackend(deviceId);
+      _authToken = token;
+      final pairing = await _createPairing(token, deviceId);
+      if (pairing == null) {
+        setState(() {
+          _error = 'Could not create a pairing code.\nCheck your internet connection and try again.';
+          _loading = false;
+        });
+        return;
+      }
       setState(() {
         _deviceId = deviceId;
+        _pairingId = pairing.$1;
+        _pairingCode = pairing.$2;
         _loading = false;
       });
       _startTimer();
+      _poll?.cancel();
+      _poll = Timer.periodic(const Duration(seconds: 3), (_) => _checkPairing());
     } catch (e) {
       setState(() {
         _error = 'Setup failed: $e';
@@ -144,7 +169,58 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
     return null;
   }
 
-  String get _qrData => jsonEncode({'server_url': AppConfig.publicBackendUrl(_localIp), 'device_id': _deviceId});
+  /// A short-lived, one-time pairing request; any older code for this PC stops working.
+  Future<(String, String)?> _createPairing(String token, int deviceId) async {
+    try {
+      final r = await http
+          .post(Uri.parse('$_baseUrl/pairing/requests'),
+              headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+              body: jsonEncode({'device_id': deviceId}))
+          .timeout(const Duration(seconds: 30));
+      if (r.statusCode != 201) return null;
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      return (body['pairing_id'] as String, body['code'] as String);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _checking = false;
+
+  /// Once the phone approved, the server hands over this PC's credential exactly once: keep it in the
+  /// Windows credential store and reconnect with it.
+  Future<void> _checkPairing() async {
+    final id = _pairingId, deviceId = _deviceId, token = _authToken;
+    if (id == null || deviceId == null || token == null || _paired || _checking) return;
+    _checking = true;
+    try {
+      final r = await http
+          .get(Uri.parse('$_baseUrl/pairing/requests/$id'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200 || !mounted) return;
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      final deviceToken = body['device_token'] as String?;
+      if (deviceToken != null) {
+        await DeviceCredential.save(deviceId, deviceToken);
+        ref.read(desktopWsServiceProvider).reconnect(deviceId);
+        _onPhoneConnected();
+      } else if (body['status'] == 'rejected' || body['status'] == 'expired') {
+        _setup(); // declined on the phone, or too old: show a fresh code
+      }
+    } catch (_) {
+      // offline for a moment: the next poll tries again
+    } finally {
+      _checking = false;
+    }
+  }
+
+  // Version 2: a one-time code, never a login token or a permanent secret.
+  String get _qrData => jsonEncode({
+        'v': 2,
+        'server_url': AppConfig.publicBackendUrl(_localIp),
+        'pairing_id': _pairingId,
+        'code': _pairingCode,
+      });
 
   void _showManual(AuthPalette p) {
     showDialog<void>(

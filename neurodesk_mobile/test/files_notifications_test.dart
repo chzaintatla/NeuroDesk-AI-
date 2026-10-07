@@ -56,16 +56,23 @@ void main() {
   });
 
   group('pairing code', () {
-    test('the desktop app code is accepted', () {
-      final c = parsePairingCode('{"server_url":"https://neurodeskai-backend.onrender.com","device_id":7}');
-      expect(c?.deviceId, 7);
+    test('the desktop app code (one-time, v2) is accepted', () {
+      final c = parsePairingCode('{"v":2,"server_url":"https://neurodeskai-backend.onrender.com","pairing_id":"abc","code":"xyz"}');
+      expect(c?.pairingId, 'abc');
+      expect(c?.code, 'xyz');
       expect(c?.serverUrl, startsWith('https://'));
     });
 
-    test('anything else is rejected', () {
-      for (final raw in ['12345', 'https://example.com', '{"device_id":7}', '{"server_url":"https://x","device_id":"7"}', '{"server_url":"ftp://x","device_id":7}', 'not json', '[]', '']) {
+    test('old codes and anything else are rejected', () {
+      for (final raw in [
+        '{"server_url":"https://x","device_id":7}',
+        '{"v":2,"server_url":"https://x","pairing_id":"a"}',
+        '{"v":2,"server_url":"ftp://x","pairing_id":"a","code":"b"}',
+        '12345', 'https://example.com', 'not json', '[]', '',
+      ]) {
         expect(parsePairingCode(raw), isNull, reason: raw);
       }
+      expect(isLegacyPairingCode('{"server_url":"https://x","device_id":7}'), isTrue);
     });
   });
 

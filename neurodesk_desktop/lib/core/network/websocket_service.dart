@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'device_credential.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/app_config.dart';
@@ -33,7 +34,12 @@ class DesktopWebSocketService {
       // device_id (see app/main.py _authenticate_ws).
       // client=desktop lets the server tell the phone's connection apart from ours, queue tasks
       // while we're offline, and re-send them when we reconnect.
-      final uri = Uri.parse('${AppConfig.backendWsUrl}/ws/$deviceId?token=${Uri.encodeQueryComponent(token)}&client=desktop');
+      // A paired PC uses its own credential (from QR pairing); before pairing, the signed-in user's token.
+      final deviceToken = await DeviceCredential.read(deviceId);
+      final auth = (deviceToken != null && deviceToken.isNotEmpty)
+          ? 'device_token=${Uri.encodeQueryComponent(deviceToken)}'
+          : 'token=${Uri.encodeQueryComponent(token)}';
+      final uri = Uri.parse('${AppConfig.backendWsUrl}/ws/$deviceId?$auth&client=desktop');
       // Ping every 20s: keeps proxies from dropping an idle socket, and closes (then reconnects)
       // if the server stops answering, instead of sitting on a dead connection forever.
       _channel = IOWebSocketChannel.connect(uri, pingInterval: const Duration(seconds: 20));
@@ -52,6 +58,10 @@ class DesktopWebSocketService {
         },
         onDone: () {
           debugPrint('[DesktopWS] Connection closed — scheduling reconnect');
+          if (_channel?.closeCode == 1008 && deviceToken != null && deviceToken.isNotEmpty) {
+            // refused: this PC's credential was revoked or replaced. Drop it; pair again to get a new one.
+            DeviceCredential.clear(deviceId);
+          }
           _isConnected = false;
           _scheduleReconnect();
         },
@@ -84,7 +94,15 @@ class DesktopWebSocketService {
     }
   }
 
-  void disconnect() {
+  /// Reconnects (e.g. right after pairing, to switch to the PC's own credential).
+  void reconnect(int deviceId) {
+    _deviceId = deviceId;
+    _isConnected = false;
+    _channel?.sink.close(); // onDone schedules the new connection
+    _scheduleReconnect();
+  }
+
+    void disconnect() {
     _reconnectTimer?.cancel();
     _channel?.sink.close();
     _isConnected = false;

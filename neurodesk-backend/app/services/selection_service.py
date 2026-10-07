@@ -151,7 +151,7 @@ def _match_profile(text: str, profiles: List[dict]) -> Optional[dict]:
 # ------------------------------------------------------------------ which PC
 
 def pick_device(db: Session, user_id: int, online_ids: List[int]) -> Tuple[Optional[int], Optional[dict]]:
-    devices = db.query(Device).filter(Device.user_id == user_id).order_by(Device.id).all()
+    devices = db.query(Device).filter(Device.user_id == user_id, Device.revoked_at.is_(None)).order_by(Device.id).all()
     if not devices:
         return None, None
     pref = get_pref(db, user_id, "preferred_device")

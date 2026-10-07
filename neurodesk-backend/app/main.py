@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
+from app.api import pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -56,38 +56,40 @@ app.include_router(permissions.router)
 app.include_router(quick_actions.router)
 app.include_router(schedules.router)
 app.include_router(flows.router)
+app.include_router(pairing.router)
 app.include_router(preferences.router)
 
 
-def _authenticate_ws(token: Optional[str], device_id: int) -> bool:
-    """Every socket connection must present a valid JWT (as ?token=) for a
-    user who actually owns this device_id — otherwise anyone who guesses a
-    device_id could attach to its channel and see/inject task/permission
-    traffic for someone else's machine."""
-    if not token:
-        return False
-    payload = decode_access_token(token)
-    if not payload or not payload.get("sub"):
-        return False
-
+def _authenticate_ws(token: Optional[str], device_id: int, device_token: Optional[str] = None) -> bool:
+    """Every socket must present either a valid JWT (?token=) for the user who owns this device_id, or the PC's
+    own credential from QR pairing (?device_token=). A revoked PC is refused either way — otherwise anyone who
+    guesses a device_id could attach to its channel and see/inject task/permission traffic."""
     db = SessionLocal()
     try:
+        if device_token:
+            return pairing.device_for_token(db, device_id, device_token) is not None
+        if not token:
+            return False
+        payload = decode_access_token(token)
+        if not payload or not payload.get("sub"):
+            return False
         user = db.query(User).filter(User.email == payload["sub"]).first()
         if not user:
             return False
         device = db.query(Device).filter(Device.id == device_id, Device.user_id == user.id).first()
-        return device is not None
+        return device is not None and device.revoked_at is None
     finally:
         db.close()
 
 
 @app.websocket("/ws/{device_id}")
-async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Optional[str] = None, client: str = "unknown"):
+async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Optional[str] = None, client: str = "unknown",
+                             device_token: Optional[str] = None):
     """One socket per device carries every message type — commands, permission
     prompts, task results, heartbeats — each wrapped in the common envelope
     from app.websocket.protocol (message_id/type/task_id/timestamp/payload).
     Requires ?token=<JWT> for a user who owns device_id."""
-    if not _authenticate_ws(token, device_id):
+    if not _authenticate_ws(token, device_id, device_token):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
