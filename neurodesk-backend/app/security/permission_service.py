@@ -36,7 +36,7 @@ _TOOL_TO_CATEGORY = {
     "powershell": "terminal",
     "general": "terminal",
     "system": "system",
-    "gui": "system",  # raw keyboard/mouse control â€” same category as other device-level actions
+    "gui": "system",  # raw keyboard/mouse control — same category as other device-level actions
 }
 
 _DESTRUCTIVE_PATTERN = re.compile(
@@ -45,10 +45,10 @@ _DESTRUCTIVE_PATTERN = re.compile(
 )
 
 # Four risk levels instead of Allow/Deny alone:
-#   safe      â€” read-only / reversible, no real downside if wrong
-#   sensitive â€” touches private data or changes state, but recoverable
-#   dangerous â€” destructive or hard to reverse (delete, send, install)
-#   critical  â€” affects the whole machine (shutdown, security settings) or
+#   safe      — read-only / reversible, no real downside if wrong
+#   sensitive — touches private data or changes state, but recoverable
+#   dangerous — destructive or hard to reverse (delete, send, install)
+#   critical  — affects the whole machine (shutdown, security settings) or
 #               matched a destructive-command pattern; ALWAYS asks, even
 #               under an "always_allow" policy (see evaluate() below).
 RISK_LEVELS = ("safe", "sensitive", "dangerous", "critical")
@@ -102,7 +102,7 @@ def category_for_plan(plan: dict) -> str:
 def risk_for_plan(plan: dict, category: str) -> str:
     """Four-level risk score (safe/sensitive/dangerous/critical). Kept separate
     from the LLM so a compromised or hallucinating plan still gets checked
-    against something deterministic â€” the plan's own claims (action, even
+    against something deterministic — the plan's own claims (action, even
     requires_confirmation) are a starting point, not the final word."""
     plan = plan or {}
 
