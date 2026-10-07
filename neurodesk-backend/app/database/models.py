@@ -21,6 +21,7 @@ class User(Base):
     reset_sent_at = Column(DateTime, nullable=True)
     reset_attempts = Column(Integer, default=0)
     created_at = Column(DateTime, nullable=True)  # accounts made before this column existed have no value
+    avatar_url = Column(String, nullable=True)  # a reference to the picture file, never the image itself
 
     devices = relationship("Device", back_populates="owner")
     commands = relationship("Command", back_populates="owner")

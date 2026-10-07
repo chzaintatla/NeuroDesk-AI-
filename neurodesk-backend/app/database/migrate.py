@@ -10,6 +10,7 @@ _NEW_COLUMNS = {
     "permissions": {"expires_at": "TIMESTAMP"},
     "notifications": {"title": "VARCHAR", "kind": "VARCHAR", "created_at": "TIMESTAMP"},
     "users": {
+        "avatar_url": "VARCHAR",
         "created_at": "TIMESTAMP",
         "otp_expires_at": "TIMESTAMP",
         "otp_sent_at": "TIMESTAMP",

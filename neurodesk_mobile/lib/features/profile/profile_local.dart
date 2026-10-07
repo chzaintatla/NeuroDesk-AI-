@@ -1,7 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/core/network/network_config.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -9,15 +13,20 @@ import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 
-/// Things about the user that only this phone keeps: the picture and the one-line bio.
+/// The user's picture and one-line bio. A photo is kept on this phone and uploaded to the account
+/// ([remoteUrl] is the server's copy), so it also shows on other phones; presets and the bio stay local.
 class LocalProfile {
   final String? photoPath;
+  final String? remoteUrl; // full address of the uploaded picture, if any
   final int preset; // -1 = none
   final String bio;
-  const LocalProfile({this.photoPath, this.preset = -1, this.bio = ''});
+  const LocalProfile({this.photoPath, this.remoteUrl, this.preset = -1, this.bio = ''});
 
-  LocalProfile copyWith({String? photoPath, int? preset, String? bio, bool clearPhoto = false}) =>
-      LocalProfile(photoPath: clearPhoto ? null : (photoPath ?? this.photoPath), preset: preset ?? this.preset, bio: bio ?? this.bio);
+  LocalProfile copyWith({String? photoPath, int? preset, String? bio, bool clearPhoto = false}) => LocalProfile(
+      photoPath: clearPhoto ? null : (photoPath ?? this.photoPath),
+      remoteUrl: clearPhoto ? null : remoteUrl,
+      preset: preset ?? this.preset,
+      bio: bio ?? this.bio);
 }
 
 class LocalProfileController extends Notifier<LocalProfile> {
@@ -36,6 +45,20 @@ class LocalProfileController extends Notifier<LocalProfile> {
     var photo = p.getString(_photo);
     if (photo != null && !await File(photo).exists()) photo = null;
     state = LocalProfile(photoPath: photo, preset: p.getInt(_preset) ?? -1, bio: p.getString(_bio) ?? '');
+    await _loadRemote();
+  }
+
+  /// The picture saved on the account (e.g. uploaded from another phone).
+  Future<void> _loadRemote() async {
+    try {
+      final r = await apiClient.get('/auth/profile');
+      final url = r.data is Map ? r.data['avatar_url'] as String? : null;
+      final base = await getServerUrl();
+      state = LocalProfile(photoPath: state.photoPath, preset: state.preset, bio: state.bio,
+          remoteUrl: (url == null || url.isEmpty) ? null : '$base$url');
+    } catch (_) {
+      // offline or signed out: the local picture, if any, is shown
+    }
   }
 
   Future<void> setBio(String bio) async {
@@ -45,20 +68,42 @@ class LocalProfileController extends Notifier<LocalProfile> {
 
   Future<void> setPreset(int i) async {
     state = state.copyWith(preset: i, clearPhoto: true);
+    _deleteRemote();
     final p = await SharedPreferences.getInstance();
     await p.setInt(_preset, i);
     await p.remove(_photo);
   }
 
-  Future<void> setPhoto(String path) async {
+  /// Shows the picture at once, then uploads it to the account. Returns an error message if the upload
+  /// failed (the picture is still kept on this phone).
+  Future<String?> setPhoto(String path) async {
     state = LocalProfile(photoPath: path, preset: -1, bio: state.bio);
     final p = await SharedPreferences.getInstance();
     await p.setString(_photo, path);
     await p.remove(_preset);
+    try {
+      final r = await apiClient.postFile('/auth/avatar', path);
+      final url = r.data['avatar_url'] as String?;
+      final base = await getServerUrl();
+      state = LocalProfile(photoPath: path, preset: -1, bio: state.bio, remoteUrl: url == null ? null : '$base$url');
+      return null;
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      return (data is Map ? data['detail']?.toString() : null) ?? 'Saved on this phone, but the upload failed.';
+    } catch (_) {
+      return 'Saved on this phone, but the upload failed.';
+    }
+  }
+
+  Future<void> _deleteRemote() async {
+    try {
+      await apiClient.delete('/auth/avatar');
+    } catch (_) {}
   }
 
   Future<void> removeAvatar() async {
     state = LocalProfile(bio: state.bio);
+    _deleteRemote();
     final p = await SharedPreferences.getInstance();
     await p.remove(_photo);
     await p.remove(_preset);
@@ -102,6 +147,8 @@ class AvatarView extends ConsumerWidget {
     Widget inner;
     if (lp.photoPath != null) {
       inner = ClipOval(child: Image.file(File(lp.photoPath!), width: size, height: size, fit: BoxFit.cover, key: ValueKey(lp.photoPath), errorBuilder: (_, __, ___) => _initial(initial)));
+    } else if (lp.remoteUrl != null) {
+      inner = ClipOval(child: Image.network(lp.remoteUrl!, width: size, height: size, fit: BoxFit.cover, key: ValueKey(lp.remoteUrl), errorBuilder: (_, __, ___) => _initial(initial)));
     } else if (lp.preset >= 0 && lp.preset < avatarPresets.length) {
       final p = avatarPresets[lp.preset];
       inner = Container(
@@ -140,11 +187,34 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref) async {
     final ok = await PermissionGate.ensure(context, source == ImageSource.camera ? AppPermission.camera : AppPermission.gallery);
     if (!ok) return;
     try {
-      final picked = await ImagePicker().pickImage(source: source, maxWidth: 800, maxHeight: 800, imageQuality: 85);
+      final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 90);
       if (picked == null) return;
+      // crop to a square (shown as a circle), small enough to upload quickly
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: picked.path,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+        maxWidth: 512,
+        maxHeight: 512,
+        compressFormat: ImageCompressFormat.jpg,
+        compressQuality: 85,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Crop picture',
+            toolbarColor: AppTheme.primaryBlue,
+            toolbarWidgetColor: Colors.white,
+            cropStyle: CropStyle.circle,
+            lockAspectRatio: true,
+          ),
+          IOSUiSettings(title: 'Crop picture', cropStyle: CropStyle.circle, aspectRatioLockEnabled: true, resetAspectRatioEnabled: false),
+        ],
+      );
+      if (cropped == null) return; // cancelled: nothing changes
       final dir = await getApplicationDocumentsDirectory();
-      final saved = await File(picked.path).copy('${dir.path}/avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await controller.setPhoto(saved.path);
+      final saved = await File(cropped.path).copy('${dir.path}/avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      final error = await controller.setPhoto(saved.path);
+      if (context.mounted) {
+        showStatusSnackBar(context, error ?? 'Profile picture updated.', kind: error == null ? StatusKind.success : StatusKind.failed);
+      }
     } catch (_) {
       if (context.mounted) showStatusSnackBar(context, 'Could not use that picture.', kind: StatusKind.failed);
     }

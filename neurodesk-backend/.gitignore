@@ -20,3 +20,6 @@ __pycache__/
 # Logs / runtime files
 *.log
 temp_files/
+
+# uploaded profile pictures
+media/

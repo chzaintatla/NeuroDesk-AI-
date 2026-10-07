@@ -89,6 +89,12 @@ class ApiClient {
     );
   }
 
+  /// Multipart upload of one file as the form field [field].
+  Future<Response> postFile(String endpoint, String path, {String field = 'file'}) async {
+    final form = FormData.fromMap({field: await MultipartFile.fromFile(path, filename: path.split(RegExp(r'[\\/]')).last)});
+    return await _dio.post(endpoint, data: form);
+  }
+
   Future<Response> put(String endpoint, {Map<String, dynamic>? body}) async {
     return await _dio.put(endpoint, data: body);
   }

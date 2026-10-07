@@ -53,6 +53,7 @@ dependencies:
   speech_to_text: ^7.5.0
   gal: ^2.3.3
   flutter_file_dialog: ^3.3.3
+  image_cropper: ^12.2.1
 
 dev_dependencies:
   flutter_test:
