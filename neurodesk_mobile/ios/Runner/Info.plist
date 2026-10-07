@@ -12,6 +12,8 @@
 	<string>NeuroDesk AI converts your speech to text so you can give commands by voice.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>NeuroDesk AI uses the camera to scan the QR code that pairs this phone with your computer.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>NeuroDesk AI saves photos and videos sent from your PC to your gallery when you ask it to.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>NeuroDesk AI needs access to your photos and videos so you can choose an image, such as a saved QR code.</string>
 	<key>NSUserNotificationsUsageDescription</key>

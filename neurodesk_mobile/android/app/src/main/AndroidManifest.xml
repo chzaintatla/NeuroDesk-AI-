@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- Gallery: photos & videos (Android 13+), legacy storage read for Android 12 and below -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <!-- Saving received photos and videos to the gallery on Android 9 and older -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>

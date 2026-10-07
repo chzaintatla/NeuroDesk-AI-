@@ -17,6 +17,7 @@ import 'package:neurodesk/features/history/views/history_screen.dart' show statu
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
 import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/tools/views/apps_screen.dart';
+import 'package:neurodesk/features/files/pc_files_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 
@@ -157,7 +158,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final tiles = <_Tile>[
       _Tile('Automate', Icons.auto_awesome, const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()))),
       _Tile('Web Research', Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.chat)),
-      _Tile('File Management', Icons.folder_rounded, const [Color(0xFF34D399), Color(0xFF059669)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.tools)),
+      _Tile('File Management', Icons.folder_rounded, const [Color(0xFF34D399), Color(0xFF059669)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const PcFilesScreen()))),
       _Tile('App Control', Icons.apps_rounded, const [Color(0xFFFBBF24), Color(0xFFF97316)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen()))),
       _Tile('System Tasks', Icons.settings_rounded, const [Color(0xFFF472B6), Color(0xFFDB2777)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.tools)),
       _Tile('Custom Tasks', Icons.tune_rounded, const [Color(0xFF2DD4BF), Color(0xFF0D9488)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const CreateTaskScreen()))),

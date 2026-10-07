@@ -43,11 +43,11 @@ _SEARCH_RE = re.compile(
 
 _EXT = r"(?:pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|png|jpe?g|gif|mp4|mkv|mp3|wav|apk|exe|msi|json|xml|html?)"
 _FILE_WORD = re.compile(r"\b(file|files|document|documents|pdf|docx?|excel|spreadsheet|presentation|photo|picture|image|video|resume|cv)\b", re.I)
-_FILE_VERB = re.compile(r"\b(find|search(?:\s+for)?|locate|look(?:ing)?\s+for|get|send|fetch|bring|share|show|where\s+is)\b", re.I)
+_FILE_VERB = re.compile(r"\b(find|search(?:\s+for)?|locate|look(?:ing)?\s+for|get|give|send|fetch|bring|share|show|where\s+is)\b", re.I)
 _QUOTED = re.compile(r"[\"“‘'](.{2,100}?)[\"”’']")
 _NAME_WITH_EXT = re.compile(r"((?:[\w\-()]+[ _]){0,5}[\w\-()]+\.(?:%s))\b" % _EXT, re.I)
 _AFTER_VERB = re.compile(
-    r"\b(?:find|search(?:\s+for)?|locate|look(?:ing)?\s+for|get|send(?:\s+me)?|fetch|bring(?:\s+me)?|share|show(?:\s+me)?|where\s+is)\s+"
+    r"\b(?:find|search(?:\s+for)?|locate|look(?:ing)?\s+for|get|give(?:\s+me)?|send(?:\s+me)?|fetch|bring(?:\s+me)?|share|show(?:\s+me)?|where\s+is)\s+"
     r"(?:me\s+)?(?:the\s+|this\s+|my\s+|a\s+|an\s+)*(?:(?:file|photo|picture|image|video|document|pdf)\s+)?(?:named\s+|called\s+)?(.+?)(?:\s+(?:from|in|on|inside|under|within)\b.*)?$",
     re.I,
 )
@@ -83,8 +83,26 @@ def profile_reference(text: str) -> bool:
     return False
 
 
+WEBMAIL = "__webmail__"  # "open email": the user's own web mail, decided from their account address
+_MAIL_WORD = re.compile(r"\b(e-?mails?|mails?|inbox|mailbox)\b", re.I)
+
+
+def webmail_url(address: str) -> str:
+    domain = (address or "").rsplit("@", 1)[-1].lower()
+    if domain in ("outlook.com", "hotmail.com", "live.com", "msn.com") or domain.startswith(("outlook.", "hotmail.", "live.")):
+        return "https://outlook.live.com/mail"
+    if domain.startswith("yahoo.") or domain in ("ymail.com", "rocketmail.com"):
+        return "https://mail.yahoo.com"
+    if domain in ("icloud.com", "me.com", "mac.com"):
+        return "https://www.icloud.com/mail"
+    if domain in ("proton.me", "protonmail.com"):
+        return "https://mail.proton.me"
+    return "https://mail.google.com"
+
+
 def url_in(text: str) -> Optional[str]:
-    """The site or address a browser request is about: a URL, a search, or a known site name."""
+    """The site or address a browser request is about: a URL, a search, or a known site name.
+    "email" / "inbox" gives WEBMAIL, to be replaced with the user's own web mail."""
     lowered = text.lower()
     explicit = _URL_RE.search(text)
     search = _SEARCH_RE.search(text)
@@ -101,7 +119,17 @@ def url_in(text: str) -> Optional[str]:
     for name in sorted(_SITES, key=len, reverse=True):
         if re.search(rf"\b{re.escape(name)}\b", scan):
             return _SITES[name]
+    if _MAIL_WORD.search(scan) and not re.search(r"\b(send|write|compose|reply|draft|forward)\b", scan):
+        return WEBMAIL
     return None
+
+
+_FOLDER_REQUEST = re.compile(
+    r"\b(?:send|give|share|zip|bring|get|transfer|copy)\b(?:\s+me)?(?:\s+(?:the|my|this|that|a))?\s+(?:whole\s+|entire\s+|full\s+)?"
+    r"(?:folder|directory)\s+(?:named\s+|called\s+)?[\"\u201c']?([^\"\u201d']+?)[\"\u201d']?\s*(?:as\s+a\s+zip|zipped|to\s+me|here|in\s+(?:the\s+)?chat)?\s*$"
+    r"|\b(?:send|give|share|zip|bring|get|transfer|copy)\b(?:\s+me)?(?:\s+(?:the|my|this|that|a))?\s+(?:whole\s+|entire\s+|full\s+)?[\"\u201c']?(.+?)[\"\u201d']?\s+(?:folder|directory)\b",
+    re.I,
+)
 
 
 def _folder_of(text: str) -> str:
@@ -110,7 +138,7 @@ def _folder_of(text: str) -> str:
     for name, rx in _FOLDER_WORDS:
         if re.search(rx, text, re.I):
             return name
-    return "main"  # Downloads + Documents + Desktop + Pictures
+    return "all"  # the whole PC (the user's folders and every other drive)
 
 
 def _file_query(text: str) -> Optional[str]:
@@ -153,6 +181,18 @@ def interpret(text: str) -> dict:
             "title": f"Looking up your {label} profiles...",
             "run": {"action": "browser_profiles", "params": {"browser": key}},
         }
+
+    # ---- folder: "send me the Fyp folder", "zip my project folder", "give me folder invoices"
+    folder = _FOLDER_REQUEST.search(text)
+    if folder and not has_file_name:
+        name = next((g for g in folder.groups() if g), "").strip(" .,!?\"'")
+        name = re.sub(r"^(?:the|my|a|this|that)\s+", "", name, flags=re.I).strip()
+        if 2 <= len(name) <= 60 and name.lower() not in ("a", "the", "my", "this", "that", "whole", "entire"):
+            return {
+                "flow": "find_folder", "query": name,
+                "title": f"Looking for the folder \u201c{name}\u201d on your PC...",
+                "run": {"action": "folder_search", "params": {"query": name}},
+            }
 
     # ---- file: "find zain cv.pdf in downloads", "send me my resume pdf"
     if _FILE_VERB.search(text) and (has_file_name or _FILE_WORD.search(text)):

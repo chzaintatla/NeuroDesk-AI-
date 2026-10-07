@@ -89,7 +89,7 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
 
     # Requests with an exact, tested action (VS Code extensions, a site in the profile in use, system info...)
     # skip the AI: it is slower and less reliable at them. See app/services/direct_tools.py.
-    direct = direct_tools.direct_plan(text, device_state_service.get_state(db, device_id))
+    direct = direct_tools.direct_plan(text, device_state_service.get_state(db, device_id), user.email)
     if direct is not None:
         result = {"type": "plan", "plan": direct[1]}
     else:

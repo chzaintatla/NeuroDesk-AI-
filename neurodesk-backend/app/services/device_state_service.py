@@ -76,7 +76,13 @@ def apply_result(db: Session, command: Command, status: str, output: str = "") -
     state = get_state(db, command.device_id)
     patch: dict = {}
 
-    if tool == "application" and action == "open" and target:
+    if tool == "application" and action == "open" and plan.get("claude"):
+        patch["open_applications"] = _remember_app(state.get("open_applications", []), "Claude")
+        patch["active_application"] = "Claude"
+        m = re.search(r"Opened Claude Code in (.+?)(?: with your prompt\.)?\s*$", output or "", re.M)
+        if m:
+            patch["claude_workspace"] = m.group(1).strip()
+    elif tool == "application" and action == "open" and target:
         patch["open_applications"] = _remember_app(state.get("open_applications", []), target)
         patch["active_application"] = target
         opened = plan.get("open_path")
@@ -132,7 +138,7 @@ def format_state(state: dict) -> str:
     if state.get("last_browser"):
         prof = state.get("last_browser_profile")
         bits.append(f"browser in use: {state['last_browser']}" + (f" (profile {prof})" if prof else ""))
-    for key, label in (("workspace", "workspace"), ("active_window", "active window"), ("open_file", "open file"),
+    for key, label in (("claude_workspace", "Claude Code folder"), ("workspace", "workspace"), ("active_window", "active window"), ("open_file", "open file"),
                        ("last_folder", "last folder opened"), ("last_file", "last file sent"),
                        ("last_url", "last site opened"), ("last_search", "last search")):
         if state.get(key):

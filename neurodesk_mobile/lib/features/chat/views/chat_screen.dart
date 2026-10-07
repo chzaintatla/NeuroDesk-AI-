@@ -12,7 +12,6 @@ import 'package:neurodesk/features/chat/conversations.dart';
 import 'package:neurodesk/features/chat/views/conversation_drawer.dart';
 import 'package:neurodesk/features/chat/views/desktop_state_sheet.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
-import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/tasks/task_screens.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:neurodesk/core/widgets/permission_actions.dart';
@@ -256,7 +255,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             return FadeSlideIn(key: ValueKey('u${msg.timestamp}$idx${msg.text.hashCode}'), offset: const Offset(36, 0), duration: kAnimFast * 1.5, child: _buildUserMessage(msg));
                           }
                           if (msg.isTask) {
-                            return FadeSlideIn(key: ValueKey('t${msg.commandId ?? idx}'), duration: kAnimFast * 1.5, child: _buildTaskMessage(msg));
+                            return FadeSlideIn(key: ValueKey('t${msg.commandId ?? idx}'), duration: kAnimFast * 1.5, child: _buildTaskMessage(msg, isLast: idx == messages.length - 1));
                           }
                           return FadeSlideIn(
                             key: ValueKey('s${msg.timestamp}$idx${msg.text.hashCode}'),
@@ -449,7 +448,37 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  Widget _buildTaskMessage(ChatMessage msg) {
+  /// What people usually do next after a task like this one (filled into the message box, not sent).
+  static List<String> followUpsFor(String? command) => ChatScreenFollowUps.forCommand(command);
+
+  Widget _followUps(ChatMessage msg) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Anything else for this task? Keep going here, or start a new chat.', style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final f in followUpsFor(msg.command))
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              label: Text(f.trim(), style: const TextStyle(fontSize: 12.5)),
+              onPressed: () {
+                _inputController.text = f;
+                _inputController.selection = TextSelection.collapsed(offset: f.length);
+              },
+            ),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            avatar: const Icon(Icons.add, size: 16),
+            label: const Text('New chat', style: TextStyle(fontSize: 12.5)),
+            onPressed: () => ref.read(conversationControllerProvider.notifier).startNew(),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _buildTaskMessage(ChatMessage msg, {bool isLast = false}) {
     final status = msg.taskStatus ?? 'Pending';
     final running = const {'Running', 'Pending', 'Queued', 'Sending'}.contains(status);
     final failed = const {'Failed', 'Cancelled', 'Denied'}.contains(status);
@@ -542,6 +571,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ),
             ),
           ],
+          if (isLast && done) _followUps(msg),
         ],
       ),
     );
@@ -599,6 +629,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               leading: Icon(
                 item['kind'] == 'search_all'
                     ? Icons.travel_explore
+                    : item['kind'] == 'folder'
+                    ? Icons.folder_zip_outlined
                     : (item.containsKey('value') && '${item['value']}'.contains('\\') ? Icons.insert_drive_file_outlined : Icons.account_circle_outlined),
                 color: AppTheme.primaryBlue,
               ),
@@ -983,5 +1015,17 @@ class _ReceivedFileTileState extends ConsumerState<_ReceivedFileTile> {
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
       ],
     );
+  }
+}
+
+/// Suggestions shown under the last finished task: what people usually do next.
+class ChatScreenFollowUps {
+  static List<String> forCommand(String? command) {
+    final c = (command ?? '').toLowerCase();
+    if (RegExp(r'vs ?code|visual studio code').hasMatch(c)) return ['Open my project folder in VS Code', 'Install the extension ', 'Open the file '];
+    if (c.contains('claude')) return ['Open this project folder in Claude', 'Ask Claude to '];
+    if (RegExp(r'chrome|edge|firefox|brave|browser|youtube|gmail|email|profile').hasMatch(c)) return ['Open YouTube on this profile', 'Open my email on this profile', 'Search for '];
+    if (RegExp(r'file|folder|zip|pdf|docx?|cv|resume').hasMatch(c)) return ['Send me the folder ', 'Find the file '];
+    return ['Show system info', 'Take a screenshot'];
   }
 }

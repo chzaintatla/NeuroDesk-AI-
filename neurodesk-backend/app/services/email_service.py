@@ -28,15 +28,19 @@ def _brevo_key() -> str:
     return (settings.BREVO_API_KEY or "").strip().strip("\"'").strip()
 
 
-def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: str) -> bool:
+def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: str,
+                    sender_name: str = "NeuroDesk AI", reply_to: str = "") -> bool:
     """Brevo transactional email over HTTPS (port 443), so it works where SMTP is blocked."""
-    body = json.dumps({
-        "sender": {"name": "NeuroDesk AI", "email": sender},
+    payload = {
+        "sender": {"name": sender_name, "email": sender},
         "to": [{"email": to_email}],
         "subject": subject,
         "textContent": text,
         "htmlContent": html,
-    }).encode()
+    }
+    if reply_to:
+        payload["replyTo"] = {"email": reply_to}
+    body = json.dumps(payload).encode()
     req = urllib.request.Request(
         "https://api.brevo.com/v3/smtp/email",
         data=body,
@@ -114,4 +118,43 @@ def send_verification_email(to_email: str, otp: str, purpose: str = "verify") ->
         return True
     except Exception as exc:  # smtplib raises many types; all mean "not sent"
         log.error("Failed to send verification email to %s: %s: %s", to_email, type(exc).__name__, exc)
+        return False
+
+
+def send_user_email(to_email: str, subject: str, body: str, from_name: str, reply_to: str) -> bool:
+    """Sends a message a signed-in user wrote, from NeuroDesk's sending address. It shows as
+    "<name> via NeuroDesk" and replies go to the user's own address. Returns True if accepted."""
+    import html as _html
+    user, password, sender = _credentials()
+    footer = f"Sent with NeuroDesk AI on behalf of {from_name} ({reply_to}). Reply to this email to answer them."
+    text = f"{body}\n\n--\n{footer}"
+    html_body = "<br>".join(_html.escape(body).splitlines())
+    html_doc = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#111827">{html_body}</div>'
+                f'<p style="color:#9ca3af;font-size:12px;margin-top:24px">{_html.escape(footer)}</p>')
+    name = f"{from_name} via NeuroDesk"[:70]
+    if settings.BREVO_API_KEY:
+        return _send_via_brevo(to_email, subject or "(no subject)", text, html_doc, sender or user or "", name, reply_to)
+    if not user or not password:
+        log.error("Email not configured; user message to %s not sent", to_email)
+        return False
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject or "(no subject)"
+    msg["From"] = f"{name} <{sender}>"
+    msg["To"] = to_email
+    msg["Reply-To"] = reply_to
+    msg.attach(MIMEText(text, "plain"))
+    msg.attach(MIMEText(html_doc, "html"))
+    try:
+        if settings.EMAIL_PORT == 465:
+            with smtplib.SMTP_SSL(settings.EMAIL_HOST, 465, timeout=_TIMEOUT_SECONDS, context=ssl.create_default_context()) as server:
+                server.login(user, password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.EMAIL_HOST, settings.EMAIL_PORT, timeout=_TIMEOUT_SECONDS) as server:
+                server.starttls(context=ssl.create_default_context())
+                server.login(user, password)
+                server.send_message(msg)
+        return True
+    except Exception as exc:
+        log.error("Failed to send a user's email to %s: %s: %s", to_email, type(exc).__name__, exc)
         return False

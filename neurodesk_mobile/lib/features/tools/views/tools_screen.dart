@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
+import 'package:neurodesk/features/files/pc_files_screen.dart';
+import 'package:neurodesk/features/tools/services/device_actions.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -38,6 +40,7 @@ const Map<String, IconData> _icons = {
   'find_in_page': Icons.find_in_page_outlined,
   'settings_power': Icons.settings_power,
   'folder': Icons.folder_outlined,
+  'send': Icons.send_rounded,
 };
 
 String _errorOf(Object e, String fallback) {
@@ -127,8 +130,8 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
   }
 
   List<_ToolCard> _cards() => [
-        _ToolCard('File Operations', 'Create, move, delete files', 'files', Icons.folder_rounded, const [Color(0xFF34D399), Color(0xFF059669)],
-            (c) => _openGroup(c, _view('files', label: 'File Operations', description: 'Open folders, list and find files'))),
+        _ToolCard('File Operations', 'Browse your PC, send files', 'files', Icons.folder_rounded, const [Color(0xFF34D399), Color(0xFF059669)],
+            (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const PcFilesScreen()))),
         _ToolCard('App Control', 'Open, close, control apps', 'apps', Icons.apps_rounded, const [Color(0xFFFBBF24), Color(0xFFF97316)],
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen()))),
         _ToolCard('Web Automation', 'Browse, search, extract data', 'web', Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)],
@@ -260,6 +263,14 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
   }
 }
 
+const _choiceLabels = {
+  'neurodesk': 'NeuroDesk mail (sends now, no PC needed)',
+  'gmail': 'Gmail in my browser (from my own address)',
+  'outlook': 'Outlook on my PC (from my own address)',
+};
+
+String _choiceLabel(String o) => _choiceLabels[o] ?? (o.isEmpty ? o : o[0].toUpperCase() + o.substring(1));
+
 class ActionsScreen extends StatefulWidget {
   final Map<String, dynamic> group;
   const ActionsScreen({super.key, required this.group});
@@ -287,30 +298,18 @@ class _ActionsScreenState extends State<ActionsScreen> {
       return;
     }
     setState(() => _runningId = action['id'] as String);
-    try {
-      final res = await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action['id'], 'params': values});
-      if (!mounted) return;
-      final status = (res.data['status'] as String?) ?? 'pending';
-      final label = res.data['label'] as String? ?? action['label'] as String;
-      showStatusSnackBar(
-        context,
-        status == 'awaiting_permission'
-            ? '"$label" is waiting for your approval in Chat.'
-            : status == 'denied'
-                ? '"$label" was blocked by your permission settings.'
-                : 'Sent to your PC: $label',
-        kind: status == 'denied' ? StatusKind.failed : StatusKind.success,
-      );
-    } catch (e) {
-      if (mounted) showStatusSnackBar(context, _errorOf(e, 'Could not run that action'), kind: StatusKind.failed);
-    } finally {
-      if (mounted) setState(() => _runningId = null);
-    }
+    // wait for the real outcome (asking for approval right here if needed), then say what happened
+    final outcome = await runActionAndWait(context, action['id'] as String, values);
+    if (!mounted) return;
+    setState(() => _runningId = null);
+    final text = outcome.ok ? (outcome.message.isEmpty ? 'Done: ${action['label']}' : outcome.message) : outcome.message;
+    showStatusSnackBar(context, text, kind: outcome.ok ? StatusKind.success : StatusKind.failed);
   }
 
   Future<Map<String, String>?> _askForValues(Map<String, dynamic> action, List<Map<String, dynamic>> params) {
     final controllers = {for (final p in params) p['name'] as String: TextEditingController()};
     final choices = <String, String>{for (final p in params) if (p['type'] == 'choice') p['name'] as String: (p['options'] as List).first as String};
+    final missing = <String>{};
     return showModalBottomSheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
@@ -324,9 +323,10 @@ class _ActionsScreenState extends State<ActionsScreen> {
             for (final p in params) ...[
               if (p['type'] == 'choice')
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   value: choices[p['name']],
                   decoration: InputDecoration(labelText: p['label'] as String),
-                  items: [for (final o in (p['options'] as List)) DropdownMenuItem(value: o as String, child: Text(o[0].toUpperCase() + o.substring(1)))],
+                  items: [for (final o in (p['options'] as List)) DropdownMenuItem(value: o as String, child: Text(_choiceLabel(o)))],
                   onChanged: (v) => setLocal(() => choices[p['name'] as String] = v!),
                 )
               else
@@ -335,17 +335,30 @@ class _ActionsScreenState extends State<ActionsScreen> {
                   autofocus: p == params.first,
                   minLines: p['multiline'] == true ? 3 : 1,
                   maxLines: p['multiline'] == true ? 6 : 1,
-                  decoration: InputDecoration(labelText: p['label'] as String, hintText: p['placeholder'] as String?),
+                  keyboardType: p['name'] == 'to' ? TextInputType.emailAddress : null,
+                  onChanged: (_) => setLocal(() => missing.remove(p['name'])),
+                  decoration: InputDecoration(
+                    labelText: '${p['label']}${p['required'] == true ? ' *' : ''}',
+                    hintText: p['placeholder'] as String?,
+                    errorText: missing.contains(p['name']) ? 'Required' : null,
+                  ),
                 ),
               const SizedBox(height: 14),
             ],
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, {
-                  for (final p in params) p['name'] as String: p['type'] == 'choice' ? choices[p['name']]! : controllers[p['name']]!.text.trim(),
-                }),
-                child: const Text('Run on my PC', style: TextStyle(fontWeight: FontWeight.bold)),
+                onPressed: () {
+                  final empty = {for (final p in params) if (p['required'] == true && p['type'] != 'choice' && controllers[p['name']]!.text.trim().isEmpty) p['name'] as String};
+                  if (empty.isNotEmpty) {
+                    setLocal(() => missing.addAll(empty));
+                    return;
+                  }
+                  Navigator.pop(ctx, {
+                    for (final p in params) p['name'] as String: p['type'] == 'choice' ? choices[p['name']]! : controllers[p['name']]!.text.trim(),
+                  });
+                },
+                child: Text(action['id'] == 'mail_send' ? (choices['via'] == 'neurodesk' ? 'Send email' : 'Send from my PC') : 'Run on my PC', style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
             ),
           ]),

@@ -392,7 +392,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       text = 'Sent to your PC (task #$commandId)';
     }
     _upsertTask(commandId, text: prompt == null ? text : "On it! $prompt", status: status, output: output, command: prompt);
-    if (buffered != null) _afterFlowResult(commandId, status);
+    if (buffered != null) _afterFlowResult(commandId, status, buffered['output'] ?? '');
   }
 
   // ---------------------------------------------------------------- guided flows
@@ -401,7 +401,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   /// Starts a quick action on the PC and gives it a card. Returns the command id, or null on failure.
   Future<int?> _runAction(int deviceId, String action, Map<String, dynamic> params,
-      {Map<String, dynamic>? flow, ChatMessage? placeholder, String? prompt}) async {
+      {Map<String, dynamic>? flow, ChatMessage? placeholder, String? prompt, bool savePrompt = false}) async {
     try {
       final conversationId = ref.read(conversationControllerProvider).activeId;
       final res = await apiClient.post('/actions/run', body: {
@@ -409,7 +409,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
         'action': action,
         'params': params,
         if (conversationId != null) 'conversation_id': conversationId,
-        if (conversationId != null && flow != null && flow['step'] == 'list' && prompt != null) 'prompt': prompt, // the user's own words, saved with the chat
+        if (conversationId != null && prompt != null && (savePrompt || (flow != null && flow['step'] == 'list'))) 'prompt': prompt, // the user's own words, saved with the chat
       });
       final commandId = res.data['command_id'] as int;
       if (flow != null) _flows[commandId] = flow;
@@ -436,8 +436,30 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   /// Turns a finished search / profile-list result into a pick-one list on the card.
   ({String status, String output, String? text}) _flowView(int commandId, String status, String output) {
     final flow = _flows[commandId];
+    if (flow != null && flow['step'] == 'zip' && status == 'Completed') {
+      // the zip is ready; the next step sends it (see _afterFlowResult)
+      final first = output.split('\n').map((l) => l.trim()).firstWhere((l) => l.isNotEmpty && !l.startsWith('ZIP:'), orElse: () => 'Zipped.');
+      return (status: 'Running', output: '', text: '$first. Sending the zip to your phone...');
+    }
     if (flow == null || flow['step'] != 'list' || status != 'Completed') return (status: status, output: output, text: null);
     final lines = output.split('\n').map((l) => l.trim()).where((l) => l.contains('|')).toList();
+    if (flow['flow'] == 'find_folder') {
+      final folders = <Map<String, String>>[];
+      for (final l in lines) {
+        final p = l.split('|');
+        if (p.length < 3) continue;
+        final path = p[0];
+        final cut = path.lastIndexOf('\\');
+        folders.add({'label': cut >= 0 ? path.substring(cut + 1) : path, 'sub': '${p[1]} items · ${p[2]}\n$path', 'value': path, 'kind': 'folder'});
+      }
+      final q = flow['query'];
+      if (folders.isEmpty) return (status: 'Completed', output: '', text: 'No folder matching “$q” was found on your PC.');
+      return (
+        status: 'Choose',
+        output: '__choices:${jsonEncode({'commandId': commandId, 'items': folders})}',
+        text: folders.length == 1 ? 'I found 1 folder matching “$q”. Tap it to zip it and send it here.' : 'I found ${folders.length} folders matching “$q”. Tap the one to zip and send.',
+      );
+    }
     final isFile = flow['flow'] == 'find_file';
     final items = <Map<String, String>>[];
     for (final l in lines) {
@@ -482,14 +504,52 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   }
 
   /// A single profile needs no question: open it straight away.
-  void _afterFlowResult(int commandId, String status) {
+  void _afterFlowResult(int commandId, String status, [String output = '']) {
     final flow = _flows[commandId];
+    if (flow != null && flow['step'] == 'zip' && status == 'Running') {
+      if (flow['sent'] == true) return; // a late duplicate result must not send the zip twice
+      final m = RegExp(r'^ZIP:(.+)\|(\d+)\s*$', multiLine: true).firstMatch(output);
+      if (m != null) {
+        flow['sent'] = true;
+        Future.microtask(() => _sendZip(commandId, m.group(1)!.trim()));
+      }
+      return;
+    }
     if (flow == null || flow['step'] != 'list' || flow['flow'] != 'browser_profile' || status != 'Running') return;
     final out = _lastProfileList.remove(commandId);
     if (out != null) Future.microtask(() => _openProfile(commandId, out));
   }
 
   final Map<int, String> _lastProfileList = {};
+
+  Future<void> _sendZip(int zipCommandId, String zipPath) async {
+    final deviceId = (await SharedPreferences.getInstance()).getInt('paired_device_id');
+    if (deviceId == null) return;
+    final id = await _runAction(deviceId, 'file_send', {'path': zipPath}, flow: {'step': 'send', 'flow': 'find_folder'});
+    if (id != null) {
+      final i = _indexOfCommand(zipCommandId);
+      if (i != -1) _upsertTask(zipCommandId, text: state[i].text.replaceFirst('Sending the zip to your phone...', 'Sent the zip below.'), status: 'Completed', output: '');
+    }
+  }
+
+  /// From the PC file browser: send one file into the chat.
+  Future<void> sendPcFile(String path) => _sendFromBrowser('Send me ${path.split('\\').last}', 'file_send', {'path': path}, {'step': 'send', 'flow': 'find_file'});
+
+  /// From the PC file browser: zip a folder and send the zip into the chat.
+  Future<void> sendPcFolder(String path) => _sendFromBrowser('Send me the ${path.split('\\').where((x) => x.isNotEmpty).last} folder', 'folder_zip', {'path': path}, {'step': 'zip', 'flow': 'find_folder'});
+
+  Future<void> _sendFromBrowser(String userText, String action, Map<String, dynamic> params, Map<String, dynamic> flow) async {
+    final deviceId = (await SharedPreferences.getInstance()).getInt('paired_device_id');
+    if (deviceId == null) {
+      addMessage(ChatMessage(text: 'No PC is paired yet. Pair your desktop first.', isUser: false, timestamp: _timeStr()));
+      return;
+    }
+    addMessage(ChatMessage(text: userText, isUser: true, timestamp: _timeStr()));
+    try {
+      await ref.read(conversationControllerProvider.notifier).ensureActive();
+    } catch (_) {}
+    await _runAction(deviceId, action, params, flow: flow, prompt: userText, savePrompt: true);
+  }
 
   Future<void> _openProfile(int listCommandId, String profileDir) async {
     final flow = _flows[listCommandId];
@@ -514,6 +574,9 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       _upsertTask(commandId, text: 'Searching your whole PC...', status: 'Resolved', output: '');
       await _runAction(deviceId, 'file_search', {'query': '${flow['query']}', 'folder': 'all'},
           flow: {...flow, 'folder': 'all', 'step': 'list'});
+    } else if (flow['flow'] == 'find_folder') {
+      _upsertTask(commandId, text: 'You picked the $label folder', status: 'Resolved', output: '');
+      await _runAction(deviceId, 'folder_zip', {'path': value}, flow: {'step': 'zip', 'flow': 'find_folder'});
     } else if (flow['flow'] == 'find_file') {
       _upsertTask(commandId, text: 'You picked $label', status: 'Resolved', output: '');
       await _runAction(deviceId, 'file_send', {'path': value}, flow: {'step': 'send', 'flow': 'find_file'});
@@ -572,7 +635,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     final next = [...state];
     next[i] = state[i].copyWith(text: v.text, taskStatus: v.status, taskOutput: v.output);
     state = next;
-    if (commandId != null) _afterFlowResult(commandId, v.status);
+    if (commandId != null) _afterFlowResult(commandId, v.status, output);
   }
 
   void updateLastTaskStatus(String status, String output, {int? commandId}) => updateTaskStatus(commandId, status, output);

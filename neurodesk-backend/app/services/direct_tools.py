@@ -63,7 +63,41 @@ def _build(action: str, params: dict):
         return None
 
 
-def direct_plan(text: str, state: Optional[dict] = None) -> Optional[tuple]:
+_CLAUDE = re.compile(r"\bclaude(?:\s+(?:code|app|ai|desktop))?\b", re.I)
+_OPEN_CLAUDE = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+claude(?:\s+(?:code|app|ai|desktop))?\s*$", re.I)
+_IN_CLAUDE = re.compile(r"^\s*(?:please\s+)?(?:select\s+.+?\s+and\s+)?open\s+(?:up\s+)?(?:it\s+)?(.*?)\s*(?:in|with|on|using)\s+claude(?:\s+(?:code|app|ai|desktop))?\s*$", re.I)
+_CLAUDE_IN = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+claude(?:\s+(?:code|app|ai))?\s+(?:in|at|on|for|with)\s+(.+?)\s*$", re.I)
+_PROMPT = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:ask|tell)\s+claude\s+(?:to\s+)?|(?:give|send)\s+(?:claude\s+)?(?:this\s+|the\s+|a\s+)?prompt\s*(?:to\s+claude)?\s*[:,-]?\s*|prompt\s+claude\s*[:,-]?\s*|in\s+claude\s*[,:]\s*|claude\s*[,:]\s*)(.+)$",
+    re.I | re.S,
+)
+_THIS_PLACE = re.compile(r"^(?:this|that|the|same|current|my)?\s*(?:same\s+)?(?:project|folder|workspace|repo|directory)?(?:\s+folder)?$", re.I)
+
+
+def _place_from_state(state: dict) -> str:
+    return str(state.get("claude_workspace") or state.get("workspace") or state.get("last_folder") or "")
+
+
+def _claude_plan(t: str, state: dict):
+    if not _CLAUDE.search(t):
+        return None
+    m = _PROMPT.match(t)
+    if m and m.group(1).strip():
+        return _build("claude_open", {"target": _place_from_state(state), "prompt": m.group(1).strip()})
+    if _OPEN_CLAUDE.match(t):
+        return _build("claude_open", {})
+    m = _IN_CLAUDE.match(t) or _CLAUDE_IN.match(t)
+    if m:
+        raw = m.group(1).strip(" .")
+        target = " ".join(_TARGET_WORDS.sub(" ", raw).split())
+        if not target or _THIS_PLACE.match(raw):
+            # "select this project folder and open in claude": the folder in use
+            target = _place_from_state(state)
+        return _build("claude_open", {"target": target} if target else {})
+    return None
+
+
+def direct_plan(text: str, state: Optional[dict] = None, user_email: str = "") -> Optional[tuple]:
     state = state or {}
     t = _norm(text)
     if not t or len(t) > 300:
@@ -94,6 +128,11 @@ def direct_plan(text: str, state: Optional[dict] = None) -> Optional[tuple]:
         if m and m.group(1).strip():
             return _build("vscode_open", {"target": " ".join(_TARGET_WORDS.sub(" ", m.group(1)).split())})
 
+    # ---------------- Claude: open it, open a folder in it, give it a prompt
+    claude = _claude_plan(t, state)
+    if claude is not None:
+        return claude
+
     # ---------------- system information (answered on the PC; never an empty plan)
     if _SYSINFO.search(t):
         return _build("sys_info", {})
@@ -101,6 +140,8 @@ def direct_plan(text: str, state: Optional[dict] = None) -> Optional[tuple]:
     # ---------------- a site in a browser
     if _OPEN_VERB.search(t):
         url = flows.url_in(t)
+        if url == flows.WEBMAIL:
+            url = flows.webmail_url(user_email)
         named = flows._BROWSER_RE.search(t)
         browser = flows._BROWSER_KEY[named.group(1).lower()] if named else None
         same_profile = flows.profile_reference(t) or bool(re.search(r"\b(this|that|same|current)\s+(browser|window|chrome|edge|firefox|brave)\b", t, re.I))

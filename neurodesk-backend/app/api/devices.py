@@ -184,7 +184,7 @@ def _inventory_to_out(row: SystemInventory, apps: list) -> SystemInventoryOut:
     )
 
 
-_STATE_KEYS = {"active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url"}
+_STATE_KEYS = {"claude_workspace", "active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url"}
 
 
 @router.get("/{id}/state")

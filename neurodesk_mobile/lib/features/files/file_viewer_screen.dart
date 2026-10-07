@@ -1,7 +1,10 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_file_dialog/flutter_file_dialog.dart';
+import 'package:gal/gal.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:neurodesk/core/animations.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/files/office_text.dart';
@@ -49,6 +52,31 @@ class FileViewerScreen extends StatelessWidget {
   final String name;
   const FileViewerScreen({super.key, required this.path, required this.name});
 
+  static const _videoExt = {'mp4', 'mov', 'mkv', 'avi', '3gp', 'webm', 'm4v'};
+
+  bool get _isVideo => _videoExt.contains(name.contains('.') ? name.split('.').last.toLowerCase() : '');
+
+  /// Photos and videos go to the gallery (a "NeuroDesk" album); anything else is saved where the user picks.
+  Future<void> _save(BuildContext context) async {
+    try {
+      if (kindOfFile(name) == FileKind.image || _isVideo) {
+        if (!await Gal.hasAccess(toAlbum: true) && !await Gal.requestAccess(toAlbum: true)) {
+          if (context.mounted) showStatusSnackBar(context, 'Allow NeuroDesk to add photos to your gallery, then try again.', kind: StatusKind.failed);
+          return;
+        }
+        _isVideo ? await Gal.putVideo(path, album: 'NeuroDesk') : await Gal.putImage(path, album: 'NeuroDesk');
+        if (context.mounted) showStatusSnackBar(context, 'Saved to your gallery, in the NeuroDesk album.');
+      } else {
+        final saved = await FlutterFileDialog.saveFile(params: SaveFileDialogParams(sourceFilePath: path, fileName: name));
+        if (saved != null && context.mounted) showStatusSnackBar(context, 'Saved $name.');
+      }
+    } on GalException catch (e) {
+      if (context.mounted) showStatusSnackBar(context, e.type.message, kind: StatusKind.failed);
+    } catch (_) {
+      if (context.mounted) showStatusSnackBar(context, 'Could not save the file.', kind: StatusKind.failed);
+    }
+  }
+
   Future<void> _openExternally(BuildContext context) async {
     final r = await OpenFilex.open(path);
     if (r.type != ResultType.done && context.mounted) {
@@ -64,6 +92,13 @@ class FileViewerScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
         actions: [
+          Builder(
+            builder: (context) => IconButton(
+              tooltip: kindOfFile(name) == FileKind.image || _isVideo ? 'Save to gallery' : 'Save to phone',
+              icon: Icon(kindOfFile(name) == FileKind.image || _isVideo ? Icons.add_photo_alternate_outlined : Icons.download_outlined),
+              onPressed: () => _save(context),
+            ),
+          ),
           IconButton(tooltip: 'Open with another app', icon: const Icon(Icons.open_in_new), onPressed: () => _openExternally(context)),
         ],
       ),
@@ -146,6 +181,15 @@ class FileViewerScreen extends StatelessWidget {
               const Text('This file type cannot be previewed inside the app.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
               const SizedBox(height: 24),
               SizedBox(width: double.infinity, child: ElevatedButton.icon(icon: const Icon(Icons.open_in_new), label: const Text('Open with another app'), onPressed: () => _openExternally(context))),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: Icon(_isVideo ? Icons.add_photo_alternate_outlined : Icons.download_outlined),
+                  label: Text(_isVideo ? 'Save to gallery' : 'Save to phone'),
+                  onPressed: () => _save(context),
+                ),
+              ),
             ]),
           ),
         );

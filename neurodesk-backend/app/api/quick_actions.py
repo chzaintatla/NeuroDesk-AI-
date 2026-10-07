@@ -5,18 +5,24 @@ fixed template: the user only ever supplies *values* (a search phrase, an email 
 choice), which are validated and URL-encoded, never PowerShell. Each action goes through the same
 Permission Engine, queue and audit trail as a typed command (see dispatch_service.create_and_dispatch).
 """
+import json
 import re
+from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
-from app.database.models import Device, User
-from app.services.dispatch_service import create_and_dispatch
-from app.services import conversation_service
+from app.database.models import Command, Device, TaskExecution, User
+from app.services import conversation_service, email_service
+from app.services.dispatch_service import create_and_dispatch, finish_in_conversation
+from app.services.event_service import emit_event
+from app.websocket.manager import manager
+from app.websocket.protocol import build_message
 
 router = APIRouter(prefix="/actions", tags=["Quick Actions"])
 
@@ -433,6 +439,23 @@ def _vscode_list(p):
     return "List VS Code extensions", _plan("application", "list", "vscode extensions", script)
 
 
+# Sets $path from $t: an existing full path, else the first folder (then file) with exactly that name under the
+# user's folders and the other drives. Build / dependency folders are skipped.
+_FIND_PATH = (
+    "$path = $null; "
+    "if ((Split-Path $t -IsAbsolute) -and (Test-Path -LiteralPath $t)) { $path = $t } else { "
+    "$roots = @(\"$env:USERPROFILE\\Desktop\", \"$env:USERPROFILE\\Documents\", \"$env:USERPROFILE\\Downloads\", \"$env:USERPROFILE\\source\", \"$env:USERPROFILE\\Projects\", $env:USERPROFILE) "
+    "+ @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -ne 'C:\\' } | ForEach-Object { $_.Root }); "
+    "$skip = '\\\\(node_modules|\\.git|AppData|\\.venv|venv|build|dist|\\.dart_tool)(\\\\|$)'; "
+    "foreach ($r in $roots) { if (-not $path -and $r -and (Test-Path -LiteralPath $r)) { "
+    "$hit = Get-ChildItem -LiteralPath $r -Directory -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $t -and $_.FullName -notmatch $skip } | Select-Object -First 1; "
+    "if ($hit) { $path = $hit.FullName } } }; "
+    "if (-not $path) { foreach ($r in $roots) { if (-not $path -and $r -and (Test-Path -LiteralPath $r)) { "
+    "$hit = Get-ChildItem -LiteralPath $r -File -Recurse -Depth 4 -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $t -and $_.FullName -notmatch $skip } | Select-Object -First 1; "
+    "if ($hit) { $path = $hit.FullName } } } } }; "
+    "if (-not $path) { throw ('Could not find a folder or file called \"' + $t + '\".') }; "
+)
+
 _TARGET_OK = re.compile(r"[A-Za-z]:\\[^<>\"|?*\r\n\t]{0,400}|[A-Za-z0-9 ._()\-]{1,80}")
 
 
@@ -443,24 +466,189 @@ def _vscode_open(p):
         raise HTTPException(status_code=400, detail="Say which folder or file to open")
     script = (
         _FIND_CODE
-        + f"$t = {_ps_str(target)}; $path = $null; "
-        "if ((Split-Path $t -IsAbsolute) -and (Test-Path -LiteralPath $t)) { $path = $t } else { "
-        "$roots = @(\"$env:USERPROFILE\\Desktop\", \"$env:USERPROFILE\\Documents\", \"$env:USERPROFILE\\Downloads\", \"$env:USERPROFILE\\source\", \"$env:USERPROFILE\\Projects\", $env:USERPROFILE) "
-        "+ @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -ne 'C:\\' } | ForEach-Object { $_.Root }); "
-        "$skip = '\\\\(node_modules|\\.git|AppData|\\.venv|venv|build|dist|\\.dart_tool)(\\\\|$)'; "
-        "foreach ($r in $roots) { if (-not $path -and $r -and (Test-Path -LiteralPath $r)) { "
-        "$hit = Get-ChildItem -LiteralPath $r -Directory -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $t -and $_.FullName -notmatch $skip } | Select-Object -First 1; "
-        "if ($hit) { $path = $hit.FullName } } }; "
-        "if (-not $path) { foreach ($r in $roots) { if (-not $path -and $r -and (Test-Path -LiteralPath $r)) { "
-        "$hit = Get-ChildItem -LiteralPath $r -File -Recurse -Depth 4 -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $t -and $_.FullName -notmatch $skip } | Select-Object -First 1; "
-        "if ($hit) { $path = $hit.FullName } } } } }; "
-        "if (-not $path) { throw ('Could not find a folder or file called \"' + $t + '\".') }; "
-        "if (Test-Path -LiteralPath $path -PathType Leaf) { & $code -r $path } else { & $code $path }; "
+        + f"$t = {_ps_str(target)}; " + _FIND_PATH
+        + "if (Test-Path -LiteralPath $path -PathType Leaf) { & $code -r $path } else { & $code $path }; "
         "'Opened ' + $path + ' in VS Code.'"
     )
     plan = _plan("application", "open", "Visual Studio Code", script)
     plan["open_path"] = target
     return f"Open {target} in VS Code", plan
+
+
+_DIR_PATH_OK = re.compile(r'[A-Za-z]:\\(?:[^<>:"|?*\r\n\t]{0,400})')
+
+
+def _dir_list(p):
+    """The PC's folders, like a file manager. No path: the usual folders and every drive.
+    Each line: kind|name|full path|size in bytes|modified (kind = place, drive, folder or file)."""
+    path = (p.get("path") or "").strip()
+    if path and not _DIR_PATH_OK.fullmatch(path):
+        raise HTTPException(status_code=400, detail="That is not a folder on the PC")
+    if not path:
+        script = (
+            _KNOWN_FOLDERS
+            + "foreach ($k in @('desktop','documents','downloads','pictures','music','videos')) { $v = $F[$k]; "
+            "if ($v -and (Test-Path -LiteralPath $v)) { 'place|' + (Split-Path $v -Leaf) + '|' + $v + '||' } }; "
+            "Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -ne $null -or $_.Free -ne $null } | ForEach-Object { "
+            "$label = $_.Name + ':'; try { $vol = Get-Volume -DriveLetter $_.Name -ErrorAction Stop; if ($vol.FileSystemLabel) { $label = $vol.FileSystemLabel + ' (' + $_.Name + ':)' } } catch {}; "
+            "'drive|' + $label + '|' + $_.Root + '|' + [int64]($_.Free) + '|' + [int64]($_.Used + $_.Free) }"
+        )
+        return "List the PC's folders", _plan("file", "list", "This PC", script)
+    script = (
+        f"$p = {_ps_str(path)}; if (-not (Test-Path -LiteralPath $p -PathType Container)) {{ throw 'That folder does not exist any more.' }}; "
+        "$items = Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::Hidden) -and -not ($_.Attributes -band [IO.FileAttributes]::System) }; "
+        "$items | Where-Object { $_.PSIsContainer } | Sort-Object Name | Select-Object -First 300 | ForEach-Object { 'folder|' + $_.Name + '|' + $_.FullName + '||' + $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm') }; "
+        "$items | Where-Object { -not $_.PSIsContainer } | Sort-Object Name | Select-Object -First 500 | ForEach-Object { 'file|' + $_.Name + '|' + $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm') }"
+    )
+    return f"List {path[-60:]}", _plan("file", "list", path, script)
+
+
+def _folder_search(p):
+    """Folders whose name matches, across the whole PC. Each line: full path|items inside|modified."""
+    query = (p.get("query") or "").strip()
+    if len(query) < 2 or len(query) > 100 or _QUERY_BAD.search(query):
+        raise HTTPException(status_code=400, detail="Enter a folder name to look for")
+    full, words, _ = search_terms(query)
+    if not words:
+        raise HTTPException(status_code=400, detail="Enter a folder name to look for")
+    token_list = ", ".join(_ps_str(w) for w in words)
+    script = (
+        f"$full = {_ps_str(full)}; $tokens = @({token_list}); $need = [Math]::Max(1, [Math]::Ceiling($tokens.Count / 2)); "
+        "$roots = @($env:USERPROFILE) + @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -ne 'C:\\' } | ForEach-Object { $_.Root }); "
+        "$skip = '\\\\(node_modules|\\.[^\\\\]+|AppData|venv|build|dist|obj|bin|\\$Recycle\\.Bin)(\\\\|$)'; "
+        "$hits = foreach ($r in $roots) { if ($r -and (Test-Path -LiteralPath $r)) { "
+        "Get-ChildItem -LiteralPath $r -Directory -Recurse -Depth 5 -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $skip } | ForEach-Object { "
+        "$n = $_.Name.ToLower(); $w = $n -split '[\\s_\\-.()\\[\\]]+'; $s = 0; "
+        "foreach ($t in $tokens) { if ($w | Where-Object { $_.StartsWith($t) }) { $s++ } }; "
+        "if ($s -ge $need) { $e = 0; if ($n -eq $full) { $e = 2 } elseif ($n.Contains($full)) { $e = 1 }; "
+        "[pscustomobject]@{ P = $_.FullName; E = $e; S = $s; M = $_.LastWriteTime } } } } }; "
+        "$hits | Sort-Object P -Unique | Sort-Object @{ Expression = 'E'; Descending = $true }, @{ Expression = 'S'; Descending = $true }, @{ Expression = 'M'; Descending = $true } "
+        "| Select-Object -First 12 | ForEach-Object { $c = @(Get-ChildItem -LiteralPath $_.P -Force -ErrorAction SilentlyContinue).Count; "
+        "$_.P + '|' + $c + '|' + $_.M.ToString('yyyy-MM-dd HH:mm') }"
+    )
+    return f"Search for the folder {query}", _plan("file", "search", query, script)
+
+
+MAX_ZIP_SOURCE_MB = 1024
+MAX_ZIP_MB = 100  # the most the PC can send to the phone
+
+
+def _folder_zip(p):
+    """Zips a folder into the PC's temp folder. The last line is  ZIP:<zip path>|<bytes>  so the phone can ask
+    for that file next."""
+    path = (p.get("path") or "").strip()
+    if not _DIR_PATH_OK.fullmatch(path) or len(path) <= 3:
+        raise HTTPException(status_code=400, detail="That is not a folder that can be zipped")
+    script = (
+        f"$src = {_ps_str(path)}; if (-not (Test-Path -LiteralPath $src -PathType Container)) {{ throw 'That folder does not exist.' }}; "
+        "$files = Get-ChildItem -LiteralPath $src -Recurse -File -Force -ErrorAction SilentlyContinue; "
+        "if (-not $files) { throw 'That folder is empty.' }; "
+        "$total = ($files | Measure-Object Length -Sum).Sum; "
+        f"if ($total -gt {MAX_ZIP_SOURCE_MB}MB) {{ throw ('That folder is ' + [math]::Round($total / 1MB) + ' MB; folders over {MAX_ZIP_SOURCE_MB} MB are too big to send.') }}; "
+        "$dir = Join-Path $env:TEMP 'NeuroDesk'; New-Item -ItemType Directory -Path $dir -Force | Out-Null; "
+        "$name = (Split-Path $src -Leaf) -replace '[^A-Za-z0-9 ._()-]', '_'; "
+        "$zip = Join-Path $dir ($name + '.zip'); if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }; "
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+        "[IO.Compression.ZipFile]::CreateFromDirectory($src, $zip, [IO.Compression.CompressionLevel]::Optimal, $true); "
+        "$size = (Get-Item -LiteralPath $zip).Length; "
+        f"if ($size -gt {MAX_ZIP_MB}MB) {{ throw ('The zip is ' + [math]::Round($size / 1MB) + ' MB; the most that can be sent is {MAX_ZIP_MB} MB.') }}; "
+        "'Zipped ' + $files.Count + ' files from ' + $src; 'ZIP:' + $zip + '|' + $size"
+    )
+    return f"Zip the folder {path.rstrip(chr(92)).rsplit(chr(92), 1)[-1]}", _plan("file", "zip", path, script)
+
+
+# ------------------------------------------------------------ email: send it, do not just open a compose window
+MAIL_VIA = ("neurodesk", "gmail", "outlook")
+
+
+def _mail_fields(p):
+    to = (p.get("to") or "").strip()
+    if not _EMAIL_OK.fullmatch(to):
+        raise HTTPException(status_code=400, detail="Enter a valid email address")
+    subject = (p.get("subject") or "").strip()[:200]
+    body = (p.get("body") or "").strip()[:5000]
+    if not subject and not body:
+        raise HTTPException(status_code=400, detail="Write a subject or a message")
+    via = (p.get("via") or "neurodesk").strip().lower()
+    if via not in MAIL_VIA:
+        raise HTTPException(status_code=400, detail="Choose how to send it")
+    return to, subject, body, via
+
+
+def _mail_send(p):
+    """gmail: opens Gmail's compose in the browser and presses Send (Ctrl+Enter) once it has loaded.
+    outlook: sends through Outlook on the PC. neurodesk: sent by the server (see run_action), not by the PC."""
+    to, subject, body, via = _mail_fields(p)
+    if via == "outlook":
+        script = (
+            "try { $o = New-Object -ComObject Outlook.Application } catch { throw 'Outlook is not set up on this PC. Choose Gmail or NeuroDesk mail instead.' }; "
+            f"$m = $o.CreateItem(0); $m.To = {_ps_str(to)}; $m.Subject = {_ps_str(subject)}; $m.Body = {_ps_str(body)}; $m.Send(); "
+            f"'Sent the email to ' + {_ps_str(to)} + ' from Outlook.'"
+        )
+        plan = _plan("email", "send", to, script)
+    else:  # gmail
+        url = f"https://mail.google.com/mail/?view=cm&fs=1&to={_enc(to)}&su={_enc(subject, 200)}&body={_enc(body, 2000)}"
+        script = (
+            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName Microsoft.VisualBasic; "
+            + _start(url) + "; "
+            "$w = $null; for ($i = 0; $i -lt 40 -and -not $w; $i++) { Start-Sleep -Milliseconds 500; "
+            "$w = Get-Process | Where-Object { $_.MainWindowTitle -match 'Gmail|Compose|Inbox' } | Select-Object -First 1 }; "
+            "if (-not $w) { throw 'Gmail did not open. Make sure you are signed in to Gmail in your browser.' }; "
+            "if ($w.MainWindowTitle -match 'Sign in|Google Accounts') { throw 'Gmail asks you to sign in first.' }; "
+            "Start-Sleep -Seconds 4; [Microsoft.VisualBasic.Interaction]::AppActivate($w.Id) | Out-Null; Start-Sleep -Milliseconds 600; "
+            "[System.Windows.Forms.SendKeys]::SendWait('^{ENTER}'); Start-Sleep -Seconds 3; "
+            "$after = (Get-Process -Id $w.Id -ErrorAction SilentlyContinue).MainWindowTitle; "
+            f"'Pressed Send in Gmail for the email to ' + {_ps_str(to)} + '. Check Gmail if you want to be sure it went.'"
+        )
+        plan = _plan("email", "send", to, script)
+    plan["ask_first"] = True  # sending mail on the user's behalf always gets a question
+    plan["via"] = via
+    return f"Send an email to {to}", plan
+
+
+_PROMPT_BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _claude_open(p):
+    """Opens Claude. With a folder: Claude Code (the `claude` command) in that folder, in a new terminal window.
+    With a prompt: Claude Code starts on that prompt. Without Claude Code installed, the Claude app opens and the
+    prompt is put on the clipboard to paste."""
+    target = (p.get("target") or "").strip().strip("\"'")
+    prompt = (p.get("prompt") or "").strip()
+    if target and not _TARGET_OK.fullmatch(target):
+        raise HTTPException(status_code=400, detail="Say which folder to open")
+    if len(prompt) > 4000 or _PROMPT_BAD.search(prompt):
+        raise HTTPException(status_code=400, detail="That prompt is too long")
+    script = "$path = $null; "
+    if target:
+        script += f"$t = {_ps_str(target)}; " + _FIND_PATH + "if (Test-Path -LiteralPath $path -PathType Leaf) { $path = Split-Path $path -Parent }; "
+    script += (
+        "$cli = Get-Command claude -ErrorAction SilentlyContinue; "
+        "if (-not $cli) { foreach ($c in @(\"$env:USERPROFILE\\.local\\bin\\claude.exe\", \"$env:APPDATA\\npm\\claude.cmd\")) { if (Test-Path -LiteralPath $c) { $cli = $c } } }; "
+    )
+    if prompt:
+        # the prompt goes through a file: it is read as one argument, never run as code
+        script += (
+            "$dir = Join-Path $env:TEMP 'NeuroDesk'; New-Item -ItemType Directory -Path $dir -Force | Out-Null; "
+            f"$pf = Join-Path $dir 'claude_prompt.txt'; Set-Content -LiteralPath $pf -Value {_ps_str(prompt)} -Encoding UTF8; "
+        )
+    run = "claude (Get-Content -Raw -LiteralPath (Join-Path $env:TEMP ''NeuroDesk\\claude_prompt.txt''))" if prompt else "claude"
+    script += (
+        "if ($cli) { $wd = if ($path) { $path } else { $env:USERPROFILE }; "
+        f"Start-Process powershell -WorkingDirectory $wd -ArgumentList @('-NoExit', '-Command', '{run}'); "
+        "'Opened Claude Code in ' + $wd" + (" + ' with your prompt.'" if prompt else "") + " } else { "
+        "$app = Get-StartApps | Where-Object { $_.Name -eq 'Claude' } | Select-Object -First 1; "
+        "if (-not $app) { throw 'Claude is not installed on this PC (neither the Claude app nor Claude Code).' }; "
+        "Start-Process ('shell:AppsFolder\\' + $app.AppID); "
+        + (f"Set-Clipboard -Value {_ps_str(prompt)}; 'Opened the Claude app. Your prompt is on the clipboard: paste it with Ctrl+V.'" if prompt
+           else "'Opened the Claude app.' + $(if ($path) { ' To work on ' + $path + ', add the folder inside Claude.' } else { '' })")
+        + " }"
+    )
+    plan = _plan("application", "open", "Claude", script)
+    plan["claude"] = True
+    if target:
+        plan["open_path"] = target
+    return ("Ask Claude: " + prompt[:60]) if prompt else (f"Open {target} in Claude" if target else "Open Claude"), plan
 
 
 _SCREENSHOT = ('Add-Type -AssemblyName System.Windows.Forms,System.Drawing; '
@@ -497,7 +685,13 @@ _ACTIONS: Dict[str, tuple] = {
     "web_github": ("browser", "Open GitHub", "code", [], _site("https://github.com", "GitHub")),
     "web_maps": ("browser", "Open Google Maps", "map", [], _site("https://maps.google.com", "Google Maps")),
     # Email
-    "mail_compose": ("email", "Compose an email", "edit", [
+    "mail_send": ("email", "Send an email", "send", [
+        {"name": "to", "label": "To", "placeholder": "name@example.com", "required": True},
+        {"name": "subject", "label": "Subject", "placeholder": "Subject"},
+        {"name": "body", "label": "Message", "placeholder": "Write your message", "multiline": True},
+        {"name": "via", "label": "Send with", "type": "choice", "options": list(MAIL_VIA)},
+    ], _mail_send),
+    "mail_compose": ("email", "Compose in Gmail", "edit", [
         {"name": "to", "label": "To", "placeholder": "name@example.com"},
         {"name": "subject", "label": "Subject", "placeholder": "Subject"},
         {"name": "body", "label": "Message", "placeholder": "Write your message", "multiline": True},
@@ -512,6 +706,10 @@ _ACTIONS: Dict[str, tuple] = {
     "file_search": ("flows", "Search for a file", "search", [{"name": "query", "label": "File name", "required": True}], _file_search),
     "file_send": ("flows", "Send one file", "send", [{"name": "path", "label": "Path", "required": True}], _file_send),
     "browser_profiles": ("flows", "List browser profiles", "people", [{"name": "browser", "label": "Browser", "required": True}], _browser_profiles),
+    "dir_list": ("flows", "Browse the PC's folders", "folder", [{"name": "path", "label": "Folder"}], _dir_list),
+    "folder_search": ("flows", "Find a folder", "search", [{"name": "query", "label": "Folder name", "required": True}], _folder_search),
+    "folder_zip": ("flows", "Zip a folder", "archive", [{"name": "path", "label": "Folder", "required": True}], _folder_zip),
+    "claude_open": ("flows", "Open Claude", "smart_toy", [{"name": "target", "label": "Folder"}, {"name": "prompt", "label": "Prompt"}], _claude_open),
     "vscode_install": ("flows", "Install a VS Code extension", "extension", [{"name": "extension", "label": "Extension", "required": True}], _vscode_install),
     "vscode_uninstall": ("flows", "Remove a VS Code extension", "extension_off", [{"name": "extension", "label": "Extension", "required": True}], _vscode_uninstall),
     "vscode_list": ("flows", "List VS Code extensions", "list", [], _vscode_list),
@@ -551,6 +749,51 @@ class RunAction(BaseModel):
     prompt: Optional[str] = None  # what the user typed, saved as their message
 
 
+MAIL_PER_DAY = 30
+
+
+async def _send_mail_from_server(db: Session, user: User, req: "RunAction", params: dict) -> dict:
+    """Sends the email straight away from the server (no PC needed), and records it like any other task."""
+    to, subject, body, _ = _mail_fields(params)
+    since = datetime.utcnow() - timedelta(days=1)
+    sent_today = db.query(Command).filter(Command.user_id == user.id, Command.created_at >= since, Command.command.like("Send an email to %"),
+                                          Command.execution_plan.like('%"server_mail": true%')).count()
+    if sent_today >= MAIL_PER_DAY:
+        raise HTTPException(status_code=429, detail=f"You can send up to {MAIL_PER_DAY} emails a day through NeuroDesk mail.")
+    conv = None
+    if req.conversation_id:
+        conv = conversation_service.get_owned(db, user.id, req.conversation_id)
+        if not conv:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+    command = Command(user_id=user.id, device_id=req.device_id, command=f"Send an email to {to}", status="running",
+                      conversation_id=conv.id if conv else None,
+                      execution_plan=json.dumps({"tool": "email", "action": "send", "target": to, "server_mail": True}))
+    db.add(command)
+    db.commit()
+    db.refresh(command)
+    db.add(TaskExecution(command_id=command.id, status="running"))
+    db.commit()
+    if conv:
+        msg = conversation_service.add_task_message(db, conv, command, "mobile")
+        await conversation_service.push_message(db, user.id, msg, command.status)
+    await emit_event(db, command, "task_created", "Task created")
+    await emit_event(db, command, "running", "Sending through NeuroDesk mail")
+    ok = await run_in_threadpool(email_service.send_user_email, to, subject, body, user.name or user.email, user.email)
+    command.status = "completed" if ok else "failed"
+    output = (f"Sent the email to {to}. It comes from NeuroDesk's address as \"{user.name or 'you'} via NeuroDesk\"; replies go to {user.email}."
+              if ok else "The email could not be sent. Try again, or choose Gmail on your PC.")
+    execution = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
+    execution.status = command.status
+    execution.result = output
+    execution.ended_at = datetime.utcnow()
+    db.commit()
+    await emit_event(db, command, command.status, "Sent" if ok else "Could not send")
+    await finish_in_conversation(db, command, command.status, output)
+    await manager.send_to_device(build_message("task.result", {"command_id": command.id, "status": command.status, "output": output},
+                                               task_id=str(command.id)), req.device_id)
+    return {"command_id": command.id, "status": command.status, "label": f"Send an email to {to}"}
+
+
 @router.post("/run")
 async def run_action(req: RunAction, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     spec = _ACTIONS.get(req.action)
@@ -561,6 +804,11 @@ async def run_action(req: RunAction, user: User = Depends(get_current_user), db:
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
     # values are strings only; anything else is rejected rather than coerced
     params = {k: v for k, v in (req.params or {}).items() if isinstance(v, str)}
+    if params.get("url") == "__webmail__":  # "open email on chrome": the user's own web mail
+        from app.api.flows import webmail_url
+        params["url"] = webmail_url(user.email)
+    if req.action == "mail_send" and (params.get("via") or "neurodesk").lower() == "neurodesk":
+        return await _send_mail_from_server(db, user, req, params)
     label, plan = spec[4](params)
     if req.conversation_id:
         conv = conversation_service.get_owned(db, user.id, req.conversation_id)
