@@ -12,18 +12,15 @@ over localhost HTTP instead of calling PyAutoGUI directly.
 Runs on http://127.0.0.1:8003. Intentionally not exposed beyond localhost.
 """
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional
 
+from agent.local_only import LocalOnlyMiddleware
+
 app = FastAPI(title="NeuroDesk Session Worker", version="1.0.0")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://127.0.0.1:8002", "http://localhost:8002"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Only the agent (a local Python process) calls this; no web page may (see agent/local_only.py).
+app.add_middleware(LocalOnlyMiddleware)
 
 
 def _pyautogui():

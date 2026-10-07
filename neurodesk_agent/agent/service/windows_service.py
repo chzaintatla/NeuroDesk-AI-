@@ -67,7 +67,7 @@ class NeuroDeskAgentService(win32serviceutil.ServiceFramework):
         import uvicorn
         from agent.main import app
 
-        config = uvicorn.Config(app, host="0.0.0.0", port=8002, log_level="info")
+        config = uvicorn.Config(app, host="127.0.0.1", port=8002, log_level="info")
         self._server = uvicorn.Server(config)
 
         self._server_thread = threading.Thread(target=self._server.run, daemon=True)

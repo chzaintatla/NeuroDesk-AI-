@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.database.models import Command, TaskExecution, Notification, User
 from app.services.notify_service import notify
 from app.services import conversation_service, device_state_service
-from app.services.event_service import emit_event
+from app.services.event_service import emit_event, record_event
 from app.security import permission_service
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
@@ -31,6 +31,7 @@ log = logging.getLogger("neurodesk.dispatch")
 # this long: running "shut down" an hour later, when the user has forgotten it, would be a surprise.
 QUEUE_WINDOW = timedelta(minutes=10)
 QUEUED_NOTICE = "Your PC is offline. This task will run automatically when it reconnects (within 10 minutes)."
+WAITING = "waiting_for_device"
 
 
 def _task_message(command: Command, plan: dict) -> dict:
@@ -46,6 +47,10 @@ async def send_task(command: Command, plan: dict, db: Session = None) -> bool:
     task is queued instead of leaving it looking stuck. Returns True if a desktop was online."""
     await manager.send_to_device(_task_message(command, plan), command.device_id)
     online = manager.has_desktop(command.device_id)
+    if not online and db is not None and command.status == "pending":
+        # WAITING_FOR_DEVICE -> (PC reconnects) QUEUED -> running -> completed
+        command.status = WAITING
+        db.commit()
     if not online:
         await manager.send_to_device(
             build_message("task.result", {"command_id": command.id, "status": "queued", "output": QUEUED_NOTICE},
@@ -66,7 +71,7 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
     now = datetime.utcnow()
     pending = (
         db.query(Command)
-        .filter(Command.device_id == device_id, Command.status == "pending")
+        .filter(Command.device_id == device_id, Command.status.in_(("pending", WAITING)))
         .order_by(Command.id.asc())
         .all()
     )
@@ -75,6 +80,7 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
         age = now - (command.created_at or now)
         if age > QUEUE_WINDOW:
             command.status = "failed"
+            record_event(db, command, "failed", "The PC was offline for too long")
             execution = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
             if execution:
                 execution.status = "failed"
@@ -87,6 +93,7 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
             plan = {}
         try:
             await websocket.send_text(json.dumps(_task_message(command, plan)))
+            command.status = "queued"
             sent += 1
             await emit_event(db, command, "sent", "Your PC reconnected: sent the task")
         except Exception:
@@ -116,6 +123,12 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
     chat-originated commands. Also the single place a Notification row gets
     created for a dispatched command, so chat/automation/workflow commands
     all notify the same way instead of each call site deciding for itself."""
+    if conversation_id and "screenshot_target" not in plan:
+        from app.tools import registry  # here: registry -> quick_actions -> this module
+
+        target = registry.screenshot_target(plan)
+        if target is not None:
+            plan = {**plan, "screenshot_target": target}  # what to capture once it is done
     command = Command(
         user_id=user.id,
         device_id=device_id,
@@ -191,18 +204,27 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
 
 async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:
     """A task ended: put the outcome in its chat, update what we know about the PC, and tell the apps."""
+    from app.services import orchestrator  # here: orchestrator imports this module
+
     try:
         state = device_state_service.apply_result(db, command, status, output)
     except Exception:  # a state update must never break reporting a result
         log.exception("device state update failed")
         state = None
-    if status == "completed":
-        await chain_next(db, command, output)
-    msg = conversation_service.add_result_message(db, command, status, output)
+    # the outcome first, then whatever follows from it (next step, screenshot), so the chat reads in order
+    msg = conversation_service.add_result_message(db, command, status, output, orchestrator.tool_result(command, status, output))
     if msg is not None:
         await conversation_service.push_message(db, command.user_id, msg, status)
     if state:
         await manager.send_to_device(build_message("device.state", {"device_id": command.device_id, "state": state}), command.device_id)
+    if msg is None and command.conversation_id and status in ("completed", "failed"):
+        return  # already reported once (the PC can send the same result twice)
+    if status == "completed":
+        await chain_next(db, command, output)
+    try:
+        await orchestrator.on_task_finished(db, command, status, output)
+    except Exception:  # what follows a task must never break reporting the task itself
+        log.exception("follow-up after task %s failed", command.id)
 
 
 _FILE_LINE = re.compile(r"^(?:FILE|ZIP):(.+?)(?:\|\d+)?\s*$", re.M)
@@ -219,7 +241,8 @@ async def chain_next(db: Session, command: Command, output: str) -> None:
     m = _FILE_LINE.search(output or "")
     if not m:
         return
-    if db.query(Command).filter(Command.execution_plan.like(f'%"chained_from": {command.id}%')).first():
+    from app.services.orchestrator import _already_chained
+    if _already_chained(db, command.id):
         return  # already sent (the PC reported the result twice)
     from app.api import quick_actions  # here, not at the top: quick_actions imports this module
     label, next_plan = quick_actions._ACTIONS["file_send"][4]({"path": m.group(1).strip()})
@@ -230,7 +253,7 @@ async def chain_next(db: Session, command: Command, output: str) -> None:
         await create_and_dispatch(db, user, command.device_id, label, next_plan, source="mobile", conversation_id=command.conversation_id)
 
 
-ACTIVE = ("pending", "awaiting_permission", "running", "queued", "confirm_required")
+ACTIVE = ("pending", "awaiting_permission", "running", "queued", "confirm_required", WAITING, "clarification_needed")
 
 
 async def stop_device(db: Session, device_id: int) -> list:

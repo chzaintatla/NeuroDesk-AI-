@@ -111,7 +111,9 @@ def _claude_plan(t: str, state: dict):
     return None
 
 
-def direct_plan(text: str, state: Optional[dict] = None, user_email: str = "") -> Optional[tuple]:
+def direct_plan(text: str, state: Optional[dict] = None, user_email: str = ""):
+    """(label, plan) for a fixed action; a registry call {"tool", "arguments"} when a choice may be needed
+    first (which browser / profile); None for everything else (the AI planner takes it)."""
     state = state or {}
     t = _norm(text)
     if not t or len(t) > 300:
@@ -198,12 +200,10 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = "") -
                 return _build("browser_open_profile", {"browser": last_browser, "profile": profile, **({"url": url} if url else {})})
             if browser or url:
                 return _build("browser_open_profile", {"browser": browser or "chrome", "profile": q.LAST_PROFILE, **({"url": url} if url else {})})
-        if url and not browser:
-            # no browser named: keep using the one in use, else the PC's default browser
-            if last_browser and state.get("active_application") == "browser":
-                profile = state.get("last_browser_profile") or q.LAST_PROFILE
-                return _build("browser_open_profile", {"browser": last_browser, "profile": profile, "url": url})
-            return _build("web_open", {"url": url})
+        if url:
+            # The browser and profile are resolved by the Selection Manager: the ones in use, the user's
+            # defaults, the only one installed, or the user is asked (see selection_service.resolve_browser).
+            return {"tool": "browser.open", "arguments": {"url": url, **({"browser": browser} if browser else {})}}
 
     # ---------------- open an app (focused if it is already open, launched if not)
     m = _OPEN_APP.match(t)

@@ -108,7 +108,7 @@ def apply_result(db: Session, command: Command, status: str, output: str = "") -
     elif tool == "browser" and action in ("open_url", "search", "open_profile"):
         patch["active_application"] = "browser"
         patch["open_applications"] = _remember_app(state.get("open_applications", []), "browser")
-        if action == "open_profile" and plan.get("browser"):
+        if plan.get("browser"):  # opened (or searched) in a known browser profile: that is the one in use now
             patch["last_browser"] = plan["browser"]
             # the last-used profile is resolved on the PC; its output says which one it was
             m = re.search(r"\(([^()]+)\)", output or "")
@@ -117,8 +117,8 @@ def apply_result(db: Session, command: Command, status: str, output: str = "") -
                 patch["last_url"] = plan["url"]
         if action == "open_url" and target:
             patch["last_url"] = target
-        elif action == "search" and target:
-            patch["last_search"] = target
+        elif action == "search" and (plan.get("search") or target):
+            patch["last_search"] = plan.get("search") or target
     elif tool == "file" and action == "open" and plan.get("open_path"):
         opened = plan["open_path"]
         if re.search(r"\.[A-Za-z0-9]{1,8}$", opened) and "Opened the folder" not in (output or ""):

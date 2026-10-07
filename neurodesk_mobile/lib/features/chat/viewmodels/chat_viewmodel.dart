@@ -61,6 +61,8 @@ String taskStatusLabel(String status) {
       return 'Running';
     case 'queued':
       return 'Queued';
+    case 'waiting_for_device':
+      return 'Waiting for PC';
     case 'pending':
       return 'Pending';
     case 'awaiting_permission':
@@ -73,7 +75,7 @@ String taskStatusLabel(String status) {
 }
 
 const _terminalLabels = {'Completed', 'Failed', 'Cancelled', 'Denied'};
-const _inFlightLabels = {'Sending', 'Pending', 'Queued', 'Running'};
+const _inFlightLabels = {'Sending', 'Pending', 'Queued', 'Waiting for PC', 'Running'};
 
 class ChatViewModel extends Notifier<List<ChatMessage>> {
   bool _isLoading = false;
@@ -696,10 +698,11 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   }
 
   /// Show clarification options when the AI Brain wasn't confident it understood the command.
-  void showClarificationPrompt(int commandId, String intent, List<String> options) {
+  /// [question] is what NeuroDesk asked ("Which browser should I use?"); older servers do not send it.
+  void showClarificationPrompt(int commandId, String intent, List<String> options, {String? question}) {
     final t = _timeStr();
     addMessage(ChatMessage(
-      text: 'I need a little clarification. What did you mean?',
+      text: (question != null && question.isNotEmpty) ? question : 'I need a little clarification. What did you mean?',
       isUser: false,
       timestamp: t,
       isTask: true,

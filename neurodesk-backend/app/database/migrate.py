@@ -6,6 +6,7 @@ from sqlalchemy import inspect, text
 # table -> {column: SQL type}
 _NEW_COLUMNS = {
     "commands": {"conversation_id": "INTEGER"},
+    "permissions": {"expires_at": "TIMESTAMP"},
     "notifications": {"title": "VARCHAR", "kind": "VARCHAR", "created_at": "TIMESTAMP"},
     "users": {
         "created_at": "TIMESTAMP",

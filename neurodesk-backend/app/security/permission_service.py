@@ -5,7 +5,7 @@ the command may proceed, must be asked about, or is denied outright.
 Pipeline: Authentication -> Permission -> Risk Analysis -> Execution -> Audit Log.
 """
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.database.models import Permission, PermissionRequest, AuditLog, Command
@@ -13,6 +13,8 @@ from app.database.models import Permission, PermissionRequest, AuditLog, Command
 CATEGORIES = ["files", "applications", "browser", "email", "terminal", "system"]
 
 VALID_MODES = {"ask_every_time", "always_allow", "deny"}
+# Allow for this session: "always allow" that lapses on its own (ALLOW_SESSION).
+SESSION_LENGTH = timedelta(hours=8)
 
 # Sensible defaults for a freshly-installed device: file/browser/email/terminal/system
 # access is opt-in (ask), while opening/closing known applications is low-risk.
@@ -34,7 +36,7 @@ _TOOL_TO_CATEGORY = {
     "powershell": "terminal",
     "general": "terminal",
     "system": "system",
-    "gui": "system",  # raw keyboard/mouse control — same category as other device-level actions
+    "gui": "system",  # raw keyboard/mouse control â€” same category as other device-level actions
 }
 
 _DESTRUCTIVE_PATTERN = re.compile(
@@ -43,10 +45,10 @@ _DESTRUCTIVE_PATTERN = re.compile(
 )
 
 # Four risk levels instead of Allow/Deny alone:
-#   safe      — read-only / reversible, no real downside if wrong
-#   sensitive — touches private data or changes state, but recoverable
-#   dangerous — destructive or hard to reverse (delete, send, install)
-#   critical  — affects the whole machine (shutdown, security settings) or
+#   safe      â€” read-only / reversible, no real downside if wrong
+#   sensitive â€” touches private data or changes state, but recoverable
+#   dangerous â€” destructive or hard to reverse (delete, send, install)
+#   critical  â€” affects the whole machine (shutdown, security settings) or
 #               matched a destructive-command pattern; ALWAYS asks, even
 #               under an "always_allow" policy (see evaluate() below).
 RISK_LEVELS = ("safe", "sensitive", "dangerous", "critical")
@@ -100,7 +102,7 @@ def category_for_plan(plan: dict) -> str:
 def risk_for_plan(plan: dict, category: str) -> str:
     """Four-level risk score (safe/sensitive/dangerous/critical). Kept separate
     from the LLM so a compromised or hallucinating plan still gets checked
-    against something deterministic — the plan's own claims (action, even
+    against something deterministic â€” the plan's own claims (action, even
     requires_confirmation) are a starting point, not the final word."""
     plan = plan or {}
 
@@ -112,7 +114,12 @@ def risk_for_plan(plan: dict, category: str) -> str:
 
     action = (plan.get("action") or "").lower()
     by_action = _ACTION_RISK.get(category, {})
-    return by_action.get(action, _CATEGORY_DEFAULT_RISK.get(category, "sensitive"))
+    risk = by_action.get(action, _CATEGORY_DEFAULT_RISK.get(category, "sensitive"))
+    # A tool from the registry carries its own risk; the higher of the two counts.
+    floor = plan.get("registry_risk")
+    if floor in RISK_LEVELS and RISK_LEVELS.index(floor) > RISK_LEVELS.index(risk):
+        risk = floor
+    return risk
 
 
 def get_mode(db: Session, user_id: int, category: str) -> str:
@@ -122,11 +129,13 @@ def get_mode(db: Session, user_id: int, category: str) -> str:
         .first()
     )
     if row:
+        if getattr(row, "expires_at", None) and row.expires_at < datetime.utcnow():
+            return DEFAULT_MODES.get(category, "ask_every_time")  # an "allow for this session" that has lapsed
         return row.mode
     return DEFAULT_MODES.get(category, "ask_every_time")
 
 
-def set_mode(db: Session, user_id: int, category: str, mode: str) -> Permission:
+def set_mode(db: Session, user_id: int, category: str, mode: str, expires_at: datetime = None) -> Permission:
     if category not in CATEGORIES:
         raise ValueError(f"Unknown permission category: {category}")
     if mode not in VALID_MODES:
@@ -139,8 +148,9 @@ def set_mode(db: Session, user_id: int, category: str, mode: str) -> Permission:
     if row:
         row.mode = mode
         row.updated_at = datetime.utcnow()
+        row.expires_at = expires_at
     else:
-        row = Permission(user_id=user_id, category=category, mode=mode)
+        row = Permission(user_id=user_id, category=category, mode=mode, expires_at=expires_at)
         db.add(row)
     db.commit()
     db.refresh(row)

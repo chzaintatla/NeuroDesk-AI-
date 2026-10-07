@@ -93,7 +93,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         final intent = payload['intent'] as String? ?? '';
         final options = (payload['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
         if (commandId != null) {
-          ref.read(chatViewModelProvider.notifier).showClarificationPrompt(commandId, intent, options);
+          ref.read(chatViewModelProvider.notifier).showClarificationPrompt(commandId, intent, options, question: payload['question'] as String?);
         }
       } else if (type == 'permission.request') {
         final commandId = payload['command_id'] as int?;
@@ -696,6 +696,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return PermissionActions(
       onAllowOnce: () => vm.respondToPermission(requestId, 'allow_once'),
       onAlways: () => vm.respondToPermission(requestId, 'always_allow'),
+      onSession: () => vm.respondToPermission(requestId, 'allow_session'),
       onDeny: () => vm.respondToPermission(requestId, 'deny'),
     );
   }

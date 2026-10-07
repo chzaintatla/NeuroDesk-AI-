@@ -38,6 +38,7 @@ MESSAGE_TYPES = (
     "error",
     "agent.stop",
     "agent.resume",
+    "task.waiting_selection",
 )
 
 

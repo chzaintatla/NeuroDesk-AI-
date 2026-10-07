@@ -3,8 +3,6 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.database.models import User, Workflow, WorkflowStep, Device, Notification
 from app.schemas.master_schemas import WorkflowCreate
-from app.agents.langchain_agent import run_agent_loop
-from app.services.dispatch_service import create_and_dispatch
 
 router = APIRouter(prefix="/workflows", tags=["Workflows"])
 
@@ -52,15 +50,13 @@ async def run_workflow(workflow_id: int, user: User = Depends(get_current_user),
     # "Open Chrome"), so it goes through the same AI Brain -> Permission
     # Engine pipeline a typed chat command would — one command_id per step,
     # each independently risk-scored and dispatched (or held for approval).
+    from app.api.commands import plan_and_dispatch  # here: commands imports many modules
+
     results = []
     for step in steps:
-        result = run_agent_loop(db, user.id, step.action)
-        if result["type"] == "clarification":
-            results.append({"step": step.step_order, "action": step.action, "status": "skipped_ambiguous",
-                             "options": result["options"]})
-            continue
-        command = await create_and_dispatch(db, user, workflow.device_id, step.action, result["plan"])
-        results.append({"step": step.step_order, "action": step.action, "command_id": command.id, "status": command.status})
+        command = await plan_and_dispatch(db, user, workflow.device_id, step.action, "mobile")
+        status = "skipped_ambiguous" if command.status == "clarification_needed" else command.status
+        results.append({"step": step.step_order, "action": step.action, "command_id": command.id, "status": status})
 
     notification = Notification(user_id=user.id, message=f"Workflow '{workflow.name}' started", is_read=0)
     db.add(notification)

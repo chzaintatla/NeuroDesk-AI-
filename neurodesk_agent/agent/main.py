@@ -8,22 +8,18 @@ import subprocess
 from datetime import datetime
 import requests
 from fastapi import FastAPI, HTTPException, BackgroundTasks
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
 
 from agent.models.task import TaskRequest, TaskResult, CommandRequest, PlanStep, PlanRequest, PlanResult, StepResult
 from agent.services.execution_service import execute, execute_plan
 from agent.services import memory_service, stop_control
+from agent.local_only import LocalOnlyMiddleware
 
 app = FastAPI(title="NeuroDesk Agent", version="1.0.0")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS: no web page may call the agent (see agent/local_only.py).
+app.add_middleware(LocalOnlyMiddleware)
 
 # ─── Running task tracker ────────────────────────────────────────────────────
 _running_tasks: dict = {}   # task_id -> {status, result, started_at}
@@ -367,4 +363,4 @@ Register-ScheduledTask -TaskName "{req.name}" -Action $action -Trigger $trigger 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("agent.main:app", host="0.0.0.0", port=8002, reload=False)
+    uvicorn.run("agent.main:app", host="127.0.0.1", port=8002, reload=False)

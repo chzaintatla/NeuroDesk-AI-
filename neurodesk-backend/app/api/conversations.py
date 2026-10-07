@@ -23,7 +23,7 @@ class ConversationPatch(BaseModel):
 
 class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
-    device_id: int
+    device_id: Optional[int] = None  # none: the default PC, the only one connected, or the user is asked
     source: Optional[str] = None
 
 

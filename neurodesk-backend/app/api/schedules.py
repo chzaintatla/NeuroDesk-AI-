@@ -22,11 +22,10 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.agents.langchain_agent import run_agent_loop
 from app.api import quick_actions
 from app.api.deps import get_current_user, get_db
 from app.database.db import SessionLocal
-from app.database.models import Command, Device, Schedule, User
+from app.database.models import Command, Device, Schedule, TaskExecution, User
 from app.services.dispatch_service import create_and_dispatch
 from app.services.notify_service import notify
 
@@ -95,10 +94,14 @@ async def _dispatch(db: Session, schedule: Schedule) -> str:
             label, plan = spec[4](json.loads(schedule.params_json or "{}"))
             command = await create_and_dispatch(db, user, device.id, label, plan, source="mobile")
         else:
-            result = await run_in_threadpool(run_agent_loop, db, user.id, schedule.command)
-            if result["type"] != "plan":
+            # the same pipeline as a typed chat message: rules, then the AI choosing registry tools
+            from app.api.commands import plan_and_dispatch  # here: commands imports the scheduler indirectly
+            command = await plan_and_dispatch(db, user, device.id, schedule.command, "mobile")
+            if command.status == "clarification_needed":
                 return "Could not understand the command"
-            command = await create_and_dispatch(db, user, device.id, schedule.command, result["plan"], source="mobile")
+            if command.status == "failed":
+                ex = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
+                return ("Not sent: " + (ex.result if ex and ex.result else "could not run it"))[:200]
     except HTTPException as exc:
         return f"Not sent: {exc.detail}"
     except Exception as exc:  # never let one bad schedule stop the loop

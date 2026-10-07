@@ -90,10 +90,14 @@ async def respond_to_request(
             db, current_user.id, "permission_denied", result="denied",
             category=request.category, command_id=command.id,
         )
-    elif decision.decision in ("allow_once", "always_allow"):
-        request.status = "allowed_once" if decision.decision == "allow_once" else "always_allowed"
+    elif decision.decision in ("allow_once", "allow_session", "always_allow"):
+        request.status = {"allow_once": "allowed_once", "allow_session": "allowed_session", "always_allow": "always_allowed"}[decision.decision]
+        # Critical actions are asked about every time whatever is stored here (see permission_service.evaluate).
         if decision.decision == "always_allow":
             permission_service.set_mode(db, current_user.id, request.category, "always_allow")
+        elif decision.decision == "allow_session":
+            permission_service.set_mode(db, current_user.id, request.category, "always_allow",
+                                        expires_at=datetime.utcnow() + permission_service.SESSION_LENGTH)
 
         command.status = "pending"
         permission_service.log_audit(
@@ -108,7 +112,7 @@ async def respond_to_request(
         await emit_event(db, command, "permission_granted", "You approved this task")
         await send_task(command, plan, db)
     else:
-        raise HTTPException(status_code=400, detail="decision must be allow_once, always_allow or deny")
+        raise HTTPException(status_code=400, detail="decision must be allow_once, allow_session, always_allow or deny")
 
     request.resolved_at = datetime.utcnow()
     db.commit()

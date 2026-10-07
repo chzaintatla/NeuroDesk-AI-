@@ -3,9 +3,19 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.database.models import User, Device
 from app.schemas.master_schemas import DesktopAppAction, DesktopMouseAction, DesktopKeyboardAction, BrowserOpen, BrowserLogin, BrowserForm
+from app.api import quick_actions
 from app.services.dispatch_service import create_and_dispatch
+from app.tools import registry
 
 router = APIRouter(prefix="/automation", tags=["Automation"])
+
+
+def _tool(name: str, args: dict):
+    """A Tool Registry template: the values are validated and never pasted into a script as code."""
+    try:
+        return registry.build(name, args)
+    except registry.ToolError as exc:
+        raise HTTPException(status_code=400, detail=exc.message)
 
 
 async def _queue_task(user: User, device_id: int, command_text: str, task_type: str, plan: dict, db: Session):
@@ -23,23 +33,14 @@ async def _queue_task(user: User, device_id: int, command_text: str, task_type: 
 
 @router.post("/desktop/open-app")
 async def open_app(action: DesktopAppAction, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    plan = {
-        "tool": "application", "action": "open", "target": action.app_name,
-        "agent_type": "open_app", "powershell_command": f'Start-Process "{action.app_name}"',
-        "requires_confirmation": False,
-    }
-    return await _queue_task(user, action.device_id, f"Open application {action.app_name}", "desktop_open_app", plan, db)
+    label, plan = _tool("app.open", {"name": action.app_name})
+    return await _queue_task(user, action.device_id, label, "desktop_open_app", plan, db)
 
 
 @router.post("/desktop/close-app")
 async def close_app(action: DesktopAppAction, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    plan = {
-        "tool": "application", "action": "close", "target": action.app_name,
-        "agent_type": "close_app",
-        "powershell_command": f'Stop-Process -Name "{action.app_name}" -Force -ErrorAction SilentlyContinue',
-        "requires_confirmation": False,
-    }
-    return await _queue_task(user, action.device_id, f"Close application {action.app_name}", "desktop_close_app", plan, db)
+    label, plan = _tool("app.close", {"name": action.app_name})
+    return await _queue_task(user, action.device_id, label, "desktop_close_app", plan, db)
 
 
 @router.post("/desktop/mouse-action")
@@ -64,12 +65,8 @@ async def keyboard_action(action: DesktopKeyboardAction, user: User = Depends(ge
 
 @router.post("/browser/open")
 async def browser_open(action: BrowserOpen, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    plan = {
-        "tool": "browser", "action": "open", "target": action.url,
-        "agent_type": "browser_open", "powershell_command": f'Start-Process "{action.url}"',
-        "requires_confirmation": False,
-    }
-    return await _queue_task(user, action.device_id, f"Open browser to {action.url}", "browser_open", plan, db)
+    label, plan = quick_actions._open_url({"url": action.url})  # validated URL, opened in the default browser
+    return await _queue_task(user, action.device_id, label, "browser_open", plan, db)
 
 
 @router.post("/browser/login")

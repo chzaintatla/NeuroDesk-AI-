@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
-from app.database.models import User, Device, Command, Notification
+from app.database.models import User, Device
 from app.schemas.master_schemas import SystemCommand
-from app.services.ai_service import generate_execution_plan
+from app.services.dispatch_service import create_and_dispatch
+from app.tools import registry
 import psutil
 
 router = APIRouter(prefix="/system", tags=["System"])
@@ -18,21 +19,15 @@ def get_memory(user: User = Depends(get_current_user)):
     return {"memory_usage": f"{round(mem.used / 1024 ** 3, 1)}GB/{round(mem.total / 1024 ** 3, 1)}GB"}
 
 @router.post("/run-command")
-def run_command(cmd: SystemCommand, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def run_command(cmd: SystemCommand, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Runs a PowerShell command the user typed, as the registry's terminal.execute tool: validated, refused for
+    anything that weakens the PC's security, and never run without the user's approval."""
     device = db.query(Device).filter(Device.id == cmd.device_id, Device.user_id == user.id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
-
-    command = Command(
-        user_id=user.id,
-        device_id=cmd.device_id,
-        command=cmd.command,
-        status="pending",
-        execution_plan=generate_execution_plan(cmd.command)
-    )
-    db.add(command)
-    notification = Notification(user_id=user.id, message=f"System command queued for {device.device_name}", is_read=0)
-    db.add(notification)
-    db.commit()
-    db.refresh(command)
-    return {"status": "queued", "command_id": command.id, "command": cmd.command}
+    try:
+        label, plan = registry.build("terminal.execute", {"command": cmd.command})
+    except registry.ToolError as exc:
+        raise HTTPException(status_code=400, detail=exc.message)
+    command = await create_and_dispatch(db, user, device.id, label, plan)
+    return {"status": command.status, "command_id": command.id, "command": cmd.command}

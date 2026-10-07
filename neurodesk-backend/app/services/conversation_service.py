@@ -256,7 +256,7 @@ def add_task_message(db: Session, conv: Conversation, command: Command, source: 
                        {"command": command.command, "source": source})
 
 
-def add_result_message(db: Session, command: Command, status: str, output: str) -> Optional[Message]:
+def add_result_message(db: Session, command: Command, status: str, output: str, tool_result: Optional[dict] = None) -> Optional[Message]:
     """Adds the outcome of a finished task to the thread it came from (once)."""
     if not command.conversation_id:
         return None
@@ -280,4 +280,7 @@ def add_result_message(db: Session, command: Command, status: str, output: str) 
     else:  # denied
         text = "Blocked by your permission settings."
         kind = "result"
-    return add_message(db, conv, "assistant", text, kind, command.id, {"status": status})
+    meta = {"status": status}
+    if tool_result:
+        meta["tool_result"] = tool_result  # {success, tool, message, data?, error_code?, screenshot_required}
+    return add_message(db, conv, "assistant", text, kind, command.id, meta)

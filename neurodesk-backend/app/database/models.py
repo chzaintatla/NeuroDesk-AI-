@@ -226,6 +226,7 @@ class Permission(Base):
     category = Column(String)  # files | applications | browser | email | terminal | system
     mode = Column(String, default="ask_every_time")
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=True)  # set for "allow for this session"; the policy lapses after it
 
 
 class PermissionRequest(Base):

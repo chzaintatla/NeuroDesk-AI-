@@ -1,6 +1,7 @@
 import json
 import re
 from datetime import datetime
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
@@ -8,10 +9,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
 from app.database.models import User, Command, Device, TaskExecution, CommandHistory, SystemInventory
 from app.schemas.command_schema import CommandCreate, CommandOut
-from app.agents.langchain_agent import run_agent_loop
+from app.agents import tool_planner
 from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation, stop_device
 from app.security import permission_service
-from app.services import context_service, conversation_service, device_state_service, direct_tools
+from app.services import context_service, conversation_service, device_state_service, direct_tools, orchestrator, selection_service
 from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
@@ -63,14 +64,20 @@ async def _try_answer_from_inventory(db: Session, user_id: int, device_id: int, 
     return True
 
 
-async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, source: str = "",
-                            conversation_id: int = None) -> Command:
-    """One typed request, end to end: (save it in its chat) -> understand it in the light of that chat and the
-    PC's current state -> plan -> permission check -> send to the PC. Used by POST /commands/send and by
-    POST /conversations/{id}/messages."""
-    device = db.query(Device).filter(Device.id == device_id, Device.user_id == user.id).first()
-    if not device:
-        raise HTTPException(status_code=404, detail="Device not found or not owned by user")
+def _connected_pcs() -> list:
+    return [d for d in manager.online_device_ids() if manager.has_desktop(d)]
+
+
+async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], text: str, source: str = "",
+                            conversation_id: int = None, record: bool = True) -> Command:
+    """One typed request, end to end: (save it in its chat) -> an answer to a question NeuroDesk asked? carry
+    on with that task -> which PC -> understand it in the light of the chat and the PC's current state ->
+    tool calls -> choices / permission -> send to the PC. Used by POST /commands/send and by
+    POST /conversations/{id}/messages. `record=False` when the message is already saved (a resumed request)."""
+    if device_id is not None:
+        device = db.query(Device).filter(Device.id == device_id, Device.user_id == user.id).first()
+        if not device:
+            raise HTTPException(status_code=404, detail="Device not found or not owned by user")
 
     conv = None
     extra_context = ""
@@ -79,15 +86,31 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
         # what the planner is told must be built BEFORE this message is added, so it sees only what came earlier
-        extra_context = context_service.build_chat_context(db, conv.id, device_id)
-        user_msg = conversation_service.add_message(db, conv, "user", text[:2000], meta={"source": source or "mobile"})
-        if conversation_service.set_provisional_title(conv, text):
-            db.commit()
-        await conversation_service.push_message(db, user.id, user_msg)
-        if db.query(conversation_service.Message).filter_by(conversation_id=conv.id, role="user").count() == 2:
-            # a couple of messages in: let the model write a better title, without making the user wait
-            import asyncio
-            asyncio.create_task(conversation_service.improve_title_later(conv.id, user.id))
+        extra_context = context_service.build_chat_context(db, conv.id, device_id) if device_id is not None else ""
+        if record:
+            user_msg = conversation_service.add_message(db, conv, "user", text[:2000], meta={"source": source or "mobile"})
+            if conversation_service.set_provisional_title(conv, text):
+                db.commit()
+            await conversation_service.push_message(db, user.id, user_msg)
+            if db.query(conversation_service.Message).filter_by(conversation_id=conv.id, role="user").count() == 2:
+                # a couple of messages in: let the model write a better title, without making the user wait
+                import asyncio
+                asyncio.create_task(conversation_service.improve_title_later(conv.id, user.id))
+
+    # An answer to "Which browser / profile / PC?" continues the task that asked it.
+    if conv is not None and record and not STOP_WORDS.match(text):
+        resumed = await orchestrator.resume_if_answer(db, user, conv, text)
+        if resumed is not None:
+            return resumed
+
+    if device_id is None:  # no PC named: the default one, the only one connected, or ask
+        device_id, selection = selection_service.pick_device(db, user.id, _connected_pcs())
+        if selection is not None:
+            return await orchestrator.ask_selection(db, user, None, text, selection, conv, {"text": text, "source": source})
+        if device_id is None:
+            raise HTTPException(status_code=404, detail="No PC is paired with your account yet. Pair one from the desktop app first.")
+        if conv is not None:
+            extra_context = context_service.build_chat_context(db, conv.id, device_id)
 
     # "stop" / "cancel" / "emergency stop": stop what is running now, before anything else
     if STOP_WORDS.match(text):
@@ -96,12 +119,24 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
     # Requests with an exact, tested action (VS Code extensions, a site in the profile in use, system info...)
     # skip the AI: it is slower and less reliable at them. See app/services/direct_tools.py.
     direct = direct_tools.direct_plan(text, device_state_service.get_state(db, device_id), user.email)
+    if isinstance(direct, dict):  # a registry call that may need a choice first (which browser / profile)
+        return await orchestrator.run_calls(db, user, device_id, text, [direct], conv, source)
     if direct is not None:
         result = {"type": "plan", "plan": direct[1]}
     else:
-        # AI Brain: intent detection -> (clarify, or) context -> plan -> tool selection.
+        # AI Brain: the model picks tools from the registry (it never writes the script that runs).
         # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
-        result = await run_in_threadpool(run_agent_loop, db, user.id, text, extra_context)
+        planned = await run_in_threadpool(tool_planner.plan, db, user.id, text, extra_context)
+        if planned is None:
+            planned = tool_planner.fallback(text)
+        if planned is None:
+            return await _not_understood(db, user, device_id, text, conv)
+        if planned["type"] == "answer":
+            return await orchestrator.answer(db, user, device_id, text, planned["text"], conv)
+        if planned["type"] == "calls":
+            return await orchestrator.run_calls(db, user, device_id, text, planned["calls"], conv, source)
+        result = {"type": "clarification", "intent": "clarify", "question": planned["question"],
+                  "options": planned["options"] or ["Try saying it with the app, file or website you mean"]}
 
     if result["type"] == "clarification":
         new_command = Command(
@@ -120,13 +155,13 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
         db.commit()
         db.refresh(new_command)
         if conv:
-            ask = "I need a little more detail. " + " / ".join(result["options"][:3])
+            ask = result.get("question") or ("I need a little more detail. " + " / ".join(result["options"][:3]))
             msg = conversation_service.add_message(db, conv, "assistant", ask, "text", new_command.id, {"options": result["options"]})
             await conversation_service.push_message(db, user.id, msg, new_command.status)
         await manager.send_to_device(
             build_message(
                 "clarification",
-                {"command_id": new_command.id, "intent": result["intent"], "options": result["options"]},
+                {"command_id": new_command.id, "intent": result["intent"], "options": result["options"], "question": result.get("question")},
                 task_id=str(new_command.id),
             ),
             device_id,
@@ -292,6 +327,10 @@ async def update_command_status(
     command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
     if not command:
         raise HTTPException(status_code=404, detail="Command not found")
+    if command.status in ("cancelled", "denied") and update.status != command.status:
+        # stopped by the user (or blocked) before the PC answered: a late report must not revive it,
+        # or start the steps that were meant to follow it
+        return {"message": f"Command already {command.status}"}
 
     command.status = update.status
     db.commit()

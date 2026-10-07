@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:neurodesk/core/theme.dart';
 
-/// The three answers to "may NeuroDesk do this?", as full-width buttons with room for the text.
+/// The answers to "may NeuroDesk do this?", as full-width buttons with room for the text.
 class PermissionActions extends StatelessWidget {
   final VoidCallback onAllowOnce;
   final VoidCallback onAlways;
   final VoidCallback onDeny;
-  const PermissionActions({super.key, required this.onAllowOnce, required this.onAlways, required this.onDeny});
+  /// Allow this kind of task until the session ends (8 hours); hidden when null.
+  final VoidCallback? onSession;
+  const PermissionActions({super.key, required this.onAllowOnce, required this.onAlways, required this.onDeny, this.onSession});
 
   @override
   Widget build(BuildContext context) {
@@ -22,6 +24,15 @@ class PermissionActions extends StatelessWidget {
           style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape),
           onPressed: onAllowOnce,
         ),
+        if (onSession != null) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.timelapse, size: 20),
+            label: const Text('Allow for this session', style: label),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape),
+            onPressed: onSession,
+          ),
+        ],
         const SizedBox(height: 10),
         OutlinedButton.icon(
           icon: const Icon(Icons.verified_user_outlined, size: 20),
@@ -54,7 +65,7 @@ Color riskColor(String risk) {
   }
 }
 
-/// Asks for approval in a bottom sheet. Returns 'allow_once' | 'always_allow' | 'deny' (dismissing counts as deny).
+/// Asks for approval in a bottom sheet. Returns 'allow_once' | 'allow_session' | 'always_allow' | 'deny' (dismissing counts as deny).
 Future<String> showApprovalSheet(BuildContext context, {required String task, required String category, required String risk}) async {
   final decision = await showModalBottomSheet<String>(
     context: context,
@@ -97,6 +108,7 @@ Future<String> showApprovalSheet(BuildContext context, {required String task, re
             PermissionActions(
               onAllowOnce: () => Navigator.pop(ctx, 'allow_once'),
               onAlways: () => Navigator.pop(ctx, 'always_allow'),
+              onSession: () => Navigator.pop(ctx, 'allow_session'),
               onDeny: () => Navigator.pop(ctx, 'deny'),
             ),
           ],
