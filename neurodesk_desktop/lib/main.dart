@@ -28,15 +28,19 @@ class NeuroDeskApp extends ConsumerStatefulWidget {
 }
 
 class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> {
+  // Kept here: `ref` cannot be used in dispose(), and the agent must still be stopped when the app closes.
+  late final _agentLauncher = ref.read(pythonAgentLauncherProvider);
+
   @override
   void initState() {
     super.initState();
+    _agentLauncher; // read now, while ref is usable
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
   @override
   void dispose() {
-    ref.read(pythonAgentLauncherProvider).stop();
+    _agentLauncher.stop();
     super.dispose();
   }
 
