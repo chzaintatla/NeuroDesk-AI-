@@ -8,7 +8,7 @@ from app.schemas.device_schema import DeviceCreate, DeviceUpdate, DeviceOut
 from app.schemas.system_inventory_schema import SystemInventoryIn, SystemInventoryOut
 from app.security import permission_service
 from app.services import device_state_service
-from app.services.dispatch_service import finish_in_conversation
+from app.services.dispatch_service import finish_in_conversation, stop_device
 from app.services.event_service import emit_event
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
@@ -78,28 +78,13 @@ async def emergency_stop(id: int, db: Session = Depends(get_db), current_user: U
     else about the permission/planning pipeline is misbehaving."""
     device = _get_owned_device(id, db, current_user)
 
-    cancelled = (
-        db.query(Command)
-        .filter(Command.device_id == id, Command.status.in_(["pending", "awaiting_permission", "running"]))
-        .all()
-    )
-    cancelled_ids = [c.id for c in cancelled]
-    for c in cancelled:
-        c.status = "cancelled"
-    db.commit()
-    for c in cancelled:
-        await emit_event(db, c, "cancelled", "Stopped by you")
-        await finish_in_conversation(db, c, "cancelled", "")
+    cancelled_ids = await stop_device(db, id)
 
     permission_service.log_audit(
         db, current_user.id, "emergency_stop", result="allowed",
         device_id=id, detail=f"cancelled_commands={cancelled_ids}",
     )
 
-    await manager.send_to_device(
-        build_message("agent.stop", {"reason": "user_requested", "cancelled_command_ids": cancelled_ids}),
-        id,
-    )
     return {"status": "stopped", "cancelled_command_ids": cancelled_ids}
 
 

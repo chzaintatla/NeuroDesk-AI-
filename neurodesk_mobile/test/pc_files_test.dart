@@ -106,6 +106,16 @@ void main() {
       expect(cards().single.taskStatus, 'Failed');
     });
 
+    test('a task the server adds (sending a screenshot) gets a card, once, and its file result lands on it', () async {
+      final msg = {'command_id': 77, 'message_type': 'task', 'content': 'On it: Send the file Screenshot-1.png', 'meta': {'command': 'Send the file Screenshot-1.png'}, 'command_status': 'pending'};
+      chat.addServerTask(msg);
+      chat.addServerTask(msg);
+      expect(cards().where((m) => m.commandId == 77).length, 1);
+      expect(cards().single.text, 'On it! Send the file Screenshot-1.png');
+      chat.updateTaskStatus(77, 'Completed', 'Sent\n__file_id:abc\n__file_name:Screenshot-1.png');
+      expect(cards().single.taskOutput, contains('__file_id:abc'));
+    });
+
     test('a file picked in the PC browser goes into the chat, with the user\'s words saved', () async {
       await chat.sendPcFile(r'C:\Users\HP\Downloads\Zain CV.pdf');
       final run = lastRun('file_send');

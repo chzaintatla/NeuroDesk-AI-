@@ -74,6 +74,18 @@ _PROMPT = re.compile(
 _THIS_PLACE = re.compile(r"^(?:this|that|the|same|current|my)?\s*(?:same\s+)?(?:project|folder|workspace|repo|directory)?(?:\s+folder)?$", re.I)
 
 
+_SCREENSHOT = re.compile(r"\b(screen\s*shot|screen\s*capture|screengrab|snapshot of (?:my|the) screen|capture (?:my|the) screen)s?\b", re.I)
+_ABS_PATH = re.compile(r"([A-Za-z]:\\[^\"<>|?*\r\n]*)")
+_OPEN_APP = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|focus|switch\s+to|bring\s+up)\s+(?:the\s+)?(?:app\s+)?(.{2,40}?)(?:\s+app(?:lication)?)?\s*[.!]?\s*$", re.I)
+_NOT_AN_APP = re.compile(r"\b(it|this|that|my|folder|file|files|project|website|site|page|tab|tabs|profile|email|mail|inbox|downloads?|documents?|desktop|pictures|videos|music|link|url|settings\s+for|new\s+chat)\b", re.I)
+_PROJECT_RULES = [
+    ("test", re.compile(r"^\s*(?:please\s+)?(?:run\s+(?:the\s+|my\s+|all\s+)?tests?|test\s+(?:it|this|the\s+project|my\s+project|the\s+app))\s*[.!]?\s*$", re.I)),
+    ("install", re.compile(r"\binstall\s+(?:the\s+|all\s+|its\s+|my\s+)?(?:project\s+)?(?:dependencies|dependency|packages|deps|requirements|modules|node\s+modules)\b", re.I)),
+    ("build", re.compile(r"^\s*(?:please\s+)?build\s+(?:it|this|the\s+project|my\s+project|the\s+app|my\s+app|the\s+apk)\s*[.!]?\s*$", re.I)),
+    ("run", re.compile(r"^\s*(?:please\s+)?(?:run|start|launch|serve)\s+(?:it|this|the\s+project|my\s+project|the\s+app|my\s+app|the\s+backend|the\s+server|the\s+frontend|the\s+website|the\s+site|the\s+api)\s*(?:again)?\s*[.!]?\s*$", re.I)),
+]
+
+
 def _place_from_state(state: dict) -> str:
     return str(state.get("claude_workspace") or state.get("workspace") or state.get("last_folder") or "")
 
@@ -87,6 +99,8 @@ def _claude_plan(t: str, state: dict):
     if _OPEN_CLAUDE.match(t):
         return _build("claude_open", {})
     m = _IN_CLAUDE.match(t) or _CLAUDE_IN.match(t)
+    if m and _ABS_PATH.fullmatch(m.group(1).strip(" .\"'")):
+        return _build("claude_open", {"target": m.group(1).strip(" .\"'")})
     if m:
         raw = m.group(1).strip(" .")
         target = " ".join(_TARGET_WORDS.sub(" ", raw).split())
@@ -107,13 +121,18 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = "") -
     if _EXT_WORD.search(t) or _VSCODE.search(t) or "vscode" in t.lower():
         if _LIST_EXT.search(t) and not _INSTALL.search(t):
             return _build("vscode_list", {})
-        if (_REMOVE.search(t) or _INSTALL.search(t)) and (_EXT_WORD.search(t) or "vscode" in t.lower()):
+        # with the word "extension"/"plugin", any of the verbs; without it, only a clear install/remove
+        # ("get VS Code ready" is not an extension install)
+        explicit = re.search(r"\b(install|uninstall|remove)\b|\badd\b.+\bto\s+vscode\b", t, re.I)
+        if (_REMOVE.search(t) or _INSTALL.search(t)) and (_EXT_WORD.search(t) or ("vscode" in t.lower() and explicit)):
             query = _extension_query(t)
             if query:
                 return _build("vscode_uninstall" if _REMOVE.search(t) else "vscode_install", {"extension": query})
 
         # ---------------- opening something in VS Code
         m = _OPEN_IN_CODE.match(t) or _OPEN_CODE_AT.match(t)
+        if m and _ABS_PATH.fullmatch(m.group(1).strip(" .\"'")):
+            return _build("vscode_open", {"target": m.group(1).strip(" .\"'")})
         if m:
             target = _TARGET_WORDS.sub(" ", m.group(1)).strip(" .")
             target = " ".join(target.split())
@@ -123,7 +142,7 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = "") -
     if _vscode_active(state):
         m = _OPEN_FILE.match(t)
         if m:
-            return _build("vscode_open", {"target": m.group(1)})
+            return _build("vscode_open", {"target": m.group(1), "root": str(state.get("workspace") or "")})
         m = _OPEN_PROJECT.match(t)
         if m and m.group(1).strip():
             return _build("vscode_open", {"target": " ".join(_TARGET_WORDS.sub(" ", m.group(1)).split())})
@@ -132,6 +151,30 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = "") -
     claude = _claude_plan(t, state)
     if claude is not None:
         return claude
+
+    # ---------------- screenshots, sent back to the chat
+    if _SCREENSHOT.search(t):
+        m = re.search(r"\bof\s+(?:the\s+)?(.+?)(?:\s+(?:window|app|screen))?\s*[.!?]?$", t, re.I)
+        target = (m.group(1).strip() if m else "")
+        if target.lower() in ("it", "this", "that", "current state", "the current state", "my screen", "screen", "desktop", "everything"):
+            target = str(state.get("active_application") or "") if target.lower() in ("it", "this", "that") else ""
+        if target and not re.fullmatch(r"[A-Za-z0-9 ._()+&'-]{1,60}", target):
+            target = ""
+        return _build("screenshot_send", {"app": target} if target and target != "browser" else {})
+
+    # ---------------- an exact path: used exactly as given
+    m = _ABS_PATH.search(t)
+    if m and _OPEN_VERB.search(t):
+        path = m.group(1).rstrip(" .\"'")
+        if "vscode" in t.lower() or (_vscode_active(state) and not re.search(r"\b(file\s+)?explorer\b", t, re.I)):
+            return _build("vscode_open", {"target": path})
+        return _build("path_open", {"path": path})
+
+    # ---------------- run / build / install / test the project in use
+    root = _place_from_state(state)
+    for kind, rx in _PROJECT_RULES:
+        if rx.search(t):
+            return _build("project_cmd", {"kind": kind, "root": root}) if root else None
 
     # ---------------- system information (answered on the PC; never an empty plan)
     if _SYSINFO.search(t):
@@ -161,4 +204,11 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = "") -
                 profile = state.get("last_browser_profile") or q.LAST_PROFILE
                 return _build("browser_open_profile", {"browser": last_browser, "profile": profile, "url": url})
             return _build("web_open", {"url": url})
+
+    # ---------------- open an app (focused if it is already open, launched if not)
+    m = _OPEN_APP.match(t)
+    if m:
+        name = m.group(1).strip(" .!?")
+        if name and not _NOT_AN_APP.search(name) and not flows.url_in(name) and not re.search(r"[\\/.:]", name):
+            return _build("app_open", {"name": name})
     return None

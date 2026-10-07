@@ -124,17 +124,44 @@ def _media(label: str, key: str):
 _APP_NAME_OK = re.compile(r"[A-Za-z0-9 ._()+&'\-]{1,80}")
 
 
+# Brings a window to the front (restoring it if minimised).
+_FOCUS = (
+    "if (-not ('NeuroDesk.Front' -as [type])) { Add-Type -Namespace NeuroDesk -Name Front -MemberDefinition "
+    "'[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int c); "
+    "[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);' }; "
+)
+
+# Names people say -> the name Windows knows the app by.
+APP_ALIASES = {
+    "vs code": "Visual Studio Code", "vscode": "Visual Studio Code", "code": "Visual Studio Code",
+    "chrome": "Google Chrome", "edge": "Microsoft Edge", "word": "Word", "excel": "Excel", "powerpoint": "PowerPoint",
+    "file explorer": "File Explorer", "explorer": "File Explorer", "cmd": "Command Prompt", "terminal": "Terminal",
+    "claude code": "Claude", "android studio": "Android Studio", "notepad": "Notepad", "calculator": "Calculator",
+    "settings": "Settings", "spotify": "Spotify", "teams": "Microsoft Teams", "outlook": "Outlook",
+}
+
+
 def _app_open(p):
+    """Check first, then act: an app that is already open is brought to the front (no second copy); otherwise it is
+    launched and the app's window is waited for, so "opened" is only said once it is really there."""
     name = (p.get("name") or "").strip()
     if not _APP_NAME_OK.fullmatch(name):
         raise HTTPException(status_code=400, detail="That app name has characters that are not allowed")
-    n = name.replace("'", "''")
+    name = APP_ALIASES.get(name.lower(), name)
     script = (
-        f"$n='{n}'; "
+        _FOCUS
+        + f"$n = {_ps_str(name)}; "
         "$app = Get-StartApps | Where-Object { $_.Name -eq $n } | Select-Object -First 1; "
-        'if (-not $app) { $app = Get-StartApps | Where-Object { $_.Name -like "*$n*" } | Select-Object -First 1 }; '
-        'if ($app) { Start-Process ("shell:AppsFolder\\" + $app.AppID); "Opened " + $app.Name } '
-        'else { try { Start-Process $n -ErrorAction Stop; "Opened " + $n } catch { throw "Could not find an app named $n" } }'
+        "if (-not $app) { $app = Get-StartApps | Where-Object { $_.Name -like \"*$n*\" } | Sort-Object { $_.Name.Length } | Select-Object -First 1 }; "
+        "$label = if ($app) { $app.Name } else { $n }; "
+        "$short = ($label -split ' ')[-1]; "
+        "function Find-Win { Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like \"*$label*\" -or $_.ProcessName -ieq ($label -replace ' ', '') -or $_.MainWindowTitle -like \"* - $short\") } | Select-Object -First 1 }; "
+        "$w = Find-Win; "
+        "if ($w) { [NeuroDesk.Front]::ShowWindow($w.MainWindowHandle, 9) | Out-Null; [NeuroDesk.Front]::SetForegroundWindow($w.MainWindowHandle) | Out-Null; "
+        "$label + ' is already open; brought it to the front.' } else { "
+        "if ($app) { Start-Process ('shell:AppsFolder\\' + $app.AppID) } else { try { Start-Process $n -ErrorAction Stop } catch { throw ('Could not find an app called ' + $n + ' on this PC.') } }; "
+        "for ($i = 0; $i -lt 30 -and -not $w; $i++) { Start-Sleep -Milliseconds 500; $w = Find-Win }; "
+        "if ($w) { 'Opened ' + $label + '.' } else { 'Started ' + $label + ', but its window has not appeared yet.' } }"
     )
     return f"Open {name}", _plan("application", "open", name, script, "open_app")
 
@@ -444,7 +471,7 @@ def _vscode_list(p):
 _FIND_PATH = (
     "$path = $null; "
     "if ((Split-Path $t -IsAbsolute) -and (Test-Path -LiteralPath $t)) { $path = $t } else { "
-    "$roots = @(\"$env:USERPROFILE\\Desktop\", \"$env:USERPROFILE\\Documents\", \"$env:USERPROFILE\\Downloads\", \"$env:USERPROFILE\\source\", \"$env:USERPROFILE\\Projects\", $env:USERPROFILE) "
+    "$roots = @($root, \"$env:USERPROFILE\\Desktop\", \"$env:USERPROFILE\\Documents\", \"$env:USERPROFILE\\Downloads\", \"$env:USERPROFILE\\source\", \"$env:USERPROFILE\\Projects\", $env:USERPROFILE) "
     "+ @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -ne 'C:\\' } | ForEach-Object { $_.Root }); "
     "$skip = '\\\\(node_modules|\\.git|AppData|\\.venv|venv|build|dist|\\.dart_tool)(\\\\|$)'; "
     "foreach ($r in $roots) { if (-not $path -and $r -and (Test-Path -LiteralPath $r)) { "
@@ -464,9 +491,12 @@ def _vscode_open(p):
     target = (p.get("target") or "").strip().strip("\"'")
     if not _TARGET_OK.fullmatch(target):
         raise HTTPException(status_code=400, detail="Say which folder or file to open")
+    root = (p.get("root") or "").strip()
+    if root and not _DIR_PATH_OK.fullmatch(root):
+        root = ""
     script = (
         _FIND_CODE
-        + f"$t = {_ps_str(target)}; " + _FIND_PATH
+        + f"$t = {_ps_str(target)}; $root = {_ps_str(root) if root else '$null'}; " + _FIND_PATH
         + "if (Test-Path -LiteralPath $path -PathType Leaf) { & $code -r $path } else { & $code $path }; "
         "'Opened ' + $path + ' in VS Code.'"
     )
@@ -651,6 +681,89 @@ def _claude_open(p):
     return ("Ask Claude: " + prompt[:60]) if prompt else (f"Open {target} in Claude" if target else "Open Claude"), plan
 
 
+def _path_open(p):
+    """Opens exactly the path given: a folder in File Explorer, a file in its usual app."""
+    path = (p.get("path") or "").strip().strip("\"'")
+    if not _DIR_PATH_OK.fullmatch(path):
+        raise HTTPException(status_code=400, detail="That is not a full path on the PC")
+    script = (
+        f"$t = {_ps_str(path)}; if (-not (Test-Path -LiteralPath $t)) {{ throw ('Nothing exists at ' + $t) }}; "
+        "if (Test-Path -LiteralPath $t -PathType Container) { Start-Process explorer.exe -ArgumentList ('\"' + $t + '\"'); 'Opened the folder ' + $t } "
+        "else { Invoke-Item -LiteralPath $t; 'Opened ' + $t }"
+    )
+    plan = _plan("file", "open", path, script)
+    plan["open_path"] = path
+    return f"Open {path}", plan
+
+
+def _screenshot_send(p):
+    """Captures the screen (bringing the app asked for to the front first) and sends the picture to the chat."""
+    focus = (p.get("app") or "").strip()
+    if focus and not _APP_NAME_OK.fullmatch(focus):
+        raise HTTPException(status_code=400, detail="That app name has characters that are not allowed")
+    focus = APP_ALIASES.get(focus.lower(), focus)
+    script = ""
+    if focus:
+        script += (
+            _FOCUS + f"$label = {_ps_str(focus)}; $short = ($label -split ' ')[-1]; "
+            "$w = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like \"*$label*\" -or $_.MainWindowTitle -like \"* - $short\") } | Select-Object -First 1; "
+            "if (-not $w) { throw ($label + ' is not open, so there is nothing of it to capture.') }; "
+            "[NeuroDesk.Front]::ShowWindow($w.MainWindowHandle, 9) | Out-Null; [NeuroDesk.Front]::SetForegroundWindow($w.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 700; "
+        )
+    script += (
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+        "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; "
+        "$g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size); "
+        "$dir = Join-Path $env:TEMP 'NeuroDesk'; New-Item -ItemType Directory -Path $dir -Force | Out-Null; "
+        "$f = Join-Path $dir ('Screenshot-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.png'); "
+        "$bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); "
+        "'Screenshot captured' + $(if ($label) { ' of ' + $label } else { '' }) + '.'; 'FILE:' + $f"
+    )
+    plan = _plan("system", "screenshot", focus or "screen", script)
+    plan["then_send_file"] = True  # the server sends the picture to the chat as soon as it is taken
+    return ("Screenshot of " + focus) if focus else "Take a screenshot", plan
+
+
+PROJECT_KINDS = ("run", "build", "install", "test")
+
+
+def _project_cmd(p):
+    """Runs / builds / installs / tests the project in a folder. The command is chosen from what is in the folder
+    (Flutter, Node, Django, FastAPI or plain Python, .NET), never taken from the user's text, and runs in a new
+    terminal window the user can watch and close."""
+    kind = (p.get("kind") or "").lower()
+    root = (p.get("root") or "").strip()
+    if kind not in PROJECT_KINDS:
+        raise HTTPException(status_code=400, detail="Choose run, build, install or test")
+    if not _DIR_PATH_OK.fullmatch(root):
+        raise HTTPException(status_code=400, detail="Open a project folder first")
+    script = (
+        f"$ws = {_ps_str(root)}; $k = {_ps_str(kind)}; if (-not (Test-Path -LiteralPath $ws -PathType Container)) {{ throw ('The project folder ' + $ws + ' does not exist.') }}; "
+        "$cmd = $null; $what = $null; $venv = Join-Path $ws '.venv\\Scripts\\Activate.ps1'; if (-not (Test-Path $venv)) { $venv = Join-Path $ws 'venv\\Scripts\\Activate.ps1' }; "
+        "$py = if (Test-Path $venv) { '. ' + [char]39 + $venv + [char]39 + '; ' } else { '' }; "
+        "if (Test-Path (Join-Path $ws 'pubspec.yaml')) { $what = 'Flutter'; $cmd = @{ run = 'flutter run'; build = 'flutter build apk'; install = 'flutter pub get'; test = 'flutter test' }[$k] } "
+        "elseif (Test-Path (Join-Path $ws 'package.json')) { $what = 'Node'; $pj = Get-Content -Raw (Join-Path $ws 'package.json') | ConvertFrom-Json; "
+        "$run = if ($pj.scripts.dev) { 'npm run dev' } elseif ($pj.scripts.start) { 'npm start' } else { $null }; "
+        "$cmd = @{ run = $run; build = $(if ($pj.scripts.build) { 'npm run build' }); install = 'npm install'; test = $(if ($pj.scripts.test) { 'npm test' }) }[$k] } "
+        "elseif (Test-Path (Join-Path $ws 'manage.py')) { $what = 'Django'; $cmd = @{ run = $py + 'python manage.py runserver'; install = $py + 'pip install -r requirements.txt'; test = $py + 'python manage.py test' }[$k] } "
+        "elseif ((Test-Path (Join-Path $ws 'requirements.txt')) -or (Test-Path (Join-Path $ws 'pyproject.toml')) -or (Test-Path (Join-Path $ws 'main.py'))) { $what = 'Python'; "
+        "$app = $null; foreach ($c in @('app\\main.py', 'main.py')) { $f = Join-Path $ws $c; if ((Test-Path $f) -and (Select-String -LiteralPath $f -Pattern 'FastAPI\\(' -Quiet)) { $app = ($c -replace '\\\\', '.' -replace '\\.py$', '') + ':app'; break } }; "
+        "$run = if ($app) { $py + 'uvicorn ' + $app + ' --reload' } elseif (Test-Path (Join-Path $ws 'main.py')) { $py + 'python main.py' } else { $null }; "
+        "$cmd = @{ run = $run; install = $(if (Test-Path (Join-Path $ws 'requirements.txt')) { $py + 'pip install -r requirements.txt' } else { $py + 'pip install -e .' }); test = $py + 'python -m pytest' }[$k] } "
+        "elseif (Get-ChildItem -LiteralPath $ws -Filter *.csproj -ErrorAction SilentlyContinue) { $what = '.NET'; $cmd = @{ run = 'dotnet run'; build = 'dotnet build'; install = 'dotnet restore'; test = 'dotnet test' }[$k] }; "
+        "if (-not $cmd) { throw ('I could not tell how to ' + $k + ' the project in ' + $ws + $(if ($what) { ' (' + $what + ')' } else { '' }) + '.') }; "
+        "Start-Process powershell -WorkingDirectory $ws -ArgumentList @('-NoExit', '-Command', $cmd); "
+        "'Started ' + $cmd + ' in ' + $ws + ' (' + $what + ' project) in a new terminal window.'"
+    )
+    plan = _plan("powershell", "run", f"{kind} {root}", script)
+    plan["ask_first"] = True  # runs the project's own code
+    plan["project_kind"] = kind
+    plan["workspace"] = root
+    name = root.rstrip(chr(92)).rsplit(chr(92), 1)[-1]
+    label = {"run": f"Run {name}", "build": f"Build {name}", "install": f"Install the dependencies of {name}", "test": f"Run the tests of {name}"}[kind]
+    return label, plan
+
+
 _SCREENSHOT = ('Add-Type -AssemblyName System.Windows.Forms,System.Drawing; '
                '$b=[System.Windows.Forms.SystemInformation]::VirtualScreen; '
                '$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; '
@@ -706,6 +819,9 @@ _ACTIONS: Dict[str, tuple] = {
     "file_search": ("flows", "Search for a file", "search", [{"name": "query", "label": "File name", "required": True}], _file_search),
     "file_send": ("flows", "Send one file", "send", [{"name": "path", "label": "Path", "required": True}], _file_send),
     "browser_profiles": ("flows", "List browser profiles", "people", [{"name": "browser", "label": "Browser", "required": True}], _browser_profiles),
+    "path_open": ("flows", "Open a path", "folder_open", [{"name": "path", "label": "Full path", "required": True}], _path_open),
+    "screenshot_send": ("flows", "Screenshot to chat", "screenshot", [{"name": "app", "label": "App"}], _screenshot_send),
+    "project_cmd": ("flows", "Run the project", "play_arrow", [{"name": "kind", "label": "Run, build, install or test"}, {"name": "root", "label": "Project folder"}], _project_cmd),
     "dir_list": ("flows", "Browse the PC's folders", "folder", [{"name": "path", "label": "Folder"}], _dir_list),
     "folder_search": ("flows", "Find a folder", "search", [{"name": "query", "label": "Folder name", "required": True}], _folder_search),
     "folder_zip": ("flows", "Zip a folder", "archive", [{"name": "path", "label": "Folder", "required": True}], _folder_zip),
@@ -713,7 +829,7 @@ _ACTIONS: Dict[str, tuple] = {
     "vscode_install": ("flows", "Install a VS Code extension", "extension", [{"name": "extension", "label": "Extension", "required": True}], _vscode_install),
     "vscode_uninstall": ("flows", "Remove a VS Code extension", "extension_off", [{"name": "extension", "label": "Extension", "required": True}], _vscode_uninstall),
     "vscode_list": ("flows", "List VS Code extensions", "list", [], _vscode_list),
-    "vscode_open": ("flows", "Open in VS Code", "code", [{"name": "target", "label": "Folder or file", "required": True}], _vscode_open),
+    "vscode_open": ("flows", "Open in VS Code", "code", [{"name": "target", "label": "Folder or file", "required": True}, {"name": "root", "label": "Look here first"}], _vscode_open),
     "browser_open_profile": ("flows", "Open a browser profile", "open_in_browser", [{"name": "browser"}, {"name": "profile"}, {"name": "url"}], _browser_open_profile),
     # Files
     "file_open": ("files", "Open a folder", "folder_open", _P_FOLDER, _open_folder),

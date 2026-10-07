@@ -110,6 +110,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         final title = payload['title'] as String?;
         if (id != null && title != null) ref.read(conversationControllerProvider.notifier).onServerTitle(id, title);
       } else if (type == 'chat.message') {
+        final message = (payload['message'] as Map?)?.cast<String, dynamic>();
+        if (message != null && message['message_type'] == 'task' && payload['conversation_id'] == ref.read(conversationControllerProvider).activeId) {
+          ref.read(chatViewModelProvider.notifier).addServerTask(message);
+        }
         _listRefresh?.cancel();
         _listRefresh = Timer(const Duration(seconds: 1), () => ref.read(conversationControllerProvider.notifier).refreshList());
       } else if (type == 'notification.new') {
@@ -555,7 +559,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppTheme.border)),
-                child: Text(msg.taskOutput!, style: TextStyle(color: AppTheme.textDark, fontSize: 12.5, fontFamily: 'monospace')),
+                child: Text(
+                  // FILE:/ZIP: lines are for NeuroDesk itself, not for people
+                  msg.taskOutput!.split('\n').where((l) => !l.startsWith('FILE:') && !l.startsWith('ZIP:')).join('\n').trim(),
+                  style: TextStyle(color: AppTheme.textDark, fontSize: 12.5, fontFamily: 'monospace'),
+                ),
               ),
           ],
           if (canOpen) ...[

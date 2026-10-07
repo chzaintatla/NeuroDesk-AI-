@@ -12,6 +12,7 @@ once, the same way every time.
 """
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
@@ -195,8 +196,52 @@ async def finish_in_conversation(db: Session, command: Command, status: str, out
     except Exception:  # a state update must never break reporting a result
         log.exception("device state update failed")
         state = None
+    if status == "completed":
+        await chain_next(db, command, output)
     msg = conversation_service.add_result_message(db, command, status, output)
     if msg is not None:
         await conversation_service.push_message(db, command.user_id, msg, status)
     if state:
         await manager.send_to_device(build_message("device.state", {"device_id": command.device_id, "state": state}), command.device_id)
+
+
+_FILE_LINE = re.compile(r"^(?:FILE|ZIP):(.+?)(?:\|\d+)?\s*$", re.M)
+
+
+async def chain_next(db: Session, command: Command, output: str) -> None:
+    """A task that produced a file to hand over (a screenshot) sends it to the chat next, once."""
+    try:
+        plan = json.loads(command.execution_plan or "{}")
+    except Exception:
+        return
+    if not plan.get("then_send_file"):
+        return
+    m = _FILE_LINE.search(output or "")
+    if not m:
+        return
+    if db.query(Command).filter(Command.execution_plan.like(f'%"chained_from": {command.id}%')).first():
+        return  # already sent (the PC reported the result twice)
+    from app.api import quick_actions  # here, not at the top: quick_actions imports this module
+    label, next_plan = quick_actions._ACTIONS["file_send"][4]({"path": m.group(1).strip()})
+    next_plan["chained_from"] = command.id
+    next_plan["chained_from_allowed"] = True  # part of a task the user already allowed
+    user = db.query(User).filter(User.id == command.user_id).first()
+    if user:
+        await create_and_dispatch(db, user, command.device_id, label, next_plan, source="mobile", conversation_id=command.conversation_id)
+
+
+ACTIVE = ("pending", "awaiting_permission", "running", "queued", "confirm_required")
+
+
+async def stop_device(db: Session, device_id: int) -> list:
+    """Emergency stop: cancel everything queued or running on this PC and tell its agent to stop."""
+    cancelled = db.query(Command).filter(Command.device_id == device_id, Command.status.in_(ACTIVE)).all()
+    for c in cancelled:
+        c.status = "cancelled"
+    db.commit()
+    for c in cancelled:
+        await emit_event(db, c, "cancelled", "Stopped by you")
+        await finish_in_conversation(db, c, "cancelled", "")
+    ids = [c.id for c in cancelled]
+    await manager.send_to_device(build_message("agent.stop", {"reason": "user_requested", "cancelled_command_ids": ids}), device_id)
+    return ids

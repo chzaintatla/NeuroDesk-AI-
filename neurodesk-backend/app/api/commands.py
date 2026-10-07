@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -8,7 +9,8 @@ from app.api.deps import get_db, get_current_user
 from app.database.models import User, Command, Device, TaskExecution, CommandHistory, SystemInventory
 from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents.langchain_agent import run_agent_loop
-from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation
+from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation, stop_device
+from app.security import permission_service
 from app.services import context_service, conversation_service, device_state_service, direct_tools
 from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
@@ -86,6 +88,10 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
             # a couple of messages in: let the model write a better title, without making the user wait
             import asyncio
             asyncio.create_task(conversation_service.improve_title_later(conv.id, user.id))
+
+    # "stop" / "cancel" / "emergency stop": stop what is running now, before anything else
+    if STOP_WORDS.match(text):
+        return await _stop_from_chat(db, user, device_id, text, conv)
 
     # Requests with an exact, tested action (VS Code extensions, a site in the profile in use, system info...)
     # skip the AI: it is slower and less reliable at them. See app/services/direct_tools.py.
@@ -170,6 +176,29 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
     # Every tool execution, chat-originated or otherwise, goes through the same Permission Engine gate
     # (which also creates the Notification row). See app/services/dispatch_service.py.
     return await create_and_dispatch(db, user, device_id, text, plan, source=source, conversation_id=conv.id if conv else None)
+
+
+STOP_WORDS = re.compile(r"^\s*(?:please\s+)?(?:stop|cancel|abort|halt|emergency\s+stop)(?:\s+(?:it|that|this|now|everything|all|the\s+task|the\s+current\s+task|what\s+you(?:'re|\s+are)\s+doing))?\s*[.!]*\s*$", re.I)
+
+
+async def _stop_from_chat(db: Session, user: User, device_id: int, text: str, conv) -> Command:
+    ids = await stop_device(db, device_id)
+    permission_service.log_audit(db, user.id, "emergency_stop", result="allowed", device_id=device_id, detail=f"from chat; cancelled_commands={ids}")
+    output = "Task stopped." if ids else "Nothing was running, so there was nothing to stop."
+    command = Command(user_id=user.id, device_id=device_id, command=text, status="completed", conversation_id=conv.id if conv else None,
+                      execution_plan=json.dumps({"tool": "system", "action": "stop", "target": "tasks"}))
+    db.add(command)
+    db.commit()
+    db.refresh(command)
+    db.add(TaskExecution(command_id=command.id, status="completed", result=output, ended_at=datetime.utcnow()))
+    db.commit()
+    if conv:
+        msg = conversation_service.add_task_message(db, conv, command)
+        await conversation_service.push_message(db, user.id, msg, command.status)
+    await emit_event(db, command, "completed", output)
+    await finish_in_conversation(db, command, "completed", output)
+    await manager.send_to_device(build_message("task.result", {"command_id": command.id, "status": "completed", "output": output}, task_id=str(command.id)), device_id)
+    return command
 
 
 async def _not_understood(db: Session, user: User, device_id: int, text: str, conv) -> Command:

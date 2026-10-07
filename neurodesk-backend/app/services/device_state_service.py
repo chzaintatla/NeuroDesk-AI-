@@ -119,6 +119,16 @@ def apply_result(db: Session, command: Command, status: str, output: str = "") -
             patch["last_url"] = target
         elif action == "search" and target:
             patch["last_search"] = target
+    elif tool == "file" and action == "open" and plan.get("open_path"):
+        opened = plan["open_path"]
+        if re.search(r"\.[A-Za-z0-9]{1,8}$", opened) and "Opened the folder" not in (output or ""):
+            patch["last_file"] = opened
+        else:
+            patch["last_folder"] = opened
+            patch["open_applications"] = _remember_app(state.get("open_applications", []), "File Explorer")
+            patch["active_application"] = "File Explorer"
+    elif tool == "powershell" and plan.get("project_kind"):
+        patch["terminal"] = {"running": True, "command": plan["project_kind"], "folder": plan.get("workspace")}
     elif tool == "file" and action == "open_folder" and target:
         patch["last_folder"] = target
         patch["open_applications"] = _remember_app(state.get("open_applications", []), "File Explorer")

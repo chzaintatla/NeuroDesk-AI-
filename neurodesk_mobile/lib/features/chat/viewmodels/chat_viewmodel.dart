@@ -110,6 +110,16 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   void clearConversation() => resetLocal();
 
+  /// A task the server added to the open chat by itself (for example sending a screenshot once it is taken):
+  /// show its card so its result has somewhere to go.
+  void addServerTask(Map<String, dynamic> message) {
+    final id = message['command_id'];
+    if (id is! int || _indexOfCommand(id) != -1) return;
+    final meta = (message['meta'] as Map?) ?? const {};
+    final command = (meta['command'] as String?) ?? ((message['content'] as String?) ?? '').replaceFirst('On it: ', '');
+    _registerCard(id, ((message['command_status'] as String?) ?? 'pending').toLowerCase(), prompt: command);
+  }
+
   String _clock(String? iso) {
     final d = DateTime.tryParse(iso == null ? '' : (iso.endsWith('Z') ? iso : '${iso}Z'))?.toLocal();
     if (d == null) return '';

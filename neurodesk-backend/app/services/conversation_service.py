@@ -267,6 +267,7 @@ def add_result_message(db: Session, command: Command, status: str, output: str) 
     if exists:
         return None
     clean = (output or "").split("At line:")[0].strip()
+    clean = "\n".join(l for l in clean.splitlines() if not l.startswith(("FILE:", "ZIP:"))).strip()
     if status == "completed":
         text = clean[:1200] if clean else "Done."
         kind = "result"

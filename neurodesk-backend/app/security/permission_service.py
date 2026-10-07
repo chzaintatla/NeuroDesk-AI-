@@ -168,6 +168,11 @@ def evaluate(db: Session, user_id: int, plan: dict, command: Command) -> dict:
     risk = risk_for_plan(plan, category)
     mode = get_mode(db, user_id, category)
 
+    if plan.get("chained_from_allowed") and mode != "deny":
+        log_audit(db, user_id, "permission_check", result="allowed", category=category,
+                   command_id=command.id, detail=f"follow-up of an allowed task risk={risk}")
+        return {"decision": "allow", "category": category, "risk": risk, "request": None}
+
     if mode == "deny":
         log_audit(db, user_id, "permission_check", result="denied", category=category,
                    command_id=command.id, detail=f"policy=deny risk={risk}")
