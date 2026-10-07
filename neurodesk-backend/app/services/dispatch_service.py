@@ -204,8 +204,12 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
 
 async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:
     """A task ended: put the outcome in its chat, update what we know about the PC, and tell the apps."""
-    from app.services import orchestrator  # here: orchestrator imports this module
+    from app.services import orchestrator, step_service  # here: orchestrator imports this module
 
+    try:
+        step_service.update(db, command, status, orchestrator.tool_result(command, status, output))
+    except Exception:
+        log.exception("task step update failed")
     try:
         state = device_state_service.apply_result(db, command, status, output)
     except Exception:  # a state update must never break reporting a result

@@ -663,6 +663,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     final commandId = data['commandId'] as int? ?? 0;
     final options = (data['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+    final intent = data['intent'] as String? ?? '';
+    if (intent.startsWith('selection.')) {
+      return SelectionCard(
+        kind: intent.substring('selection.'.length),
+        options: options,
+        onSelect: (option, remember) => ref
+            .read(chatViewModelProvider.notifier)
+            .selectClarificationOption(commandId, option, remember: remember),
+      );
+    }
 
     return Wrap(
       spacing: 8,
@@ -1036,5 +1046,65 @@ class ChatScreenFollowUps {
     if (RegExp(r'chrome|edge|firefox|brave|browser|youtube|gmail|email|profile').hasMatch(c)) return ['Open YouTube on this profile', 'Open my email on this profile', 'Search for '];
     if (RegExp(r'file|folder|zip|pdf|docx?|cv|resume').hasMatch(c)) return ['Send me the folder ', 'Find the file '];
     return ['Show system info', 'Take a screenshot'];
+  }
+}
+
+
+/// A choice NeuroDesk needs before it can continue: which browser, browser profile or PC.
+/// "Always use this" saves the answer as the default so the question is not asked again.
+class SelectionCard extends StatefulWidget {
+  const SelectionCard({super.key, required this.kind, required this.options, required this.onSelect});
+
+  final String kind; // browser | profile | device
+  final List<String> options;
+  final void Function(String option, bool remember) onSelect;
+
+  @override
+  State<SelectionCard> createState() => _SelectionCardState();
+}
+
+class _SelectionCardState extends State<SelectionCard> {
+  bool _remember = false;
+
+  static const _icons = {'browser': Icons.public, 'profile': Icons.person_outline, 'device': Icons.computer};
+  static const _titles = {'browser': 'Choose a browser', 'profile': 'Choose a profile', 'device': 'Choose a PC'};
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final icon = _icons[widget.kind] ?? Icons.touch_app_outlined;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(_titles[widget.kind] ?? 'Choose one',
+            style: TextStyle(fontWeight: FontWeight.w600, color: scheme.onSurface)),
+        const SizedBox(height: 8),
+        for (final option in widget.options)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Material(
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => widget.onSelect(option, _remember),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(children: [
+                    Icon(icon, size: 20, color: scheme.primary),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(option, style: const TextStyle(fontSize: 13))),
+                    Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        Row(children: [
+          Switch(value: _remember, onChanged: (v) => setState(() => _remember = v)),
+          const Expanded(child: Text('Always use this', style: TextStyle(fontSize: 12))),
+        ]),
+      ],
+    );
   }
 }

@@ -707,12 +707,13 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       timestamp: t,
       isTask: true,
       taskStatus: 'Clarify',
-      taskOutput: '__clarify:${jsonEncode({'commandId': commandId, 'options': options})}',
+      taskOutput: '__clarify:${jsonEncode({'commandId': commandId, 'options': options, 'intent': intent})}',
     ));
   }
 
   /// User tapped one of the clarification options — resend it as the real command.
-  Future<void> selectClarificationOption(int commandId, String option) async {
+  /// [remember] (selection cards' "Always use this") saves the choice as the default on the server.
+  Future<void> selectClarificationOption(int commandId, String option, {bool remember = false}) async {
     for (int i = state.length - 1; i >= 0; i--) {
       if (state[i].isTask && (state[i].taskOutput ?? '').startsWith('__clarify:')) {
         final newState = [...state];
@@ -721,7 +722,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
         break;
       }
     }
-    await sendToDesktop(option);
+    await sendToDesktop(remember ? 'always $option' : option);
   }
 
   /// Show a permission prompt (Allow Once / Always Allow / Deny) for a

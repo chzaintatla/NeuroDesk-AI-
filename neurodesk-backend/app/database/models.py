@@ -304,3 +304,20 @@ class Schedule(Base):
     last_run_at = Column(DateTime, nullable=True)
     last_status = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class TaskStep(Base):
+    """One step of a task. A request of several steps is one task (task_id = the command of its first step);
+    each step is also its own Command, linked here by command_id."""
+    __tablename__ = "task_steps"
+    id = Column(Integer, primary_key=True, index=True)
+    task_id = Column(Integer, ForeignKey("commands.id"), index=True)
+    command_id = Column(Integer, ForeignKey("commands.id"), index=True, unique=True)
+    step_number = Column(Integer, default=1)
+    action = Column(String)              # what the user sees, e.g. "Open in VS Code"
+    tool_name = Column(String, nullable=True)
+    status = Column(String, default="pending")
+    input_data = Column(Text, nullable=True)   # JSON: the tool's arguments
+    output_data = Column(Text, nullable=True)  # JSON: the standard tool result
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)

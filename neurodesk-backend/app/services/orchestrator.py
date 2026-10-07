@@ -20,7 +20,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.database.models import Command, Conversation, Device, TaskExecution, User
-from app.services import conversation_service, device_state_service, selection_service
+from app.services import conversation_service, device_state_service, selection_service, step_service
 from app.services.event_service import emit_event
 from app.tools import registry
 from app.tools.registry import ToolError
@@ -198,7 +198,9 @@ async def run_calls(db: Session, user: User, device_id: int, text: str, calls: L
         plan["chained_from"] = chained_from
     if total > 1:
         label = f"Step {index + 1} of {total}: {label}"
-    return await create_and_dispatch(db, user, device_id, label, plan, source=source, conversation_id=conv.id if conv else None)
+    command = await create_and_dispatch(db, user, device_id, label, plan, source=source, conversation_id=conv.id if conv else None)
+    step_service.record(db, command, chained_from)
+    return command
 
 
 async def _discover_profiles(db, user, device_id, browser, pending, conv, source, chained_from):
@@ -208,8 +210,10 @@ async def _discover_profiles(db, user, device_id, browser, pending, conv, source
     plan["resume"] = pending
     if chained_from is not None:
         plan["chained_from"] = chained_from
-    return await create_and_dispatch(db, user, device_id, f"Check which {selection_service.BROWSER_LABEL[browser]} profiles this PC has",
-                                     plan, source=source, conversation_id=conv.id if conv else None)
+    command = await create_and_dispatch(db, user, device_id, f"Check which {selection_service.BROWSER_LABEL[browser]} profiles this PC has",
+                                        plan, source=source, conversation_id=conv.id if conv else None)
+    step_service.record(db, command, chained_from)
+    return command
 
 
 # ------------------------------------------------------------------ after the PC reports
@@ -326,5 +330,6 @@ async def _auto_screenshot(db: Session, user: User, command: Command, target: di
     label, plan = registry.screenshot_plan(app, soft=True, delay=int(target.get("delay") or 0))
     plan.update({"registry_tool": "screenshot.application" if app else "screenshot.desktop", "registry_risk": "sensitive",
                  "chained_from": command.id, "chained_from_allowed": True, "auto_screenshot": True})
-    await create_and_dispatch(db, user, command.device_id, "Screenshot of the result" + (f" ({app})" if app else ""), plan,
-                              source="mobile", conversation_id=conv.id)
+    shot = await create_and_dispatch(db, user, command.device_id, "Screenshot of the result" + (f" ({app})" if app else ""), plan,
+                                     source="mobile", conversation_id=conv.id)
+    step_service.record(db, shot, command.id)

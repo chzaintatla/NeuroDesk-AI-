@@ -350,3 +350,38 @@ def test_schedule_uses_the_same_pipeline(client, auth, device, db, user, llm, al
     db.expire_all()
     cmd = db.query(Command).filter(Command.user_id == user.id).order_by(Command.id.desc()).first()
     assert json.loads(cmd.execution_plan)["registry_tool"] == "app.open"
+
+
+# ------------------------------------------------------------------ task steps
+
+def test_task_steps_record_every_step(client, auth, device, db, llm, allow_all):
+    device_state_service.merge_state(db, device.id, {"workspace": r"F:\Fyp\neurodesk_mobile"})
+    conv = _conv(client, auth)
+    llm["reply"] = {"type": "tool_calls", "calls": [
+        {"tool": "folder.create", "arguments": {"path": "onboarding"}},
+        {"tool": "project.run", "arguments": {"kind": "run"}},
+    ]}
+    first = _say(client, auth, conv, "create an onboarding folder and run the project", device)
+    _report(client, auth, first["id"], "running", "")
+    _report(client, auth, first["id"], "completed", "Created the folder")
+    second = _cmds(db, conv)[1]
+    _report(client, auth, second.id, "completed", "Started")
+
+    steps = client.get(f"/commands/{second.id}/steps", headers=auth).json()
+    assert [s["step_number"] for s in steps[:2]] == [1, 2]
+    assert all(s["task_id"] == first["id"] for s in steps)
+    assert steps[0]["tool_name"] == "folder.create" and steps[0]["status"] == "completed"
+    assert steps[0]["started_at"] and steps[0]["completed_at"]
+    assert steps[0]["output_data"]["success"] is True
+    assert steps[1]["tool_name"] == "project.run"
+    # the screenshot after the last step belongs to the same task
+    assert steps[-1]["tool_name"].startswith("screenshot.")
+
+
+def test_selection_card_reply_is_understood():
+    # the phone's "Always use this" switch sends "always <option label>"
+    opts = [{"label": "Google Chrome", "value": "chrome"}, {"label": "Microsoft Edge", "value": "edge"}]
+    assert selection_service.match_option("always Google Chrome", opts)["value"] == "chrome"
+    assert selection_service.wants_remembered("always Google Chrome")
+    profiles = [{"label": "Personal (me@x.com)", "value": "Profile 1"}, {"label": "Work", "value": "Profile 2"}]
+    assert selection_service.match_option("always Personal (me@x.com)", profiles)["value"] == "Profile 1"

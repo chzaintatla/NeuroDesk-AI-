@@ -12,7 +12,7 @@ from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents import tool_planner
 from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation, stop_device
 from app.security import permission_service
-from app.services import context_service, conversation_service, device_state_service, direct_tools, orchestrator, selection_service
+from app.services import context_service, conversation_service, device_state_service, direct_tools, orchestrator, selection_service, step_service
 from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
@@ -210,7 +210,9 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
 
     # Every tool execution, chat-originated or otherwise, goes through the same Permission Engine gate
     # (which also creates the Notification row). See app/services/dispatch_service.py.
-    return await create_and_dispatch(db, user, device_id, text, plan, source=source, conversation_id=conv.id if conv else None)
+    command = await create_and_dispatch(db, user, device_id, text, plan, source=source, conversation_id=conv.id if conv else None)
+    step_service.record(db, command)
+    return command
 
 
 STOP_WORDS = re.compile(r"^\s*(?:please\s+)?(?:stop|cancel|abort|halt|emergency\s+stop)(?:\s+(?:it|that|this|now|everything|all|the\s+task|the\s+current\s+task|what\s+you(?:'re|\s+are)\s+doing))?\s*[.!]*\s*$", re.I)
@@ -352,6 +354,7 @@ async def update_command_status(
         record_outcome(db, command, update.status)
 
     if update.status == "running":
+        step_service.update(db, command, "running")
         await emit_event(db, command, "running", "Running on your PC")
     elif update.status in ("completed", "failed", "cancelled"):
         done_text = {"completed": "Finished", "failed": "Failed", "cancelled": "Stopped"}[update.status]
@@ -386,6 +389,15 @@ def get_command_history(db: Session = Depends(get_db), current_user: User = Depe
         .order_by(Command.created_at.desc())
         .all()
     )
+
+
+@router.get("/{id}/steps")
+def get_command_steps(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Every step of the task this command belongs to, in order (a single-step task has one)."""
+    command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
+    if not command:
+        raise HTTPException(status_code=404, detail="Command not found")
+    return step_service.steps_of(db, id)
 
 
 @router.get("/{id}/events")

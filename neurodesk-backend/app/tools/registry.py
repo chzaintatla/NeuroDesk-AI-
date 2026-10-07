@@ -542,7 +542,7 @@ def screenshot_target(plan: dict) -> Optional[dict]:
     """What a task's result looks like on screen, for the screenshot taken after it: {"app": ..., "delay": ...},
     or None when there is nothing useful to show (a list, a file sent to the phone, the PC locked)."""
     tool, action = plan.get("tool"), plan.get("action")
-    if (tool, action) in _NO_SCREENSHOT_ACTIONS or tool in ("media",) or plan.get("then_send_file") or plan.get("chained_from"):
+    if (tool, action) in _NO_SCREENSHOT_ACTIONS or tool in ("media",) or plan.get("then_send_file") or (plan.get("chained_from") and not plan.get("sequence")):
         return None
     if plan.get("agent_type") in ("file_send", "file_fetch", "media_action"):
         return None
