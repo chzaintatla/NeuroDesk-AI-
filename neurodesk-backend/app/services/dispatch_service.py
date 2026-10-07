@@ -45,8 +45,19 @@ def _task_message(command: Command, plan: dict) -> dict:
 async def send_task(command: Command, plan: dict, db: Session = None) -> bool:
     """Sends a (permitted) task to the device. If no desktop is connected the phone is told the
     task is queued instead of leaving it looking stuck. Returns True if a desktop was online."""
-    await manager.send_to_device(_task_message(command, plan), command.device_id)
+    from app.services import presence_service  # here: presence imports the device state service
+
     online = manager.has_desktop(command.device_id)
+    if online and db is not None and presence_service.is_locked(db, command.device_id):
+        # the lock screen is up: hold the task (still "pending") and send it when the PC reports it unlocked
+        await manager.send_to_device(
+            build_message("task.result", {"command_id": command.id, "status": "queued", "output": presence_service.LOCKED_NOTICE},
+                          task_id=str(command.id)),
+            command.device_id,
+        )
+        await emit_event(db, command, "waiting_unlock", "Your PC is locked: waiting until you unlock it")
+        return False
+    await manager.send_to_device(_task_message(command, plan), command.device_id)
     if not online and db is not None and command.status == "pending":
         # WAITING_FOR_DEVICE -> (PC reconnects) QUEUED -> running -> completed
         command.status = WAITING
@@ -84,7 +95,7 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
             execution = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
             if execution:
                 execution.status = "failed"
-                execution.result = "Your PC was offline for too long, so this task did not run. Please send it again."
+                execution.result = "Your PC was offline or locked for too long, so this task did not run. Please send it again."
                 execution.ended_at = now
             continue
         try:

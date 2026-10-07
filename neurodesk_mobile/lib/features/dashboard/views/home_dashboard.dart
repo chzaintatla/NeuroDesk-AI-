@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/network/pc_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -64,7 +65,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     ref.read(mainTabProvider.notifier).go(MainTab.chat);
   }
 
-  void _openDesktopSheet(BuildContext context, int? deviceId, bool connected, String name, String os) {
+  void _openDesktopSheet(BuildContext context, int? deviceId, PcStatus pc, String name, String os) {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
@@ -86,7 +87,9 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(name, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                    Text('$os · ${connected ? 'Connected' : 'Not connected'}', style: TextStyle(color: connected ? AppTheme.successGreen : Colors.red, fontWeight: FontWeight.w600)),
+                    Text('$os · ${pc.label}', style: TextStyle(color: pc.color, fontWeight: FontWeight.w600)),
+                    if (pc.locked) Text('Unlock the PC to run tasks; they wait until then.', style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
+                    if (pc.lastSeenText.isNotEmpty) Text(pc.lastSeenText, style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
                   ]),
                 ),
               ]),
@@ -142,7 +145,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final profile = ref.watch(profileViewModelProvider).value;
     final devicesState = ref.watch(deviceViewModelProvider);
     final historyState = ref.watch(historyViewModelProvider);
-    final wsConnected = ref.watch(webSocketServiceProvider).isConnected;
+    final pc = ref.watch(pcStatusProvider); // the PC itself, not this phone's connection
     final habitSuggestion = ref.watch(habitSuggestionProvider);
     final unread = ref.watch(unreadNotificationsProvider);
 
@@ -235,14 +238,14 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                             Text('Ready to automate your day?', style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
                             const SizedBox(height: 10),
                             GestureDetector(
-                              onTap: () => _openDesktopSheet(context, deviceId, wsConnected, deviceName, deviceOs),
+                              onTap: () => _openDesktopSheet(context, deviceId, pc, deviceName, deviceOs),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(color: (wsConnected ? AppTheme.successGreen : Colors.red).withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
+                                decoration: BoxDecoration(color: pc.color.withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Icon(Icons.circle, size: 9, color: wsConnected ? AppTheme.successGreen : Colors.red),
+                                  Icon(Icons.circle, size: 9, color: pc.color),
                                   const SizedBox(width: 6),
-                                  Flexible(child: Text(wsConnected ? '$deviceName connected' : 'PC not connected', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: wsConnected ? AppTheme.successGreen : Colors.red))),
+                                  Flexible(child: Text(deviceId == null ? 'No PC paired' : '$deviceName · ${pc.label}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pc.color))),
                                   const SizedBox(width: 4),
                                   Icon(Icons.keyboard_arrow_down, size: 16, color: AppTheme.textLight),
                                 ]),

@@ -12,7 +12,7 @@ from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 from app.services.dispatch_service import redeliver_pending
-from app.services import device_state_service
+from app.services import device_state_service, presence_service
 
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)
@@ -95,7 +95,14 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
         return
 
     await manager.connect(websocket, device_id, client=client)
+    is_pc = client != "mobile"
     try:
+        if is_pc:
+            db = SessionLocal()
+            try:
+                await presence_service.connected(db, device_id)
+            finally:
+                db.close()
         if client == "mobile":
             # Tell the desktop its phone just connected (the desktop moves on to the dashboard).
             await manager.send_to_kind(build_message("peer.connected", {"client": "mobile"}), device_id, "desktop", "unknown")
@@ -104,7 +111,8 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                 await websocket.send_text(json.dumps(build_message("peer.connected", {"client": "mobile"})))
             db = SessionLocal()
             try:
-                await redeliver_pending(db, device_id, websocket)
+                if not presence_service.is_locked(db, device_id):
+                    await redeliver_pending(db, device_id, websocket)
             finally:
                 db.close()
         while True:
@@ -126,15 +134,26 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                         device_id,
                     )
                 elif msg_type == "device.state" and client != "mobile":
-                    # the PC reporting what is open on it
+                    # the PC reporting what is open on it, and whether its Windows session is locked
                     db = SessionLocal()
                     try:
-                        keys = {"active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url"}
-                        state = device_state_service.merge_state(db, device_id, {k: v for k, v in (payload.get("state") or {}).items() if k in keys})
+                        reported = payload.get("state") or {}
+                        keys = {"active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url", "agent_version"}
+                        state = device_state_service.merge_state(db, device_id, {k: v for k, v in reported.items() if k in keys})
+                        if reported.get("session") in ("locked", "unlocked"):
+                            if await presence_service.session_changed(db, device_id, reported["session"]):
+                                await redeliver_pending(db, device_id, websocket)  # unlocked: run what was waiting
+                            state = device_state_service.get_state(db, device_id)
                     finally:
                         db.close()
                     await manager.send_to_device(build_message("device.state", {"device_id": device_id, "state": state}), device_id)
                 elif msg_type == "heartbeat":
+                    if is_pc:
+                        db = SessionLocal()
+                        try:
+                            await presence_service.heartbeat(db, device_id)
+                        finally:
+                            db.close()
                     await websocket.send_text(json.dumps(build_message("heartbeat", {"ack": True})))
                 else:
                     # Forward as-is to the same device channel (mobile <-> desktop on the same device_id)
@@ -142,7 +161,18 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
             except json.JSONDecodeError:
                 await websocket.send_text(json.dumps(build_message("error", {"detail": "invalid JSON", "raw": raw})))
     except WebSocketDisconnect:
+        pass
+    finally:
+        # any way the socket ends (closed, network error, server error) it must stop counting as connected
         manager.disconnect(websocket, device_id)
+        if is_pc:
+            db = SessionLocal()
+            try:
+                await presence_service.disconnected(db, device_id)
+            except Exception:
+                pass
+            finally:
+                db.close()
 
 
 @app.get("/")

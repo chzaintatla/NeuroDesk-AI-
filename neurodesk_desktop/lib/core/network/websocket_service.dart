@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,9 @@ class DesktopWebSocketService {
   WebSocketChannel? _channel;
   final _messageController = StreamController<Map<String, dynamic>>.broadcast();
   Timer? _reconnectTimer;
+  Timer? _presenceTimer;
+  String? _lastSession; // "locked" | "unlocked", as last reported
+  int _ticks = 0;
 
   Stream<Map<String, dynamic>> get messages => _messageController.stream;
   bool _isConnected = false;
@@ -44,6 +48,7 @@ class DesktopWebSocketService {
       // if the server stops answering, instead of sitting on a dead connection forever.
       _channel = IOWebSocketChannel.connect(uri, pingInterval: const Duration(seconds: 20));
       _isConnected = true;
+      _startPresence();
       debugPrint('[DesktopWS] Connected to device $deviceId');
 
       _channel!.stream.listen(
@@ -88,6 +93,35 @@ class DesktopWebSocketService {
     });
   }
 
+  /// Keeps the server's view of this PC right: a heartbeat every 30 s (so a dead connection shows as
+  /// offline) and whether Windows is on the lock screen (checked every 10 s, reported on change and on
+  /// every connect). NeuroDesk only reports the lock; unlocking is always done by the user at the PC.
+  void _startPresence() {
+    _presenceTimer?.cancel();
+    _lastSession = null; // a new connection gets the current state
+    _ticks = 0;
+    _presenceTick();
+    _presenceTimer = Timer.periodic(const Duration(seconds: 10), (_) => _presenceTick());
+  }
+
+  Future<void> _presenceTick() async {
+    if (!_isConnected) return;
+    if (_ticks++ % 3 == 0) send(_envelope('heartbeat', {}));
+    final session = await isSessionLocked() ? 'locked' : 'unlocked';
+    if (session != _lastSession && _isConnected) {
+      _lastSession = session;
+      send(_envelope('device.state', {'state': {'session': session}}));
+    }
+  }
+
+  Map<String, dynamic> _envelope(String type, Map<String, dynamic> payload) => {
+        'message_id': 'msg_${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}',
+        'type': type,
+        'task_id': null,
+        'timestamp': DateTime.now().toUtc().toIso8601String(),
+        'payload': payload,
+      };
+
   void send(Map<String, dynamic> message) {
     if (_isConnected && _channel != null) {
       _channel!.sink.add(jsonEncode(message));
@@ -104,6 +138,7 @@ class DesktopWebSocketService {
 
     void disconnect() {
     _reconnectTimer?.cancel();
+    _presenceTimer?.cancel();
     _channel?.sink.close();
     _isConnected = false;
     _deviceId = null;
@@ -120,3 +155,15 @@ final desktopWsServiceProvider = Provider<DesktopWebSocketService>((ref) {
   ref.onDispose(svc.dispose);
   return svc;
 });
+
+/// True while Windows shows the lock screen (LogonUI.exe runs only then, in the user's session).
+Future<bool> isSessionLocked() async {
+  if (!Platform.isWindows) return false;
+  try {
+    final r = await Process.run('tasklist', ['/FI', 'IMAGENAME eq LogonUI.exe', '/NH'], runInShell: false)
+        .timeout(const Duration(seconds: 5));
+    return r.stdout.toString().toLowerCase().contains('logonui.exe');
+  } catch (_) {
+    return false;
+  }
+}

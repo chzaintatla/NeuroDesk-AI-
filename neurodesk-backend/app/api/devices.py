@@ -7,7 +7,7 @@ from app.database.models import User, Device, SystemInventory, InstalledApplicat
 from app.schemas.device_schema import DeviceCreate, DeviceUpdate, DeviceOut
 from app.schemas.system_inventory_schema import SystemInventoryIn, SystemInventoryOut
 from app.security import permission_service
-from app.services import device_state_service
+from app.services import device_state_service, presence_service
 from app.services.dispatch_service import finish_in_conversation, stop_device
 from app.services.event_service import emit_event
 from app.websocket.manager import manager
@@ -34,13 +34,14 @@ def register_device(device_in: DeviceCreate, db: Session = Depends(get_db), curr
 
 @router.get("/", response_model=list[DeviceOut])
 def get_devices(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return db.query(Device).filter(Device.user_id == current_user.id).all()
+    return presence_service.refresh(db, db.query(Device).filter(Device.user_id == current_user.id).all())
 
 @router.get("/{id}", response_model=DeviceOut)
 def get_device(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     device = db.query(Device).filter(Device.id == id, Device.user_id == current_user.id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
+    presence_service.refresh(db, [device])
     return device
 
 @router.put("/{id}", response_model=DeviceOut)
@@ -48,7 +49,7 @@ def update_device_status(id: int, device_update: DeviceUpdate, db: Session = Dep
     device = db.query(Device).filter(Device.id == id, Device.user_id == current_user.id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
-    device.status = device_update.status
+    # the status is worked out by the server (presence_service); a client writing one only counts as "seen now"
     device.last_seen = datetime.utcnow()
     db.commit()
     db.refresh(device)
@@ -66,7 +67,7 @@ def delete_device(id: int, db: Session = Depends(get_db), current_user: User = D
 @router.get("/status/all")
 def get_devices_status(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     devices = db.query(Device).filter(Device.user_id == current_user.id).all()
-    return [{"id": d.id, "status": d.status, "last_seen": d.last_seen} for d in devices]
+    return [{"id": d.id, **presence_service.describe(db, d)} for d in devices]
 
 
 @router.post("/{id}/stop")

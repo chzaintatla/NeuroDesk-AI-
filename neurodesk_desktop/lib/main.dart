@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -11,7 +12,13 @@ import 'core/routing/app_router.dart';
 import 'features/agent/viewmodels/agent_provider.dart';
 import 'features/agent/services/python_agent_launcher.dart';
 
-void main() async {
+void main(List<String> args) async {
+  // Windows starts the app at sign-in with --autostart; the "Start with Windows" switch opts out
+  // (the same flag file the agent checks, see AgentProcessController).
+  if (args.contains('--autostart') && Platform.isWindows) {
+    final base = Platform.environment['LOCALAPPDATA'] ?? Platform.environment['USERPROFILE'] ?? '.';
+    if (File('$base${Platform.pathSeparator}NeuroDesk${Platform.pathSeparator}autostart.off').existsSync()) exit(0);
+  }
   WidgetsFlutterBinding.ensureInitialized();
   runApp(
     const ProviderScope(

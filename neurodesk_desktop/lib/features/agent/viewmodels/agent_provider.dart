@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/agent_server_service.dart';
 import 'approval_provider.dart';
 import '../../../core/network/websocket_service.dart';
+import '../../../core/network/device_credential.dart';
 import '../../../core/config/app_config.dart';
 
 class AgentState {
@@ -345,11 +346,15 @@ class AgentNotifier extends Notifier<AgentState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('access_token') ?? '';
+      // The PC's own credential too, so results still reach the server if the login token has expired.
+      final deviceId = state.deviceId;
+      final deviceToken = deviceId == null ? null : await DeviceCredential.read(deviceId);
       await http.put(
         Uri.parse('$_baseUrl/commands/$commandId/status'),
         headers: {
           'Content-Type': 'application/json',
           if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+          if (deviceToken != null && deviceToken.isNotEmpty) ...{'X-Device-Token': deviceToken, 'X-Device-Id': '$deviceId'},
         },
         body: jsonEncode({'status': status, 'output': output, 'exit_code': exitCode}),
       );

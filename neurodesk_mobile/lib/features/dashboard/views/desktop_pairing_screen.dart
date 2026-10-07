@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/network/pc_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
@@ -110,7 +111,8 @@ class DesktopPairingScreen extends ConsumerWidget {
   }
 
   Widget _buildDeviceCard(BuildContext context, WidgetRef ref, DeviceModel device) {
-    final bool isOnline = device.status.toLowerCase() == 'online';
+    final pc = PcStatus(device.status.toLowerCase(), DateTime.tryParse(device.lastSeen));
+    final bool isOnline = pc.reachable;
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
@@ -148,7 +150,7 @@ class DesktopPairingScreen extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: isOnline ? AppTheme.successGreen.withOpacity(0.1) : Colors.red.withOpacity(0.1),
+                  color: pc.color.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
@@ -158,14 +160,14 @@ class DesktopPairingScreen extends ConsumerWidget {
                       width: 8,
                       height: 8,
                       decoration: BoxDecoration(
-                        color: isOnline ? AppTheme.successGreen : Colors.red,
+                        color: pc.color,
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      isOnline ? 'Online' : 'Offline',
-                      style: TextStyle(color: isOnline ? AppTheme.successGreen : Colors.red, fontSize: 12, fontWeight: FontWeight.bold),
+                      pc.label,
+                      style: TextStyle(color: pc.color, fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                   ],
                 ),

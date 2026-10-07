@@ -92,6 +92,7 @@ def test_device_token_on_websocket_rotate_and_revoke(client, auth, device):
     _, out = _pair(client, auth, device)
     token = out["device_token"]
     with client.websocket_connect(f"/ws/{device.id}?device_token={token}&client=desktop") as ws:
+        assert ws.receive_json()["type"] == "device.status"  # connecting announces the PC's status
         ws.send_json({"type": "heartbeat", "payload": {}})
         assert ws.receive_json()["type"] == "heartbeat"
     # the token only opens its own PC

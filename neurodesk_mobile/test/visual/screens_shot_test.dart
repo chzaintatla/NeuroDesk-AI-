@@ -1,5 +1,6 @@
 // Renders the redesigned screens in light and dark mode to PNG files and fails on any layout error.
 // Output folder: the SHOT_DIR environment variable (default: build/shots).
+import 'package:neurodesk/core/network/pc_status.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -107,7 +108,8 @@ void main() {
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
     final key = GlobalKey();
-    final container = ProviderContainer();
+    // a fixed PC status: screenshots stay the same, and no status poll outlives the test
+    final container = ProviderContainer(overrides: [pcStatusProvider.overrideWith(_FixedPcStatus.new)]);
     addTearDown(container.dispose);
     await t.pumpWidget(UncontrolledProviderScope(
       container: container,
@@ -191,4 +193,9 @@ void main() {
       });
     }
   }
+}
+
+class _FixedPcStatus extends PcStatusController {
+  @override
+  PcStatus build() => const PcStatus('online');
 }

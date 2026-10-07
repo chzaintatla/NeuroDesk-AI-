@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/network/pc_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/app_colors.dart';
@@ -66,7 +67,7 @@ class ProfileScreen extends ConsumerWidget {
     final profileState = ref.watch(profileViewModelProvider);
     final local = ref.watch(localProfileProvider);
     final mode = ref.watch(themeModeProvider);
-    final connected = ref.watch(webSocketServiceProvider).isConnected;
+    final pc = ref.watch(pcStatusProvider); // the PC itself, not this phone's connection
     final devices = ref.watch(deviceViewModelProvider).value ?? const [];
     final dark = isDark(context);
     final user = profileState.value;
@@ -162,11 +163,11 @@ class ProfileScreen extends ConsumerWidget {
                           AnimatedContainer(
                             duration: kAnimFast,
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(color: (connected ? AppTheme.successGreen : Colors.red).withOpacity(dark ? 0.2 : 0.12), borderRadius: BorderRadius.circular(20)),
+                            decoration: BoxDecoration(color: pc.color.withOpacity(dark ? 0.2 : 0.12), borderRadius: BorderRadius.circular(20)),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(connected ? Icons.check_circle : Icons.error, size: 17, color: connected ? AppTheme.successGreen : Colors.red),
+                              Icon(pc.icon, size: 17, color: pc.color),
                               const SizedBox(width: 6),
-                              Text(connected ? 'Connected' : 'Disconnected', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: connected ? AppTheme.successGreen : Colors.red)),
+                              Text(pc.label, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: pc.color)),
                             ]),
                           ),
                         ]),
@@ -177,7 +178,7 @@ class ProfileScreen extends ConsumerWidget {
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(devices.isEmpty ? 'No PC paired' : devices.first.deviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                              Text(devices.isEmpty ? 'Scan the QR code on your PC' : devices.first.os, style: TextStyle(color: AppTheme.textLight, fontSize: 14)),
+                              Text(devices.isEmpty ? 'Scan the QR code on your PC' : [devices.first.os, if (pc.locked) 'Unlock it to run tasks', if (pc.lastSeenText.isNotEmpty) pc.lastSeenText].join(' · '), style: TextStyle(color: AppTheme.textLight, fontSize: 14)),
                             ]),
                           ),
                         ]),

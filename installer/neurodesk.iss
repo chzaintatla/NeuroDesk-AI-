@@ -46,6 +46,9 @@ Source: "..\neurodesk_agent\dist\NeuroDeskAgent\*"; DestDir: "{app}\agent"; Flag
 ; HKLM Run = starts for every user at logon, inside that user's session (not as a
 ; Session 0 service), so opening apps / files / the Desktop works as expected.
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NeuroDeskAgent"; ValueData: """{app}\agent\{#AgentExeName}"" --autostart"; Flags: uninsdeletevalue; Tasks: autostart
+; The desktop app holds the connection to the NeuroDesk server and runs the phone's tasks, so it must start
+; too: minimized and without taking focus (--background). Both respect the "Start with Windows" switch.
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NeuroDeskApp"; ValueData: """{app}\{#MyAppExeName}"" --autostart --background"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

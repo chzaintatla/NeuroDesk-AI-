@@ -28,7 +28,13 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    // Started by Windows at sign-in (--background): stay minimized in the taskbar and don't take focus;
+    // the app still connects so the phone can reach this PC.
+    if (wcsstr(GetCommandLineW(), L"--background") != nullptr) {
+      ShowWindow(GetHandle(), SW_SHOWMINNOACTIVE);
+    } else {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from app.api.deps import get_db, get_current_user
+from app.api.deps import get_db, get_current_user, get_user_or_device_owner
 from app.database.models import User, Command, Device, TaskExecution, CommandHistory, SystemInventory
 from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents import tool_planner
@@ -323,10 +323,13 @@ async def update_command_status(
     id: int,
     update: CommandStatusUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    actor: tuple = Depends(get_user_or_device_owner),
 ):
-    """Called by the desktop agent to update execution status."""
+    """Called by the desktop agent to update execution status (signed in, or with the PC's own credential)."""
+    current_user, own_device = actor
     command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
+    if command is not None and own_device is not None and command.device_id != own_device:
+        command = None  # a PC may only report on its own tasks
     if not command:
         raise HTTPException(status_code=404, detail="Command not found")
     if command.status in ("cancelled", "denied") and update.status != command.status:
