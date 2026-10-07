@@ -275,7 +275,8 @@ def _browser_open_profile(p):
     key = _browser_key(p)
     label, fallback, candidates = _BROWSERS[key]
     profile = (p.get("profile") or "").strip()
-    if not _PROFILE_OK.fullmatch(profile):
+    last = profile == LAST_PROFILE
+    if not last and not _PROFILE_OK.fullmatch(profile):
         raise HTTPException(status_code=400, detail="That profile name has characters that are not allowed")
     url = (p.get("url") or "").strip()
     if url:
@@ -284,15 +285,182 @@ def _browser_open_profile(p):
         if not _URL_OK.fullmatch(url):
             raise HTTPException(status_code=400, detail="That doesn't look like a valid web address")
     exe_list = ", ".join(f'"{c}"' for c in candidates)
-    args = f"@('-no-remote', '-P', '\"{profile}\"')" if key == "firefox" else f"@('--profile-directory=\"{profile}\"')"
+    if last and key == "firefox":
+        # Firefox starts in its default profile when none is named
+        args, shown, pick = "@()", "default profile", ""
+    elif last:
+        folder = {"chrome": r"Google\Chrome", "edge": r"Microsoft\Edge", "brave": r"BraveSoftware\Brave-Browser"}[key]
+        pick = (f"$ls = Join-Path $env:LOCALAPPDATA '{folder}\\User Data\\Local State'; $prof = 'Default'; "
+                "if (Test-Path -LiteralPath $ls) { try { $j = Get-Content -LiteralPath $ls -Raw -Encoding UTF8 | ConvertFrom-Json; "
+                "if ($j.profile.last_used) { $prof = $j.profile.last_used } } catch {} }; ")
+        args, shown = "@('--profile-directory=\"' + $prof + '\"')", "' + $prof + '"
+    else:
+        pick = ""
+        args = f"@('-no-remote', '-P', '\"{profile}\"')" if key == "firefox" else f"@('--profile-directory=\"{profile}\"')"
+        shown = profile
     script = (
-        f"$exe = @({exe_list}) | Where-Object {{ $_ -and (Test-Path -LiteralPath $_) }} | Select-Object -First 1; "
+        pick
+        + f"$exe = @({exe_list}) | Where-Object {{ $_ -and (Test-Path -LiteralPath $_) }} | Select-Object -First 1; "
         f"if (-not $exe) {{ $exe = '{fallback}' }}; "
         f"$a = {args}; "
         + (f"$a += {_ps_str(url)}; " if url else "")
-        + f"Start-Process $exe -ArgumentList $a; \"Opened {label} ({profile})\""
+        + f"Start-Process $exe -ArgumentList $a; 'Opened {label} ({shown})'" + (f" + ' at ' + {_ps_str(url)}" if url else "")
     )
-    return f"Open {label} ({profile})", _plan("browser", "open_profile", profile, script)
+    plan = _plan("browser", "open_profile", "last used" if last else profile, script)
+    plan["browser"] = key  # remembered as the PC's state, so "open YouTube on this profile" can follow
+    plan["profile"] = None if last else profile
+    if url:
+        plan["url"] = url
+    return f"Open {label} ({'last used profile' if last else profile})", plan
+
+
+LAST_PROFILE = "__last__"
+
+# Finds the VS Code command-line launcher (it ships with VS Code; it is not always on PATH).
+_FIND_CODE = (
+    "$code = @(\"$env:LOCALAPPDATA\\Programs\\Microsoft VS Code\\bin\\code.cmd\", \"$env:ProgramFiles\\Microsoft VS Code\\bin\\code.cmd\", "
+    "\"${env:ProgramFiles(x86)}\\Microsoft VS Code\\bin\\code.cmd\") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1; "
+    "if (-not $code) { $c = Get-Command code -ErrorAction SilentlyContinue; if ($c) { $code = $c.Source } }; "
+    "if (-not $code) { throw 'VS Code was not found on this PC. Install it from code.visualstudio.com first.' }; "
+)
+
+# Common extensions by the names people actually say, so they install without a marketplace lookup.
+VSCODE_EXTENSIONS = {
+    "live server": ("ritwickdey.liveserver", "Live Server"),
+    "python": ("ms-python.python", "Python"),
+    "pylance": ("ms-python.vscode-pylance", "Pylance"),
+    "prettier": ("esbenp.prettier-vscode", "Prettier"),
+    "eslint": ("dbaeumer.vscode-eslint", "ESLint"),
+    "github copilot": ("github.copilot", "GitHub Copilot"),
+    "copilot": ("github.copilot", "GitHub Copilot"),
+    "copilot chat": ("github.copilot-chat", "GitHub Copilot Chat"),
+    "gitlens": ("eamodio.gitlens", "GitLens"),
+    "docker": ("ms-azuretools.vscode-docker", "Docker"),
+    "flutter": ("dart-code.flutter", "Flutter"),
+    "dart": ("dart-code.dart-code", "Dart"),
+    "c/c++": ("ms-vscode.cpptools", "C/C++"),
+    "c++": ("ms-vscode.cpptools", "C/C++"),
+    "java": ("redhat.java", "Language Support for Java"),
+    "jupyter": ("ms-toolsai.jupyter", "Jupyter"),
+    "remote ssh": ("ms-vscode-remote.remote-ssh", "Remote - SSH"),
+    "tailwind": ("bradlc.vscode-tailwindcss", "Tailwind CSS IntelliSense"),
+    "tailwind css": ("bradlc.vscode-tailwindcss", "Tailwind CSS IntelliSense"),
+    "material icon theme": ("pkief.material-icon-theme", "Material Icon Theme"),
+    "code runner": ("formulahendry.code-runner", "Code Runner"),
+    "auto rename tag": ("formulahendry.auto-rename-tag", "Auto Rename Tag"),
+    "path intellisense": ("christian-kohler.path-intellisense", "Path Intellisense"),
+    "error lens": ("usernamehw.errorlens", "Error Lens"),
+    "thunder client": ("rangav.vscode-thunder-client", "Thunder Client"),
+    "rest client": ("humao.rest-client", "REST Client"),
+    "go": ("golang.go", "Go"),
+    "rust analyzer": ("rust-lang.rust-analyzer", "rust-analyzer"),
+    "vim": ("vscodevim.vim", "Vim"),
+    "markdown all in one": ("yzhang.markdown-all-in-one", "Markdown All in One"),
+    "intellicode": ("visualstudioexptteam.vscodeintellicode", "IntelliCode"),
+    "kotlin": ("fwcd.kotlin", "Kotlin"),
+    "php": ("bmewburn.vscode-intelephense-client", "PHP Intelephense"),
+    "sqlite": ("alexcvzz.vscode-sqlite", "SQLite"),
+}
+_EXT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}\.[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
+_EXT_QUERY = re.compile(r"[A-Za-z0-9 ._+#/-]{2,60}")
+
+
+def _resolve_extension(query: str):
+    """(id or None, display name, the PowerShell that sets $id and $name)."""
+    q = " ".join(query.lower().split())
+    if q in VSCODE_EXTENSIONS:
+        ext_id, name = VSCODE_EXTENSIONS[q]
+        return ext_id, name, f"$id = {_ps_str(ext_id)}; $name = {_ps_str(name)}; "
+    if _EXT_ID.fullmatch(query.strip()) and " " not in query.strip():
+        return query.strip(), query.strip(), f"$id = {_ps_str(query.strip())}; $name = $id; "
+    # Anything else: ask the VS Code Marketplace, and only accept a result whose name contains every word asked for
+    # (the marketplace otherwise falls back to popular extensions, and installing the wrong one is worse than none).
+    return None, query, (
+        "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; "
+        "$body = @{ filters = @(@{ criteria = @(@{ filterType = 10; value = " + _ps_str(query) + " }, "
+        "@{ filterType = 8; value = 'Microsoft.VisualStudio.Code' }); pageNumber = 1; pageSize = 10; sortBy = 0; sortOrder = 0 }); "
+        "assetTypes = @(); flags = 914 } | ConvertTo-Json -Depth 6; "
+        "$r = Invoke-RestMethod -Uri 'https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery' -Method Post "
+        "-Body $body -ContentType 'application/json' -Headers @{ Accept = 'application/json;api-version=3.0-preview.1' }; "
+        + "$words = @(" + ", ".join(_ps_str(w) for w in re.findall(r"[a-z0-9+#]+", q) if len(w) > 1 or w in ("c", "r")) + "); " +
+        "$e = $r.results[0].extensions | Where-Object { $t = ($_.displayName + ' ' + $_.extensionName + ' ' + $_.publisher.publisherName).ToLower(); "
+        "-not ($words | Where-Object { -not $t.Contains($_) }) } | Select-Object -First 1; "
+        "if (-not $e) { throw ('No VS Code extension matches \"' + " + _ps_str(query) + " + '\".') }; "
+        "$id = $e.publisher.publisherName + '.' + $e.extensionName; $name = $e.displayName; "
+    )
+
+
+def _vscode_install(p):
+    query = (p.get("extension") or "").strip()
+    if not _EXT_QUERY.fullmatch(query):
+        raise HTTPException(status_code=400, detail="Say which extension to install, e.g. Live Server")
+    ext_id, name, resolve = _resolve_extension(query)
+    script = (
+        _FIND_CODE + resolve
+        + "$out = (& $code --install-extension $id --force 2>&1 | Out-String).Trim(); "
+        "if ($LASTEXITCODE -ne 0 -or $out -match '(?i)failed|not found|error') { throw ('Could not install ' + $name + ' (' + $id + '): ' + $out) }; "
+        "'Installed ' + $name + ' (' + $id + ') in VS Code.'"
+    )
+    plan = _plan("application", "install", ext_id or query, script)
+    plan["extension"] = ext_id or query
+    plan["ask_first"] = True  # installs code on the PC
+    return f"Install the {name} extension in VS Code", plan
+
+
+def _vscode_uninstall(p):
+    query = (p.get("extension") or "").strip()
+    if not _EXT_QUERY.fullmatch(query):
+        raise HTTPException(status_code=400, detail="Say which extension to remove")
+    known = VSCODE_EXTENSIONS.get(" ".join(query.lower().split()))
+    needle = known[0] if known else query
+    script = (
+        _FIND_CODE
+        + f"$q = {_ps_str(needle)}; $list = & $code --list-extensions; "
+        "$id = $list | Where-Object { $_ -ieq $q } | Select-Object -First 1; "
+        "if (-not $id) { $id = $list | Where-Object { $_ -ilike ('*' + ($q -replace ' ', '*') + '*') } | Select-Object -First 1 }; "
+        "if (-not $id) { throw ('No installed VS Code extension matches \"' + $q + '\".') }; "
+        "$out = (& $code --uninstall-extension $id 2>&1 | Out-String).Trim(); "
+        "if ($LASTEXITCODE -ne 0) { throw ('Could not remove ' + $id + ': ' + $out) }; "
+        "'Removed ' + $id + ' from VS Code.'"
+    )
+    plan = _plan("application", "uninstall", needle, script)
+    plan["ask_first"] = True
+    return f"Remove the {known[1] if known else query} extension from VS Code", plan
+
+
+def _vscode_list(p):
+    script = _FIND_CODE + "$l = & $code --list-extensions --show-versions; if (-not $l) { 'No extensions are installed.' } else { $l }"
+    return "List VS Code extensions", _plan("application", "list", "vscode extensions", script)
+
+
+_TARGET_OK = re.compile(r"[A-Za-z]:\\[^<>\"|?*\r\n\t]{0,400}|[A-Za-z0-9 ._()\-]{1,80}")
+
+
+def _vscode_open(p):
+    """Opens a folder or file in VS Code: a full path, or a name found under the usual places."""
+    target = (p.get("target") or "").strip().strip("\"'")
+    if not _TARGET_OK.fullmatch(target):
+        raise HTTPException(status_code=400, detail="Say which folder or file to open")
+    script = (
+        _FIND_CODE
+        + f"$t = {_ps_str(target)}; $path = $null; "
+        "if ((Split-Path $t -IsAbsolute) -and (Test-Path -LiteralPath $t)) { $path = $t } else { "
+        "$roots = @(\"$env:USERPROFILE\\Desktop\", \"$env:USERPROFILE\\Documents\", \"$env:USERPROFILE\\Downloads\", \"$env:USERPROFILE\\source\", \"$env:USERPROFILE\\Projects\", $env:USERPROFILE) "
+        "+ @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -ne 'C:\\' } | ForEach-Object { $_.Root }); "
+        "$skip = '\\\\(node_modules|\\.git|AppData|\\.venv|venv|build|dist|\\.dart_tool)(\\\\|$)'; "
+        "foreach ($r in $roots) { if (-not $path -and $r -and (Test-Path -LiteralPath $r)) { "
+        "$hit = Get-ChildItem -LiteralPath $r -Directory -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $t -and $_.FullName -notmatch $skip } | Select-Object -First 1; "
+        "if ($hit) { $path = $hit.FullName } } }; "
+        "if (-not $path) { foreach ($r in $roots) { if (-not $path -and $r -and (Test-Path -LiteralPath $r)) { "
+        "$hit = Get-ChildItem -LiteralPath $r -File -Recurse -Depth 4 -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $t -and $_.FullName -notmatch $skip } | Select-Object -First 1; "
+        "if ($hit) { $path = $hit.FullName } } } } }; "
+        "if (-not $path) { throw ('Could not find a folder or file called \"' + $t + '\".') }; "
+        "if (Test-Path -LiteralPath $path -PathType Leaf) { & $code -r $path } else { & $code $path }; "
+        "'Opened ' + $path + ' in VS Code.'"
+    )
+    plan = _plan("application", "open", "Visual Studio Code", script)
+    plan["open_path"] = target
+    return f"Open {target} in VS Code", plan
 
 
 _SCREENSHOT = ('Add-Type -AssemblyName System.Windows.Forms,System.Drawing; '
@@ -344,6 +512,10 @@ _ACTIONS: Dict[str, tuple] = {
     "file_search": ("flows", "Search for a file", "search", [{"name": "query", "label": "File name", "required": True}], _file_search),
     "file_send": ("flows", "Send one file", "send", [{"name": "path", "label": "Path", "required": True}], _file_send),
     "browser_profiles": ("flows", "List browser profiles", "people", [{"name": "browser", "label": "Browser", "required": True}], _browser_profiles),
+    "vscode_install": ("flows", "Install a VS Code extension", "extension", [{"name": "extension", "label": "Extension", "required": True}], _vscode_install),
+    "vscode_uninstall": ("flows", "Remove a VS Code extension", "extension_off", [{"name": "extension", "label": "Extension", "required": True}], _vscode_uninstall),
+    "vscode_list": ("flows", "List VS Code extensions", "list", [], _vscode_list),
+    "vscode_open": ("flows", "Open in VS Code", "code", [{"name": "target", "label": "Folder or file", "required": True}], _vscode_open),
     "browser_open_profile": ("flows", "Open a browser profile", "open_in_browser", [{"name": "browser"}, {"name": "profile"}, {"name": "url"}], _browser_open_profile),
     # Files
     "file_open": ("files", "Open a folder", "folder_open", _P_FOLDER, _open_folder),

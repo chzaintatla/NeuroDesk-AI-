@@ -173,7 +173,8 @@ def evaluate(db: Session, user_id: int, plan: dict, command: Command) -> dict:
                    command_id=command.id, detail=f"policy=deny risk={risk}")
         return {"decision": "deny", "category": category, "risk": risk, "request": None}
 
-    if mode == "always_allow" and risk != "critical":
+    # "ask_first": things like installing software always get a question, whatever the category's policy
+    if mode == "always_allow" and risk != "critical" and not plan.get("ask_first"):
         log_audit(db, user_id, "permission_check", result="allowed", category=category,
                    command_id=command.id, detail=f"policy=always_allow risk={risk}")
         return {"decision": "allow", "category": category, "risk": risk, "request": None}

@@ -9,7 +9,8 @@ from app.database.models import User, Command, Device, TaskExecution, CommandHis
 from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents.langchain_agent import run_agent_loop
 from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation
-from app.services import context_service, conversation_service
+from app.services import context_service, conversation_service, device_state_service, direct_tools
+from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
 from app.services.learning_service import record_outcome
@@ -86,9 +87,15 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
             import asyncio
             asyncio.create_task(conversation_service.improve_title_later(conv.id, user.id))
 
-    # AI Brain: intent detection -> (clarify, or) context -> plan -> tool selection.
-    # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
-    result = await run_in_threadpool(run_agent_loop, db, user.id, text, extra_context)
+    # Requests with an exact, tested action (VS Code extensions, a site in the profile in use, system info...)
+    # skip the AI: it is slower and less reliable at them. See app/services/direct_tools.py.
+    direct = direct_tools.direct_plan(text, device_state_service.get_state(db, device_id))
+    if direct is not None:
+        result = {"type": "plan", "plan": direct[1]}
+    else:
+        # AI Brain: intent detection -> (clarify, or) context -> plan -> tool selection.
+        # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
+        result = await run_in_threadpool(run_agent_loop, db, user.id, text, extra_context)
 
     if result["type"] == "clarification":
         new_command = Command(
@@ -126,7 +133,12 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
     # discovery snapshot on startup (see neurodesk_desktop main.dart _pushSystemInventory), so answer from
     # that. This is the one path that deliberately skips the Permission Engine: reading back our own
     # cached, already-known system facts is safe by construction.
-    if plan.get("tool") == "system" and plan.get("action") == "info":
+    if plan.get("tool") == "system" and plan.get("action") == "info" and not plan.get("powershell_command"):
+        if not db.query(SystemInventory).filter(SystemInventory.device_id == device_id).first():
+            # nothing stored about this PC yet: ask the PC itself instead of sending an empty plan
+            plan = quick_actions._ACTIONS["sys_info"][4]({})[1]
+
+    if plan.get("tool") == "system" and plan.get("action") == "info" and not plan.get("powershell_command"):
         pending_command = Command(
             user_id=user.id,
             device_id=device_id,
@@ -149,9 +161,36 @@ async def plan_and_dispatch(db: Session, user: User, device_id: int, text: str, 
         if answered:
             return pending_command
 
+    # A plan with nothing to run would only fail on the PC with a confusing message: say so here instead.
+    steps = plan.get("step_details") or []
+    runnable_types = {"media_action", "file_send", "file_fetch", "open_app", "close_app", "browser_open"}
+    if not plan.get("powershell_command") and plan.get("agent_type", "powershell") not in runnable_types and len(steps) <= 1:
+        return await _not_understood(db, user, device_id, text, conv)
+
     # Every tool execution, chat-originated or otherwise, goes through the same Permission Engine gate
     # (which also creates the Notification row). See app/services/dispatch_service.py.
     return await create_and_dispatch(db, user, device_id, text, plan, source=source, conversation_id=conv.id if conv else None)
+
+
+async def _not_understood(db: Session, user: User, device_id: int, text: str, conv) -> Command:
+    command = Command(user_id=user.id, device_id=device_id, command=text, status="failed", conversation_id=conv.id if conv else None,
+                      execution_plan="{}")
+    db.add(command)
+    db.commit()
+    db.refresh(command)
+    reason = "I couldn't turn that into something your PC can run. Try saying it another way, for example \"open Chrome\" or \"install the Python extension in VS Code\"."
+    db.add(TaskExecution(command_id=command.id, status="failed", result=reason, ended_at=datetime.utcnow()))
+    db.commit()
+    if conv:
+        task_msg = conversation_service.add_task_message(db, conv, command)
+        await conversation_service.push_message(db, user.id, task_msg, command.status)
+    await emit_event(db, command, "failed", "Could not plan this task")
+    await finish_in_conversation(db, command, "failed", reason)
+    await manager.send_to_device(
+        build_message("task.result", {"command_id": command.id, "status": "failed", "output": reason}, task_id=str(command.id)),
+        device_id,
+    )
+    return command
 
 
 @router.post("/send", response_model=CommandOut)

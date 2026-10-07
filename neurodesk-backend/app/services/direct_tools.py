@@ -1,0 +1,123 @@
+"""Requests NeuroDesk can carry out exactly, without asking the AI to write a script.
+
+The AI planner is good at open-ended requests but unreliable at these: it re-opened VS Code instead of
+installing an extension, and wrote a Start-Process line that could not run for "open YouTube on this
+profile". These are recognised by rules and mapped to tested, fixed actions (see quick_actions.py):
+
+  install / remove / list VS Code extensions   "install the live server extension in vs code"
+  open a folder or file in VS Code              "open the Fyp folder in vs code", "open auth.py" (VS Code active)
+  open a site in a browser profile in use       "open YouTube on this profile", "open gmail in my last chrome profile"
+  open a site                                   "open youtube" (the browser and profile used last, else the default browser)
+  system information                            "show system info"
+
+Anything else returns None and goes to the AI planner as before. The PC's current state (what was
+opened last) resolves "this", "that" and "same".
+"""
+import re
+from typing import Optional
+
+from app.api import flows
+from app.api import quick_actions as q
+
+_VSCODE = re.compile(r"\b(vs\s*code|vscode|visual\s+studio\s+code)\b", re.I)
+_EXT_WORD = re.compile(r"\b(extensions?|plugins?|add-?ons?)\b", re.I)
+_INSTALL = re.compile(r"\b(install|add|get|download|set\s*up|enable)\b", re.I)
+_REMOVE = re.compile(r"\b(uninstall|remove|delete|disable)\b", re.I)
+_LIST_EXT = re.compile(r"\b(list|show|what|which)\b.*\b(extensions|plugins)\b", re.I)
+_PURPOSE = re.compile(r"\s+(?:to|so\s+(?:that\s+)?i\s+can|for|and)\s+(?:run|use|work|start|launch|preview|serve|test|it|work\s+with)\b.*$", re.I)
+_FILLER = {
+    "install", "add", "get", "download", "setup", "set", "up", "enable", "uninstall", "remove", "delete", "disable",
+    "please", "pls", "can", "you", "the", "a", "an", "extension", "extensions", "plugin", "plugins", "addon", "addons",
+    "add-on", "add-ons", "in", "into", "on", "for", "to", "my", "vscode", "and", "it", "also", "existing", "open",
+    "opened", "current", "editor", "now", "this", "that", "from", "of",
+}
+_OPEN_IN_CODE = re.compile(r"^\s*(?:please\s+)?open\s+(?:up\s+)?(.+?)\s+(?:in|with|on|using)\s+vscode\s*$", re.I)
+_OPEN_CODE_AT = re.compile(r"^\s*(?:please\s+)?open\s+vscode\s+(?:in|at|with|on)\s+(.+?)\s*$", re.I)
+_OPEN_PROJECT = re.compile(r"^\s*(?:please\s+)?open\s+(?:up\s+)?(?:my\s+|the\s+)?(.+?)\s+(project|folder|workspace|repo|repository|directory)\s*$", re.I)
+_OPEN_FILE = re.compile(r"^\s*(?:please\s+)?open\s+(?:up\s+)?(?:the\s+|my\s+)?(?:file\s+)?([\w.\-()]+\.\w{1,8})\s*$", re.I)
+_OPEN_VERB = re.compile(r"\b(open|launch|go\s+to|goto|visit|browse|load|play|watch|search|show)\b", re.I)
+_SYSINFO = re.compile(r"\b(system|pc|computer|device|laptop)\s+(info|information|details|specs?|specifications)\b|\bspecs\b|\bhow\s+much\s+(ram|memory)\b|\bwhat\s+(cpu|processor)\b", re.I)
+_VSCODE_NAMES = {"visual studio code", "vscode", "vs code", "code", "code.exe"}
+_TARGET_WORDS = re.compile(r"\b(my|the|project|folder|workspace|repo|repository|directory)\b", re.I)
+
+
+def _norm(text: str) -> str:
+    return _VSCODE.sub("vscode", " ".join((text or "").split()))
+
+
+def _extension_query(text: str) -> str:
+    t = _PURPOSE.sub("", _norm(text).lower())
+    words = [w for w in re.split(r"[\s,]+", t) if w and w not in _FILLER]
+    return " ".join(words).strip(" .!?")
+
+
+def _vscode_active(state: dict) -> bool:
+    return str(state.get("active_application") or "").lower() in _VSCODE_NAMES
+
+
+def _build(action: str, params: dict):
+    """(label, plan) from a tested action; None if its own validation refuses the values."""
+    try:
+        return q._ACTIONS[action][4](params)
+    except Exception:
+        return None
+
+
+def direct_plan(text: str, state: Optional[dict] = None) -> Optional[tuple]:
+    state = state or {}
+    t = _norm(text)
+    if not t or len(t) > 300:
+        return None
+
+    # ---------------- VS Code extensions
+    if _EXT_WORD.search(t) or _VSCODE.search(t) or "vscode" in t.lower():
+        if _LIST_EXT.search(t) and not _INSTALL.search(t):
+            return _build("vscode_list", {})
+        if (_REMOVE.search(t) or _INSTALL.search(t)) and (_EXT_WORD.search(t) or "vscode" in t.lower()):
+            query = _extension_query(t)
+            if query:
+                return _build("vscode_uninstall" if _REMOVE.search(t) else "vscode_install", {"extension": query})
+
+        # ---------------- opening something in VS Code
+        m = _OPEN_IN_CODE.match(t) or _OPEN_CODE_AT.match(t)
+        if m:
+            target = _TARGET_WORDS.sub(" ", m.group(1)).strip(" .")
+            target = " ".join(target.split())
+            if target:
+                return _build("vscode_open", {"target": target})
+
+    if _vscode_active(state):
+        m = _OPEN_FILE.match(t)
+        if m:
+            return _build("vscode_open", {"target": m.group(1)})
+        m = _OPEN_PROJECT.match(t)
+        if m and m.group(1).strip():
+            return _build("vscode_open", {"target": " ".join(_TARGET_WORDS.sub(" ", m.group(1)).split())})
+
+    # ---------------- system information (answered on the PC; never an empty plan)
+    if _SYSINFO.search(t):
+        return _build("sys_info", {})
+
+    # ---------------- a site in a browser
+    if _OPEN_VERB.search(t):
+        url = flows.url_in(t)
+        named = flows._BROWSER_RE.search(t)
+        browser = flows._BROWSER_KEY[named.group(1).lower()] if named else None
+        same_profile = flows.profile_reference(t) or bool(re.search(r"\b(this|that|same|current)\s+(browser|window|chrome|edge|firefox|brave)\b", t, re.I))
+        last_browser = state.get("last_browser")
+        if same_profile:
+            # "this profile" = the one used last on this PC; with a browser named, that browser's last-used profile
+            if browser and browser != last_browser:
+                return _build("browser_open_profile", {"browser": browser, "profile": q.LAST_PROFILE, **({"url": url} if url else {})})
+            if last_browser:
+                profile = state.get("last_browser_profile") or q.LAST_PROFILE
+                return _build("browser_open_profile", {"browser": last_browser, "profile": profile, **({"url": url} if url else {})})
+            if browser or url:
+                return _build("browser_open_profile", {"browser": browser or "chrome", "profile": q.LAST_PROFILE, **({"url": url} if url else {})})
+        if url and not browser:
+            # no browser named: keep using the one in use, else the PC's default browser
+            if last_browser and state.get("active_application") == "browser":
+                profile = state.get("last_browser_profile") or q.LAST_PROFILE
+                return _build("browser_open_profile", {"browser": last_browser, "profile": profile, "url": url})
+            return _build("web_open", {"url": url})
+    return None

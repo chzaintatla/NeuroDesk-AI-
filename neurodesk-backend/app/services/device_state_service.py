@@ -79,6 +79,14 @@ def apply_result(db: Session, command: Command, status: str, output: str = "") -
     if tool == "application" and action == "open" and target:
         patch["open_applications"] = _remember_app(state.get("open_applications", []), target)
         patch["active_application"] = target
+        opened = plan.get("open_path")
+        if opened:  # something opened in VS Code
+            m = re.search(r"Opened (.+?) in VS Code", output or "")
+            where = m.group(1) if m else opened
+            if re.search(r"\.[A-Za-z0-9]{1,8}$", opened):
+                patch["open_file"] = where
+            else:
+                patch["workspace"] = where
     elif tool == "system" and action == "list_apps":
         # lines like  Process|Window title|PID  (the title may itself contain "|")
         apps = []
@@ -94,6 +102,13 @@ def apply_result(db: Session, command: Command, status: str, output: str = "") -
     elif tool == "browser" and action in ("open_url", "search", "open_profile"):
         patch["active_application"] = "browser"
         patch["open_applications"] = _remember_app(state.get("open_applications", []), "browser")
+        if action == "open_profile" and plan.get("browser"):
+            patch["last_browser"] = plan["browser"]
+            # the last-used profile is resolved on the PC; its output says which one it was
+            m = re.search(r"\(([^()]+)\)", output or "")
+            patch["last_browser_profile"] = plan.get("profile") or (m.group(1) if m else None)
+            if plan.get("url"):
+                patch["last_url"] = plan["url"]
         if action == "open_url" and target:
             patch["last_url"] = target
         elif action == "search" and target:
@@ -114,6 +129,9 @@ def format_state(state: dict) -> str:
         bits.append(f"active app: {state['active_application']}")
     if state.get("open_applications"):
         bits.append("open apps: " + ", ".join(state["open_applications"]))
+    if state.get("last_browser"):
+        prof = state.get("last_browser_profile")
+        bits.append(f"browser in use: {state['last_browser']}" + (f" (profile {prof})" if prof else ""))
     for key, label in (("workspace", "workspace"), ("active_window", "active window"), ("open_file", "open file"),
                        ("last_folder", "last folder opened"), ("last_file", "last file sent"),
                        ("last_url", "last site opened"), ("last_search", "last search")):

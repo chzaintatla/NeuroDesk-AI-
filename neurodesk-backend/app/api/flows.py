@@ -8,6 +8,7 @@ claims a request when it is clearly one of these; everything else returns {"flow
 normal AI planner handles it.
 """
 import re
+from difflib import SequenceMatcher
 from typing import Optional
 from urllib.parse import quote
 
@@ -57,6 +58,52 @@ _EVERYWHERE = re.compile(r"\b(everywhere|whole pc|entire pc|all drives|any(?:whe
 _FILLER_END = re.compile(r"\b(file|please|pls|for me|now)\b\s*$", re.I)
 
 
+# "this profile", "my last profile", "the same proile" (typos included): the user means one already in use,
+# so there is nothing to choose; app/services/direct_tools.py opens it straight away.
+_PROFILE_LIKE = {"profile", "profiles", "profil", "proile", "porfile", "profle", "prifile", "proio", "prfile", "profiel", "profie"}
+_NOT_PROFILE = {"project", "projects", "program", "programs", "process", "problem", "product", "products", "prompt", "provide", "proof", "promo"}
+_SAME_WORD = re.compile(r"\b(this|that|same|last|current|existing|previous|recent|already|active|opened|open|my)\b", re.I)
+
+
+def _is_profile_word(word: str) -> bool:
+    w = word.lower()
+    if w in _NOT_PROFILE or len(w) < 4 or len(w) > 9:
+        return False
+    if w in _PROFILE_LIKE:
+        return True
+    return w.startswith("pr") and SequenceMatcher(None, w, "profile").ratio() >= 0.6
+
+
+def profile_reference(text: str) -> bool:
+    """True for "on this profile", "my last chrome profile", "same proio" (a profile already in use)."""
+    words = re.findall(r"[A-Za-z]+", text or "")
+    for i, w in enumerate(words):
+        if _is_profile_word(w) and any(_SAME_WORD.fullmatch(x) for x in words[max(0, i - 4):i]):
+            return True
+    return False
+
+
+def url_in(text: str) -> Optional[str]:
+    """The site or address a browser request is about: a URL, a search, or a known site name."""
+    lowered = text.lower()
+    explicit = _URL_RE.search(text)
+    search = _SEARCH_RE.search(text)
+    if explicit:
+        return explicit.group(0).rstrip(".,!?")
+    if search and _BROWSER_RE.sub("", search.group(1)).strip():
+        term_text = _BROWSER_RE.sub("", search.group(1))
+        term_text = re.sub(r"\b(on|in)\s+(this|that|the|my|same|last)\s+\w+$", "", term_text.strip(), flags=re.I)
+        term = quote(term_text.strip(" ,.?!"), safe="")
+        return (f"https://www.youtube.com/results?search_query={term}" if "youtube" in lowered
+                else f"https://www.google.com/search?q={term}")
+    # take the browser's own name out first: "Google Chrome" is not a request for google.com
+    scan = _BROWSER_RE.sub(" ", lowered)
+    for name in sorted(_SITES, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(name)}\b", scan):
+            return _SITES[name]
+    return None
+
+
 def _folder_of(text: str) -> str:
     if _EVERYWHERE.search(text):
         return "all"
@@ -96,24 +143,10 @@ def interpret(text: str) -> dict:
 
     # ---- browser: "open chrome", "open youtube on firefox", "search lofi in edge"
     if browser and _OPEN_VERB.search(text) and not has_file_name:
+        if profile_reference(text):
+            return {"flow": None}  # a profile already in use: opened directly, nothing to choose
         key = _BROWSER_KEY[browser.group(1).lower()]
-        lowered = text.lower()
-        url = None
-        explicit = _URL_RE.search(text)
-        search = _SEARCH_RE.search(text)
-        if explicit:
-            url = explicit.group(0).rstrip(".,!?")
-        elif search and _BROWSER_RE.sub("", search.group(1)).strip():
-            term = quote(_BROWSER_RE.sub("", search.group(1)).strip(" ,.?!"), safe="")
-            url = (f"https://www.youtube.com/results?search_query={term}" if "youtube" in lowered
-                   else f"https://www.google.com/search?q={term}")
-        else:
-            # take the browser's own name out first: "Google Chrome" is not a request for google.com
-            scan = _BROWSER_RE.sub(" ", lowered)
-            for name in sorted(_SITES, key=len, reverse=True):
-                if re.search(rf"\b{re.escape(name)}\b", scan):
-                    url = _SITES[name]
-                    break
+        url = url_in(text)
         label = _BROWSER_LABEL[key]
         return {
             "flow": "browser_profile", "browser": key, "url": url,
