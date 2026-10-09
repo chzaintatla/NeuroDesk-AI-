@@ -148,6 +148,7 @@ void main() {
     expect(problem, isNull, reason: '$name should lay out without errors');
   }
 
+  // ignore: unused_element
   void seedChat(ProviderContainer c) {
     final vm = c.read(chatViewModelProvider.notifier);
     vm.addMessage(ChatMessage(text: 'Open VS Code and create a new project folder', isUser: true, timestamp: '10:30'));

@@ -147,9 +147,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     if (_desktopMode) {
       vm.sendToDesktop(value);
-    } else if (value.toLowerCase().startsWith('/task') || value.toLowerCase().startsWith('/auto')) {
-      final prompt = value.replaceFirst(RegExp(r'/task|/auto', caseSensitive: false), '').trim();
-      vm.generateAutomation(prompt.isEmpty ? value : prompt);
     } else {
       vm.sendCommand(value);
     }

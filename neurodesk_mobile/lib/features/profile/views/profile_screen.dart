@@ -3,7 +3,6 @@ import 'package:neurodesk/core/network/pc_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/app_colors.dart';
-import 'package:neurodesk/core/network/websocket_service.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/auth/sign_out.dart';

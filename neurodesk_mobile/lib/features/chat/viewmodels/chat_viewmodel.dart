@@ -132,8 +132,13 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   /// into the task's card instead of appearing twice.
   List<ChatMessage> _fromServer(List<Map<String, dynamic>> msgs) {
     final results = <int, String>{};
+    final files = <int, String>{}; // a screenshot or file the task produced, kept with its result
     for (final m in msgs) {
-      if (m['message_type'] == 'result' && m['command_id'] is int) results[m['command_id'] as int] = (m['content'] as String?) ?? '';
+      if (m['message_type'] == 'result' && m['command_id'] is int) {
+        results[m['command_id'] as int] = (m['content'] as String?) ?? '';
+        final meta = (m['meta'] as Map?) ?? const {};
+        if (meta['file_id'] is String) files[m['command_id'] as int] = '__file_id:${meta['file_id']}\n__file_name:${meta['file_name'] ?? 'file'}';
+      }
     }
     final out = <ChatMessage>[];
     for (final m in msgs) {
@@ -157,7 +162,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
           timestamp: when,
           isTask: true,
           taskStatus: label,
-          taskOutput: showOutput ? result : '',
+          taskOutput: [if (showOutput) result, if (files[id] != null) files[id]!].join('\n'),
           commandId: id,
           command: command,
         ));
@@ -266,17 +271,22 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
   }
 
-  /// Plain chat with Groq LLM (no execution).
+  /// "Chat only" mode: a conversation with the assistant, nothing runs on the PC. Saved in the open chat
+  /// like any other message.
   Future<void> sendCommand(String prompt) async {
     final t = _timeStr();
     addMessage(ChatMessage(text: prompt, isUser: true, timestamp: t));
-    addMessage(ChatMessage(text: 'Communicating with NeuroDesk AI...', isUser: false, timestamp: t));
+    addMessage(ChatMessage(text: 'Thinking...', isUser: false, timestamp: t));
     _setLoading(true);
 
     try {
+      int? conversationId;
+      try {
+        conversationId = await ref.read(conversationControllerProvider.notifier).ensureActive();
+      } catch (_) {/* not saved this time; the answer still comes */}
       final response = await apiClient.post(
         '/chat/groq',
-        body: {'input': prompt, 'model': 'llama-3.1-8b-instant'},
+        body: {'input': prompt, if (conversationId != null) 'conversation_id': conversationId},
       );
       state = state.sublist(0, state.length - 1);
       final outputText = (response.data['output_text'] as String?) ?? response.data.toString();
@@ -595,41 +605,6 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     } else {
       _upsertTask(commandId, text: 'You picked $label', status: 'Resolved', output: '');
       await _openProfile(commandId, value);
-    }
-  }
-
-  /// Show script without sending (for preview mode).
-  Future<void> generateAutomation(String prompt) async {
-    final t = _timeStr();
-    addMessage(ChatMessage(text: prompt, isUser: true, timestamp: t));
-    addMessage(ChatMessage(text: 'Generating automation script...', isUser: false, timestamp: t));
-    _setLoading(true);
-
-    try {
-      final response = await apiClient.post('/chat/generate-automation', body: {'prompt': prompt});
-      state = state.sublist(0, state.length - 1);
-      final commandType = response.data['type'] ?? 'powershell';
-      final commandScript = response.data['command'] ?? '';
-      addMessage(ChatMessage(
-        text: 'Script generated. Tap "Send to Desktop" to execute.',
-        isUser: false,
-        timestamp: t,
-        isTask: true,
-        taskStatus: 'Preview',
-        taskOutput: 'Type: $commandType\n\nScript:\n$commandScript',
-      ));
-    } on DioException catch (e) {
-      state = state.sublist(0, state.length - 1);
-      addMessage(ChatMessage(
-        text: 'Error: ${e.response?.data?['detail'] ?? e.message}',
-        isUser: false,
-        timestamp: t,
-      ));
-    } catch (e) {
-      state = state.sublist(0, state.length - 1);
-      addMessage(ChatMessage(text: 'Error: $e', isUser: false, timestamp: t));
-    } finally {
-      _setLoading(false);
     }
   }
 

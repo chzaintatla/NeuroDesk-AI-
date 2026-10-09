@@ -123,7 +123,6 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = isDark(context);
     return Scaffold(
       body: PageBackground(
         child: SafeArea(

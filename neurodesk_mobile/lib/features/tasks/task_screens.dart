@@ -66,7 +66,6 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
   Timer? _poll;
   final _clock = Stopwatch()..start();
   String _status = 'pending';
-  String _output = '';
   List<Map<String, dynamic>> _events = [];
   bool _cancelling = false;
   bool _left = false;
@@ -104,7 +103,6 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
       if (!mounted) return;
       setState(() {
         _status = (r.data['status'] as String?) ?? _status;
-        _output = (r.data['output'] as String?) ?? '';
         _events = events;
       });
       if (const {'completed', 'failed', 'cancelled', 'denied'}.contains(_status) && !_left) {

@@ -17,6 +17,7 @@ void main() {
   late ChatViewModel vm;
   var nextId = 100;
 
+  // ignore: unused_element
   Map<String, dynamic> lastBody(String route) => server.bodies.lastWhere((b) => b.containsKey('action') || b.containsKey('text') || b.containsKey('command'));
 
   setUp(() {

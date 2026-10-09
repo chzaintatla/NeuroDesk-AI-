@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:neurodesk/core/network/pc_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/theme.dart';
@@ -112,7 +113,6 @@ class DesktopPairingScreen extends ConsumerWidget {
 
   Widget _buildDeviceCard(BuildContext context, WidgetRef ref, DeviceModel device) {
     final pc = PcStatus(device.status.toLowerCase(), DateTime.tryParse(device.lastSeen));
-    final bool isOnline = pc.reachable;
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
@@ -140,7 +140,7 @@ class DesktopPairingScreen extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(device.os, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
                 const SizedBox(height: 4),
-                Text('Last seen: ${device.lastSeen.isNotEmpty ? device.lastSeen : "Unknown"}', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
+                Text('Last seen: ${_lastSeen(device.lastSeen)}', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
               ],
             ),
           ),
@@ -253,4 +253,16 @@ class DesktopPairingScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// "Today 14:05", "Yesterday 09:30" or "3 Oct, 18:20" in the phone's time (the server sends UTC).
+String _lastSeen(String raw) {
+  final d = DateTime.tryParse(raw.isEmpty ? '' : (raw.endsWith('Z') ? raw : '${raw}Z'))?.toLocal();
+  if (d == null) return 'Unknown';
+  final now = DateTime.now();
+  final days = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
+  final time = DateFormat('HH:mm').format(d);
+  if (days == 0) return 'Today $time';
+  if (days == 1) return 'Yesterday $time';
+  return DateFormat('d MMM, HH:mm').format(d);
 }

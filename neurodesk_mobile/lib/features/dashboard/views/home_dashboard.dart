@@ -137,7 +137,6 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final dark = isDarkTheme(context);
     ref.listen(webSocketServiceProvider, (previous, next) {
       next.messages.listen((event) {
-        ref.read(dashboardViewModelProvider.notifier).refresh();
         ref.read(historyViewModelProvider.notifier).refresh();
       });
     });
@@ -176,7 +175,6 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
           bottom: false,
           child: RefreshIndicator(
             onRefresh: () async {
-              ref.read(dashboardViewModelProvider.notifier).refresh();
               ref.read(deviceViewModelProvider.notifier).refresh();
               ref.read(historyViewModelProvider.notifier).refresh();
             },
