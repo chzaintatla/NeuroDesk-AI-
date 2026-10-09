@@ -183,7 +183,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     const AnimatedStatusIcon(kind: StatusKind.failed, size: 48),
                     const SizedBox(height: 12),
-                    Text(_error!, style: const TextStyle(color: AppTheme.textLight)),
+                    Text(_error!, style: TextStyle(color: AppTheme.textLight)),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Try again')),
                   ]),
@@ -208,9 +208,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(g['label'] as String, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                Text(g['label'] as String, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                 const SizedBox(height: 4),
-                Text(g['description'] as String, style: const TextStyle(color: AppTheme.textLight, fontSize: 14)),
+                Text(g['description'] as String, style: TextStyle(color: AppTheme.textLight, fontSize: 14)),
               ]),
             ),
           ]),
@@ -237,9 +237,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
           width: 210,
           height: 128,
           child: Material(
-            color: Colors.white,
+            color: AppTheme.backgroundWhite,
             elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppTheme.borderGrey)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppTheme.borderGrey)),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: _runningId != null ? null : () => _run(a),
@@ -251,9 +251,9 @@ class _ActionsScreenState extends State<ActionsScreen> {
                         ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5))
                         : Icon(_icons[a['icon']] ?? Icons.bolt, color: AppTheme.primaryBlue, size: 28),
                     const Spacer(),
-                    if (needsInput) const Icon(Icons.keyboard_outlined, size: 18, color: AppTheme.textLight),
+                    if (needsInput) Icon(Icons.keyboard_outlined, size: 18, color: AppTheme.textLight),
                   ]),
-                  Text(a['label'] as String, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textDark)),
+                  Text(a['label'] as String, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textDark)),
                 ]),
               ),
             ),

@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     OTP_MAX_ATTEMPTS: int = 5
     OTP_RESEND_COOLDOWN_SECONDS: int = 60
 
+    # The newest desktop app release, for "Check for updates" (set when a new installer is published)
+    DESKTOP_LATEST_VERSION: str = "1.0.0"
+    DESKTOP_DOWNLOAD_URL: Optional[str] = None
+
     class Config:
         env_file = ".env"
 

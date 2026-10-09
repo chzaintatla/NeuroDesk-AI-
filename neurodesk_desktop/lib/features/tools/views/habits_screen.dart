@@ -86,7 +86,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                 child: const Icon(Icons.auto_awesome, color: AppTheme.primaryBlue, size: 28),
               ),
               const SizedBox(width: 16),
-              const Expanded(
+              Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Smart Habits', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                   SizedBox(height: 4),
@@ -101,9 +101,9 @@ class _HabitsScreenState extends State<HabitsScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(child: Text(_error!, style: const TextStyle(color: AppTheme.textLight)))
+                    ? Center(child: Text(_error!, style: TextStyle(color: AppTheme.textLight)))
                     : _habits.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Column(mainAxisSize: MainAxisSize.min, children: [
                               Icon(Icons.auto_awesome_outlined, size: 56, color: AppTheme.borderGrey),
                               SizedBox(height: 12),
@@ -123,7 +123,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                                   lift: 2,
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.borderGrey)),
+                                    decoration: BoxDecoration(color: AppTheme.backgroundWhite, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.borderGrey)),
                                     child: Row(children: [
                                       Container(
                                         width: 40,

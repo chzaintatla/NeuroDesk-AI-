@@ -54,7 +54,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
                       border: Border.all(color: AppTheme.borderGrey),
                     ),
                     child: TextField(
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: 'Search apps…',
                         prefixIcon: Icon(Icons.search, color: AppTheme.textLight),
                         border: InputBorder.none,
@@ -137,7 +137,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       return Center(
         child: Text(
           _search.isEmpty ? 'No installed apps found.' : 'No apps matching "$_search".',
-          style: const TextStyle(color: AppTheme.textLight),
+          style: TextStyle(color: AppTheme.textLight),
         ),
       );
     }
@@ -150,7 +150,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       ),
       child: ListView.separated(
         itemCount: filtered.length,
-        separatorBuilder: (_, __) => const Divider(height: 1, color: AppTheme.borderGrey),
+        separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.borderGrey),
         itemBuilder: (context, i) {
           final app = filtered[i];
           return FadeSlideIn.stagger(index: i, offset: const Offset(20, 0), child: HoverLift(lift: 1, child: ListTile(
@@ -158,7 +158,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
             title: Text(app.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             subtitle: Text(
               [if (app.publisher.isNotEmpty) app.publisher, if (app.version.isNotEmpty) 'v${app.version}'].join(' · '),
-              style: const TextStyle(color: AppTheme.textLight, fontSize: 12),
+              style: TextStyle(color: AppTheme.textLight, fontSize: 12),
             ),
             trailing: IconButton(
               icon: const Icon(Icons.play_arrow, color: AppTheme.successGreen),
@@ -180,7 +180,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       return Center(
         child: Text(
           _search.isEmpty ? 'No running processes.' : 'No processes matching "$_search".',
-          style: const TextStyle(color: AppTheme.textLight),
+          style: TextStyle(color: AppTheme.textLight),
         ),
       );
     }
@@ -193,7 +193,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       ),
       child: ListView.separated(
         itemCount: filtered.length,
-        separatorBuilder: (_, __) => const Divider(height: 1, color: AppTheme.borderGrey),
+        separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.borderGrey),
         itemBuilder: (context, i) {
           final proc = filtered[i];
           return FadeSlideIn.stagger(index: i, offset: const Offset(20, 0), child: HoverLift(lift: 1, child: ListTile(
@@ -209,7 +209,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
             title: Text(proc.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             subtitle: Text(
               'PID: ${proc.pid}  ·  ${proc.memoryMb}${proc.windowTitle.isNotEmpty ? '  ·  ${proc.windowTitle}' : ''}',
-              style: const TextStyle(color: AppTheme.textLight, fontSize: 12),
+              style: TextStyle(color: AppTheme.textLight, fontSize: 12),
               overflow: TextOverflow.ellipsis,
             ),
             trailing: IconButton(

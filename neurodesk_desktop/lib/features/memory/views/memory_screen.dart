@@ -64,7 +64,7 @@ class MemoryScreen extends ConsumerWidget {
                     if (habits.isEmpty) {
                       return Column(
                         children: [
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.all(40),
                             child: Text('No habits recorded yet.\nStart using the assistant to build your habit profile.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
                           ),
@@ -76,7 +76,7 @@ class MemoryScreen extends ConsumerWidget {
                       children: [
                         ...habits.asMap().entries.map((e) => Column(
                           children: [
-                            if (e.key > 0) const Divider(height: 1, color: AppTheme.borderGrey),
+                            if (e.key > 0) Divider(height: 1, color: AppTheme.borderGrey),
                             _habitRow(e.value),
                           ],
                         )),
@@ -133,11 +133,11 @@ class MemoryScreen extends ConsumerWidget {
                 Text(habit.habit, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 const SizedBox(height: 4),
                 Text('Used ${habit.frequency}× — last: ${_formatDate(habit.lastUsed)}',
-                    style: const TextStyle(color: AppTheme.textLight, fontSize: 12)),
+                    style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
               ],
             ),
           ),
-          const Icon(Icons.chevron_right, color: AppTheme.textLight),
+          Icon(Icons.chevron_right, color: AppTheme.textLight),
         ],
       ),
     );
@@ -152,7 +152,7 @@ class MemoryScreen extends ConsumerWidget {
         label: const Text('Add New Habit', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold)),
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 16),
-          side: const BorderSide(color: AppTheme.borderGrey),
+          side: BorderSide(color: AppTheme.borderGrey),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           backgroundColor: AppTheme.secondaryBlue.withOpacity(0.3),
         ),

@@ -33,7 +33,7 @@ class _SplashScreenState extends State<SplashScreen> {
               color: AppTheme.primaryBlue,
             ),
             const SizedBox(height: 24),
-            const Text(
+            Text(
               'NeuroDesk AI',
               style: TextStyle(
                 fontSize: 32,
@@ -42,7 +42,7 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Your Personal AI Assistant',
               style: TextStyle(
                 fontSize: 16,
@@ -50,7 +50,7 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
             ),
             const SizedBox(height: 64),
-            const SizedBox(
+            SizedBox(
               width: 200,
               child: LinearProgressIndicator(
                 backgroundColor: AppTheme.borderGrey,
@@ -58,7 +58,7 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Initializing Agent...',
               style: TextStyle(
                 fontSize: 12,

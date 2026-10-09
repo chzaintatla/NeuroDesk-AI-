@@ -39,7 +39,7 @@ class AboutScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              const Text(
+              Text(
                 'NeuroDesk AI Agent',
                 style: TextStyle(
                   fontSize: 24,
@@ -48,7 +48,7 @@ class AboutScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Version 1.0.0',
                 style: TextStyle(
                   fontSize: 14,
@@ -57,7 +57,7 @@ class AboutScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 32),
-              const Text(
+              Text(
                 'Your personal AI assistant for\ndesktop automation and productivity.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -67,9 +67,9 @@ class AboutScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 48),
-              const Divider(color: AppTheme.borderGrey),
+              Divider(color: AppTheme.borderGrey),
               const SizedBox(height: 24),
-              const Text(
+              Text(
                 '© 2026 NeuroDesk AI. All rights reserved.',
                 style: TextStyle(
                   fontSize: 12,

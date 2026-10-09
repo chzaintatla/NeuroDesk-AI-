@@ -256,6 +256,22 @@ def add_task_message(db: Session, conv: Conversation, command: Command, source: 
                        {"command": command.command, "source": source})
 
 
+def attach_file(db: Session, command_id, device_id: int, file_id: str, file_name: str) -> None:
+    """Records the file a task produced (a screenshot) on its saved result message."""
+    if not isinstance(command_id, int) or not re.fullmatch(r"[0-9a-f\-]{8,64}", file_id):
+        return
+    command = db.query(Command).filter(Command.id == command_id, Command.device_id == device_id).first()
+    if not command:
+        return
+    msg = db.query(Message).filter(Message.command_id == command_id, Message.message_type == "result").first()
+    if not msg:
+        return
+    meta = json.loads(msg.meta) if msg.meta else {}
+    meta.update({"file_id": file_id, "file_name": file_name[:200]})
+    msg.meta = json.dumps(meta)
+    db.commit()
+
+
 def add_result_message(db: Session, command: Command, status: str, output: str, tool_result: Optional[dict] = None) -> Optional[Message]:
     """Adds the outcome of a finished task to the thread it came from (once)."""
     if not command.conversation_id:

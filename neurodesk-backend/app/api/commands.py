@@ -385,13 +385,12 @@ async def update_command_status(
 
 
 @router.get("/history", response_model=list[CommandOut])
-def get_command_history(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return (
-        db.query(Command)
-        .filter(Command.user_id == current_user.id)
-        .order_by(Command.created_at.desc())
-        .all()
-    )
+def get_command_history(limit: Optional[int] = None, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """The user's tasks, newest first (all of them, or the newest `limit`)."""
+    q = db.query(Command).filter(Command.user_id == current_user.id).order_by(Command.created_at.desc())
+    if limit:
+        q = q.limit(max(1, min(limit, 500)))
+    return q.all()
 
 
 @router.get("/{id}/steps")

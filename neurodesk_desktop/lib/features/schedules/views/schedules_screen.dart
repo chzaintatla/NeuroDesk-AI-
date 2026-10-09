@@ -31,7 +31,7 @@ class SchedulesScreen extends ConsumerWidget {
                 children: [
                   const Text('Upcoming', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryBlue, decoration: TextDecoration.underline, decorationThickness: 2)),
                   const SizedBox(width: 24),
-                  const Text('All Schedules', style: TextStyle(color: AppTheme.textLight)),
+                  Text('All Schedules', style: TextStyle(color: AppTheme.textLight)),
                   const Spacer(),
                   TextButton.icon(
                     onPressed: () {},
@@ -82,7 +82,7 @@ class SchedulesScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                Text(subtitle, style: const TextStyle(color: AppTheme.textLight, fontSize: 12)),
+                Text(subtitle, style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
               ],
             ),
           ),

@@ -49,12 +49,20 @@ def home():
 
 @app.get("/status")
 def get_status():
+    import os
+    import time
     import psutil
     mem = psutil.virtual_memory()
+    disk = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\")
     return {
         "status": "online",
         "cpu_percent": psutil.cpu_percent(interval=0.2),
         "memory_percent": mem.percent,
+        "memory_used_gb": round(mem.used / 1024 ** 3, 1),
+        "memory_total_gb": round(mem.total / 1024 ** 3, 1),
+        "disk_percent": disk.percent,
+        "disk_free_gb": round(disk.free / 1024 ** 3, 1),
+        "uptime_hours": round((time.time() - psutil.boot_time()) / 3600, 1),
         "running_tasks": sum(1 for t in _running_tasks.values() if t["status"] == "running"),
         "total_tasks": len(_running_tasks),
     }

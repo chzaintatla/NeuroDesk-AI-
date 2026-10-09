@@ -385,3 +385,28 @@ def test_selection_card_reply_is_understood():
     assert selection_service.wants_remembered("always Google Chrome")
     profiles = [{"label": "Personal (me@x.com)", "value": "Profile 1"}, {"label": "Work", "value": "Profile 2"}]
     assert selection_service.match_option("always Personal (me@x.com)", profiles)["value"] == "Profile 1"
+
+
+def test_notes_list_and_delete(client, auth):
+    mid = client.post("/memory/store", json={"content": "My project is in F:\\Fyp"}, headers=auth).json()["memory_id"]
+    assert any(n["id"] == mid for n in client.get("/memory/", headers=auth).json())
+    assert client.delete(f"/memory/{mid}", headers=auth).status_code == 200
+    assert not any(n["id"] == mid for n in client.get("/memory/", headers=auth).json())
+
+
+def test_app_version(client):
+    assert client.get("/app/version").json()["desktop"]["latest"]
+
+
+def test_file_from_the_pc_is_kept_on_the_result(client, auth, device, db, token, allow_all):
+    conv = _conv(client, auth)
+    cmd = _say(client, auth, conv, "Open VS Code", device)
+    _report(client, auth, cmd["id"], "completed", "Opened Visual Studio Code.")
+    with client.websocket_connect(f"/ws/{device.id}?token={token}&client=desktop") as ws:
+        ws.send_json({"type": "task.result", "task_id": str(cmd["id"]), "payload": {"command_id": cmd["id"], "status": "completed", "file_id": "0123abcd-ef", "file_name": "shot.png"}})
+        ws.send_json({"type": "heartbeat", "payload": {}})
+        while ws.receive_json()["type"] != "heartbeat":
+            pass
+    db.expire_all()
+    meta = json.loads(db.query(Message).filter(Message.command_id == cmd["id"], Message.message_type == "result").first().meta)
+    assert meta["file_id"] == "0123abcd-ef" and meta["file_name"] == "shot.png"

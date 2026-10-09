@@ -20,6 +20,9 @@ class DesktopWebSocketService {
   Stream<Map<String, dynamic>> get messages => _messageController.stream;
   bool _isConnected = false;
   bool get isConnected => _isConnected;
+
+  /// 'offline' | 'connecting' | 'online' (the server has answered on this connection), for the UI.
+  final status = ValueNotifier<String>('offline');
   int? _deviceId;
 
   void connect(int deviceId) {
@@ -46,6 +49,7 @@ class DesktopWebSocketService {
       final uri = Uri.parse('${AppConfig.backendWsUrl}/ws/$deviceId?$auth&client=desktop');
       // Ping every 20s: keeps proxies from dropping an idle socket, and closes (then reconnects)
       // if the server stops answering, instead of sitting on a dead connection forever.
+      status.value = 'connecting';
       _channel = IOWebSocketChannel.connect(uri, pingInterval: const Duration(seconds: 20));
       _isConnected = true;
       _startPresence();
@@ -54,6 +58,7 @@ class DesktopWebSocketService {
       _channel!.stream.listen(
         (raw) {
           try {
+            status.value = 'online';
             final msg = jsonDecode(raw.toString()) as Map<String, dynamic>;
             debugPrint('[DesktopWS] Received: $msg');
             _messageController.add(msg);
@@ -68,17 +73,20 @@ class DesktopWebSocketService {
             DeviceCredential.clear(deviceId);
           }
           _isConnected = false;
+          status.value = 'offline';
           _scheduleReconnect();
         },
         onError: (e) {
           debugPrint('[DesktopWS] Error: $e');
           _isConnected = false;
+          status.value = 'offline';
           _scheduleReconnect();
         },
       );
     } catch (e) {
       debugPrint('[DesktopWS] Failed to connect: $e');
       _isConnected = false;
+      status.value = 'offline';
       _scheduleReconnect();
     }
   }
@@ -141,6 +149,7 @@ class DesktopWebSocketService {
     _presenceTimer?.cancel();
     _channel?.sink.close();
     _isConnected = false;
+    status.value = 'offline';
     _deviceId = null;
   }
 

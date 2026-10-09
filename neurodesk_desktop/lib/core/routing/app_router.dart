@@ -25,33 +25,6 @@ import '../../features/tools/views/habits_screen.dart';
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<NavigatorState> _shellNavigatorKey = GlobalKey<NavigatorState>();
 
-// Placeholder screen for sections not yet fully built
-class _PlaceholderScreen extends StatelessWidget {
-  final String title;
-  const _PlaceholderScreen(this.title);
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.construction, size: 64, color: Color(0xFF94A3B8)),
-            const SizedBox(height: 16),
-            Text(title,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
-            const SizedBox(height: 8),
-            const Text('This section is coming soon.',
-                style: TextStyle(color: Color(0xFF94A3B8))),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,

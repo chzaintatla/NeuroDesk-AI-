@@ -2,12 +2,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../animations.dart';
+import '../settings/app_settings.dart';
 
-/// Light / dark choice shared by every auth screen (the sun / moon toggle).
+/// Light / dark on the auth screens is the app's own theme setting (the sun / moon toggle changes it).
 class AuthDarkMode extends Notifier<bool> {
   @override
-  bool build() => false;
-  void set(bool value) => state = value;
+  bool build() => ref.watch(isDarkProvider);
+  void set(bool value) => ref.read(appSettingsProvider.notifier).setThemeMode(value ? ThemeMode.dark : ThemeMode.light);
 }
 
 final authDarkModeProvider = NotifierProvider<AuthDarkMode, bool>(AuthDarkMode.new);

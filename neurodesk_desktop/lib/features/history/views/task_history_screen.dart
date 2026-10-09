@@ -36,7 +36,7 @@ class TaskHistoryScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: AppTheme.borderGrey),
                       ),
-                      child: const TextField(
+                      child: TextField(
                         decoration: InputDecoration(
                           hintText: 'Search tasks...',
                           prefixIcon: Icon(Icons.search, color: AppTheme.textLight),
@@ -73,7 +73,7 @@ class TaskHistoryScreen extends ConsumerWidget {
                 ),
                 data: (commands) {
                   if (commands.isEmpty) {
-                    return const Center(
+                    return Center(
                       child: Padding(
                         padding: EdgeInsets.all(40),
                         child: Text('No command history yet.', style: TextStyle(color: AppTheme.textLight)),
@@ -99,11 +99,11 @@ class TaskHistoryScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(entry.key, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark)),
+                          Text(entry.key, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark)),
                           const SizedBox(height: 16),
                           ...entry.value.asMap().entries.map((e) => Column(
                             children: [
-                              if (e.key > 0) const Divider(height: 30, color: AppTheme.borderGrey),
+                              if (e.key > 0) Divider(height: 30, color: AppTheme.borderGrey),
                               _taskRow(e.value),
                             ],
                           )),
@@ -139,7 +139,7 @@ class TaskHistoryScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(cmd.formattedTime, style: const TextStyle(color: AppTheme.textLight, fontSize: 12)),
+              Text(cmd.formattedTime, style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
             ],
           ),
         ),

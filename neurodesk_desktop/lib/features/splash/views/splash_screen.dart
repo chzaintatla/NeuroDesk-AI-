@@ -89,7 +89,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               style: TextStyle(fontSize: responsive.fontLabel, color: AppTheme.textLight),
             ),
             SizedBox(height: responsive.paddingMargin40 * 1.5),
-            const SizedBox(
+            SizedBox(
               width: 200,
               child: LinearProgressIndicator(
                 backgroundColor: AppTheme.borderGrey,

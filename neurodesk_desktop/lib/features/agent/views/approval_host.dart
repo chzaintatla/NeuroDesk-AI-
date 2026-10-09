@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/animations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme.dart';
+import '../../../core/i18n.dart';
 import '../viewmodels/approval_provider.dart';
 
 /// Wraps the signed-in app and shows an Allow once / Always allow / Deny dialog whenever the server
@@ -71,27 +72,33 @@ class _ApprovalDialog extends StatelessWidget {
       title: Row(children: [
         Icon(critical ? Icons.warning_amber_rounded : Icons.shield_outlined, color: color, size: 28),
         const SizedBox(width: 12),
-        const Expanded(child: Text('Allow this task?', style: TextStyle(fontWeight: FontWeight.w800))),
+        Expanded(child: Text(tr('Allow this task?'), style: const TextStyle(fontWeight: FontWeight.w800))),
       ]),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('"${ask.text}"', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         Wrap(spacing: 8, children: [
-          Chip(label: Text(ask.category), visualDensity: VisualDensity.compact),
+          Chip(label: Text(tr(ask.category)), visualDensity: VisualDensity.compact),
           Chip(
-            label: Text('${ask.risk} risk', style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+            label: Text(trf('{risk} risk', {'risk': tr(ask.risk)}), style: TextStyle(color: color, fontWeight: FontWeight.w700)),
             backgroundColor: color.withValues(alpha: 0.12),
             visualDensity: VisualDensity.compact,
           ),
         ]),
         const SizedBox(height: 8),
-        const Text('It will run on this PC as soon as you allow it.', style: TextStyle(color: AppTheme.textLight)),
+        Text(tr(critical ? 'It will run on this PC as soon as you allow it. Critical tasks are asked about every time.' : 'It will run on this PC as soon as you allow it.'), style: TextStyle(color: AppTheme.textLight)),
       ]),
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, 'deny'), child: const Text('Deny', style: TextStyle(color: AppTheme.errorRed))),
-        OutlinedButton(onPressed: () => Navigator.pop(context, 'always_allow'), child: const Text('Always allow')),
-        ElevatedButton(onPressed: () => Navigator.pop(context, 'allow_once'), child: const Text('Allow once')),
+        TextButton(onPressed: () => Navigator.pop(context, 'deny'), child: Text(tr('Deny'), style: const TextStyle(color: AppTheme.errorRed))),
+        // "always" and "this session" are not offered for critical tasks: the server asks about those every time
+        if (!critical) OutlinedButton(onPressed: () => Navigator.pop(context, 'always_allow'), child: Text(tr('Always allow'))),
+        if (!critical)
+          Tooltip(
+            message: tr('Allow this kind of task for the next 8 hours'),
+            child: OutlinedButton(onPressed: () => Navigator.pop(context, 'allow_session'), child: Text(tr('Allow for this session'))),
+          ),
+        ElevatedButton(onPressed: () => Navigator.pop(context, 'allow_once'), child: Text(tr('Allow once'))),
       ],
     );
   }

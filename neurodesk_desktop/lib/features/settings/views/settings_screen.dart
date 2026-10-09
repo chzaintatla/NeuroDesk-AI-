@@ -23,7 +23,7 @@ class SettingsScreen extends ConsumerWidget {
           if (responsive.screenWidth > 600)
             Container(
               width: 250,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(right: BorderSide(color: AppTheme.borderGrey)),
               ),
               child: ListView(
@@ -133,7 +133,7 @@ class SettingsScreen extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textLight, fontWeight: FontWeight.bold)),
+        Text(label, style: TextStyle(fontSize: 12, color: AppTheme.textLight, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -145,7 +145,7 @@ class SettingsScreen extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(value, style: const TextStyle(fontSize: 14)),
-              const Icon(Icons.keyboard_arrow_down, color: AppTheme.textLight, size: 20),
+              Icon(Icons.keyboard_arrow_down, color: AppTheme.textLight, size: 20),
             ],
           ),
         ),
@@ -161,7 +161,7 @@ class SettingsScreen extends ConsumerWidget {
         OutlinedButton(
           onPressed: () {},
           style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: AppTheme.borderGrey),
+            side: BorderSide(color: AppTheme.borderGrey),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             backgroundColor: AppTheme.secondaryBlue.withOpacity(0.5),
           ),

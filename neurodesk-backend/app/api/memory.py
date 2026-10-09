@@ -1,5 +1,5 @@
 from typing import Optional, List
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
@@ -43,3 +43,20 @@ def search_memory(
         for m in results
     ]
     return {"results": items}
+
+
+@router.get("/")
+def list_memory(limit: int = Query(100, ge=1, le=500), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The user's notes, newest first."""
+    rows = db.query(UserMemory).filter(UserMemory.user_id == user.id).order_by(UserMemory.id.desc()).limit(limit).all()
+    return [{"id": m.id, "key": m.key, "content": m.value, "tags": m.key.split(",") if m.key else []} for m in rows]
+
+
+@router.delete("/{memory_id}")
+def delete_memory(memory_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.query(UserMemory).filter(UserMemory.id == memory_id, UserMemory.user_id == user.id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Note not found")
+    db.delete(row)
+    db.commit()
+    return {"status": "deleted"}

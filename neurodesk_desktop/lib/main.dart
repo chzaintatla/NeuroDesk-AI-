@@ -7,6 +7,9 @@ import 'package:network_info_plus/network_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'core/theme.dart';
+import 'core/settings/app_settings.dart';
+import 'core/i18n.dart' as i18n;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/config/app_config.dart';
 import 'core/routing/app_router.dart';
 import 'features/agent/viewmodels/agent_provider.dart';
@@ -20,9 +23,11 @@ void main(List<String> args) async {
     if (File('$base${Platform.pathSeparator}NeuroDesk${Platform.pathSeparator}autostart.off').existsSync()) exit(0);
   }
   WidgetsFlutterBinding.ensureInitialized();
+  final settings = AppSettings.fromPrefs(await SharedPreferences.getInstance());
   runApp(
-    const ProviderScope(
-      child: NeuroDeskApp(),
+    ProviderScope(
+      overrides: [initialSettingsProvider.overrideWithValue(settings)],
+      child: const NeuroDeskApp(),
     ),
   );
 }
@@ -34,19 +39,27 @@ class NeuroDeskApp extends ConsumerStatefulWidget {
   ConsumerState<NeuroDeskApp> createState() => _NeuroDeskAppState();
 }
 
-class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> {
+class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> with WidgetsBindingObserver {
   // Kept here: `ref` cannot be used in dispose(), and the agent must still be stopped when the app closes.
   late final _agentLauncher = ref.read(pythonAgentLauncherProvider);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _agentLauncher; // read now, while ref is usable
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
+  /// Windows switched between light and dark: follow it when the theme is set to "System".
+  @override
+  void didChangePlatformBrightness() {
+    ref.read(platformBrightnessProvider.notifier).update(WidgetsBinding.instance.platformDispatcher.platformBrightness);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _agentLauncher.stop();
     super.dispose();
   }
@@ -155,11 +168,22 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> {
   @override
   Widget build(BuildContext context) {
     final goRouter = ref.watch(routerProvider);
+    final dark = ref.watch(isDarkProvider);
+    final language = ref.watch(appSettingsProvider).language;
+    AppTheme.dark = dark; // set before the screens below build, so they read this theme's colours and words
+    i18n.lang = language;
     return MaterialApp.router(
       title: 'NeuroDesk AI',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
       routerConfig: goRouter,
+      locale: Locale(language),
+      supportedLocales: const [Locale('en'), Locale('ur')],
+      localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
+      // a theme or language change rebuilds every screen (their colours and words are read while building)
+      builder: (context, child) => KeyedSubtree(key: ValueKey('$dark/$language'), child: child ?? const SizedBox()),
     );
   }
 }

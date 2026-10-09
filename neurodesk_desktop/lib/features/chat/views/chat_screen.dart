@@ -1,11 +1,12 @@
-import 'dart:async';
-import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/i18n.dart';
 import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
-import '../../../core/network/websocket_service.dart';
+import '../../../core/dictation.dart';
+import '../../../core/task_files.dart';
 import '../viewmodels/chat_viewmodel.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -16,325 +17,482 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
-  final TextEditingController _inputController = TextEditingController();
-  StreamSubscription<Map<String, dynamic>>? _wsSub;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _wsSub = ref.read(desktopWsServiceProvider).messages.listen(_handleWsMessage);
-    });
-  }
-
-  void _handleWsMessage(Map<String, dynamic> msg) {
-    // Backend messages are wrapped in {message_id, type, task_id, timestamp,
-    // payload}; fall back to the older flat {event, ...} shape too.
-    final type = msg['type'] as String? ?? msg['event'] as String? ?? '';
-    final payload = (msg['payload'] as Map?)?.cast<String, dynamic>() ?? msg;
-
-    if (type == 'task.result' || type == 'command_result') {
-      final status = payload['status'] as String? ?? 'unknown';
-      final output = payload['output'] as String? ?? '';
-      final commandId = payload['command_id'] as int?;
-      final vm = ref.read(chatViewModelProvider.notifier);
-      // 'running' only tells us the PC picked the task up; keep the card's text, show the new status.
-      vm.updateTaskStatus(commandId, taskStatusLabel(status), status == 'running' ? '' : output);
-    } else if (type == 'clarification') {
-      final commandId = payload['command_id'] as int?;
-      final intent = payload['intent'] as String? ?? '';
-      final options = (payload['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
-      if (commandId != null) {
-        ref.read(chatViewModelProvider.notifier).showClarificationPrompt(commandId, intent, options);
-      }
-    }
-    // permission.request is handled app-wide by ApprovalHost (shown from any screen).
-  }
+  final _input = TextEditingController();
+  final _search = TextEditingController();
+  final _scroll = ScrollController();
+  bool _listening = false;
+  int _lastCount = 0;
 
   @override
   void dispose() {
-    _wsSub?.cancel();
-    _inputController.dispose();
+    _input.dispose();
+    _search.dispose();
+    _scroll.dispose();
+    Dictation.cancel();
     super.dispose();
+  }
+
+  void _send([String? text]) {
+    final t = (text ?? _input.text).trim();
+    if (t.isEmpty) return;
+    if (text == null) _input.clear();
+    ref.read(chatViewModelProvider.notifier).sendCommand(t);
+  }
+
+  Future<void> _dictate() async {
+    if (_listening) {
+      Dictation.cancel();
+      return;
+    }
+    setState(() => _listening = true);
+    try {
+      final text = await Dictation.listenOnce();
+      _input.text = _input.text.isEmpty ? text : '${_input.text} $text';
+      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(e.toString()))));
+    } finally {
+      if (mounted) setState(() => _listening = false);
+    }
+  }
+
+  void _scrollToEndIfNew(int count) {
+    if (count == _lastCount) return;
+    _lastCount = count;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: kAnimFast, curve: Curves.easeOut);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final responsive = ResponsiveLayout(
-      screenWidth: MediaQuery.of(context).size.width,
-      screenHeight: MediaQuery.of(context).size.height,
-    );
-
-    final messages = ref.watch(chatViewModelProvider);
+    final responsive = ResponsiveLayout(screenWidth: MediaQuery.of(context).size.width, screenHeight: MediaQuery.of(context).size.height);
+    final s = ref.watch(chatViewModelProvider);
     final vm = ref.read(chatViewModelProvider.notifier);
+    final wide = responsive.screenWidth > 1000;
+    _scrollToEndIfNew(s.messages.length);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Row(
         children: [
-          // Chat History Sidebar (Visible on larger screens)
-          if (responsive.screenWidth > 1000)
-            Container(
-              width: 300,
-              decoration: const BoxDecoration(
-                color: AppTheme.backgroundWhite,
-                border: Border(right: BorderSide(color: AppTheme.borderGrey)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: OutlinedButton.icon(
-                      onPressed: () {},
-                      icon: const Icon(Icons.add, color: AppTheme.primaryBlue),
-                      label: const Text('New Chat', style: TextStyle(color: AppTheme.primaryBlue)),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppTheme.borderGrey),
-                        alignment: Alignment.centerLeft,
-                      ),
-                    ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                    child: Text('Today', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textLight)),
-                  ),
-                  _historyItem('Open Chrome', '10:34 AM', true),
-                  _historyItem('Find project report', '10:32 AM', false),
-                  _historyItem('Email to supervisor', '10:21 AM', false),
-
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                    child: Text('Yesterday', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textLight)),
-                  ),
-                  _historyItem('System information', '10:30 AM', false),
-                  _historyItem('Install Python', '10:21 AM', false),
-                ],
-              ),
-            ),
-
-          // Main Chat Area
+          if (wide) SizedBox(width: 300, child: _history(s, vm)),
           Expanded(
             child: Column(
               children: [
+                _header(s, vm, wide),
+                if (s.error != null)
+                  MaterialBanner(
+                    backgroundColor: AppTheme.errorRed.withValues(alpha: 0.1),
+                    content: Text(tr(s.error!), style: TextStyle(color: AppTheme.textDark)),
+                    actions: [TextButton(onPressed: vm.clearError, child: Text(tr('Dismiss')))],
+                  ),
                 Expanded(
-                  child: ListView.builder(
-                    padding: EdgeInsets.all(responsive.paddingMargin30),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = messages[index];
-                      if (msg.isUser) {
-                        return FadeSlideIn(key: ValueKey('u$index'), offset: const Offset(36, 0), duration: kAnimFast * 1.5, child: Padding(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: AppTheme.secondaryBlue,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  const Text('You', style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
-                                  const SizedBox(height: 4),
-                                  Text(msg.text, style: const TextStyle(color: AppTheme.textDark)),
-                                  const SizedBox(height: 4),
-                                  Text(msg.timestamp, style: const TextStyle(fontSize: 10, color: AppTheme.textLight)),
-                                ],
-                              ),
+                  child: s.loadingMessages
+                      ? const Center(child: CircularProgressIndicator())
+                      : s.messages.isEmpty
+                          ? _empty()
+                          : ListView.builder(
+                              controller: _scroll,
+                              padding: EdgeInsets.all(responsive.paddingMargin30),
+                              itemCount: s.messages.length,
+                              itemBuilder: (context, i) => _message(s.messages[i]),
                             ),
-                          ),
-                        ));
-                      } else {
-                        return FadeSlideIn(key: ValueKey('a$index'), offset: const Offset(-36, 0), duration: kAnimFast * 1.5, child: Padding(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Image.asset('assets/images/applogo.png', width: 30, height: 30, errorBuilder: (c, e, s) => const Icon(Icons.memory, color: AppTheme.primaryBlue, size: 30)),
-                                const SizedBox(width: 12),
-                                Flexible(
-                                 child: ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 560),
-                                  child: Container(
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.backgroundWhite,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: AppTheme.borderGrey),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text('NeuroDesk AI', style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
-                                      const SizedBox(height: 8),
-                                      Text(msg.text, style: const TextStyle(color: AppTheme.textDark)),
-                                      const SizedBox(height: 16),
-                                      if (msg.isTask && msg.taskStatus == 'Clarify')
-                                        _buildClarificationOptions(msg.taskOutput ?? '')
-                                      else if (msg.isTask)
-                                        Container(
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.backgroundWhite,
-                                            borderRadius: BorderRadius.circular(8),
-                                            border: Border.all(color: AppTheme.borderGrey),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              const Icon(Icons.terminal, color: AppTheme.primaryBlue),
-                                              const SizedBox(width: 12),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    const Text('PowerShell Execution', style: TextStyle(fontWeight: FontWeight.bold)),
-                                                    Text(msg.taskOutput != null && msg.taskOutput!.isNotEmpty
-                                                        ? msg.taskOutput!
-                                                        : 'Running automation sequence...',
-                                                        style: const TextStyle(fontSize: 12, color: AppTheme.textLight),
-                                                        maxLines: 2,
-                                                        overflow: TextOverflow.ellipsis),
-                                                  ],
-                                                ),
-                                              ),
-                                              Column(
-                                                crossAxisAlignment: CrossAxisAlignment.end,
-                                                children: [
-                                                  Row(
-                                                    children: [
-                                                      AnimatedStatusIcon(kind: statusKindOf(msg.taskStatus), size: 18),
-                                                      const SizedBox(width: 4),
-                                                      Text(msg.taskStatus ?? 'Pending',
-                                                           style: TextStyle(color: msg.taskStatus == 'Failed' ? Colors.red : AppTheme.successGreen, fontSize: 10)),
-                                                    ],
-                                                  ),
-                                                  Text(msg.timestamp, style: const TextStyle(fontSize: 10, color: AppTheme.textLight)),
-                                                ],
-                                              )
-                                            ],
-                                          ),
-                                        )
-                                    ],
-                                  ),
-                                 ),
-                                ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ));
-                      }
-                    },
-                  ),
                 ),
-                // Chat Input box
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  color: AppTheme.backgroundWhite,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _inputController,
-                          decoration: InputDecoration(
-                            hintText: 'Type your command (e.g. "Empty recycle bin")...',
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(24),
-                              borderSide: const BorderSide(color: AppTheme.borderGrey),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(24),
-                              borderSide: const BorderSide(color: AppTheme.borderGrey),
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                          ),
-                          onSubmitted: (value) {
-                            if (value.isNotEmpty && !vm.isLoading) {
-                              _inputController.clear();
-                              vm.sendCommand(value);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      IconButton(
-                        icon: const Icon(Icons.mic, color: AppTheme.textLight),
-                        onPressed: () {},
-                      ),
-                      Container(
-                        decoration: const BoxDecoration(
-                          color: AppTheme.primaryBlue,
-                          shape: BoxShape.circle,
-                        ),
-                        child: IconButton(
-                          icon: vm.isLoading
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: AppTheme.backgroundWhite, strokeWidth: 2))
-                            : const Icon(Icons.send, color: AppTheme.backgroundWhite, size: 18),
-                          onPressed: vm.isLoading ? null : () {
-                            if (_inputController.text.isNotEmpty) {
-                              final text = _inputController.text;
-                              _inputController.clear();
-                              vm.sendCommand(text);
-                            }
-                          },
-                        ),
-                      )
-                    ],
-                  ),
-                )
+                _composer(s),
               ],
             ),
-          )
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildClarificationOptions(String taskOutput) {
-    Map<String, dynamic> data;
-    try {
-      data = jsonDecode(taskOutput.replaceFirst('__clarify:', '')) as Map<String, dynamic>;
-    } catch (_) {
-      return const SizedBox.shrink();
+  // ---------------------------------------------------------------- header + history
+
+  Widget _header(ChatState s, ChatViewModel vm, bool wide) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        decoration: BoxDecoration(color: AppTheme.backgroundWhite, border: Border(bottom: BorderSide(color: AppTheme.borderGrey))),
+        child: Row(children: [
+          if (!wide)
+            IconButton(
+              tooltip: tr('Conversations'),
+              icon: Icon(Icons.forum_outlined, color: AppTheme.textDark),
+              onPressed: () => showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: AppTheme.backgroundWhite,
+                builder: (_) => SizedBox(height: MediaQuery.of(context).size.height * 0.8, child: Consumer(builder: (c, r, _) => _history(r.watch(chatViewModelProvider), vm, popOnOpen: true))),
+              ),
+            ),
+          Expanded(
+            child: Text(tr(s.activeTitle), maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textDark)),
+          ),
+          if (s.activeId != null) _convMenu(s.activeId!, s.activeTitle, vm),
+          const SizedBox(width: 4),
+          OutlinedButton.icon(onPressed: vm.newChat, icon: const Icon(Icons.add, size: 18), label: Text(tr('New Chat'))),
+        ]),
+      );
+
+  Widget _history(ChatState s, ChatViewModel vm, {bool popOnOpen = false}) {
+    final items = s.searchResults ?? s.conversations;
+    final groups = <String, List<ConversationSummary>>{};
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (final c in items) {
+      final d = DateTime(c.lastMessageAt.year, c.lastMessageAt.month, c.lastMessageAt.day);
+      final days = today.difference(d).inDays;
+      final g = s.searchResults != null ? 'Results' : days <= 0 ? 'Today' : days == 1 ? 'Yesterday' : days < 7 ? 'Previous 7 Days' : 'Older';
+      groups.putIfAbsent(g, () => []).add(c);
     }
-    final commandId = data['commandId'] as int? ?? 0;
-    final options = (data['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
-
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: options
-          .map((option) => OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.purple,
-                  side: const BorderSide(color: Colors.purple),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                ),
-                onPressed: () => ref
-                    .read(chatViewModelProvider.notifier)
-                    .selectClarificationOption(commandId, option),
-                child: Text(option, style: const TextStyle(fontSize: 12)),
-              ))
-          .toList(),
-    );
-  }
-
-  Widget _historyItem(String title, String time, bool isSelected) {
     return Container(
-      color: isSelected ? AppTheme.secondaryBlue : Colors.transparent,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      decoration: BoxDecoration(color: AppTheme.backgroundWhite, border: BorderDirectional(end: BorderSide(color: AppTheme.borderGrey))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: TextStyle(fontWeight: isSelected ? FontWeight.bold : FontWeight.normal, color: AppTheme.textDark, fontSize: 14)),
-          Text(time, style: const TextStyle(fontSize: 10, color: AppTheme.textLight)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: TextField(
+              controller: _search,
+              onChanged: (v) {
+                setState(() {});
+                vm.search(v);
+              },
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: tr('Search conversations'),
+                prefixIcon: const Icon(Icons.search, size: 20),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () {
+                        _search.clear();
+                        setState(() {});
+                        vm.search('');
+                      }),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: OutlinedButton.icon(
+              onPressed: () {
+                vm.newChat();
+                if (popOnOpen) Navigator.pop(context);
+              },
+              icon: Icon(Icons.add, color: AppTheme.accent),
+              label: Text(tr('New conversation'), style: TextStyle(color: AppTheme.accent)),
+              style: OutlinedButton.styleFrom(side: BorderSide(color: AppTheme.borderGrey), alignment: AlignmentDirectional.centerStart),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: s.loadingList && items.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(tr(s.searchResults != null ? 'Nothing matches that.' : s.showArchived ? 'No archived conversations.' : 'No conversations yet. Ask something to start one.'),
+                            textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+                      )
+                    : ListView(children: [
+                        for (final g in ['Results', 'Today', 'Yesterday', 'Previous 7 Days', 'Older'])
+                          if (groups[g] != null) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
+                              child: Text(tr(g).toUpperCase(), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.textLight)),
+                            ),
+                            for (final c in groups[g]!) _historyItem(c, c.id == s.activeId, vm, popOnOpen),
+                          ],
+                      ]),
+          ),
+          Divider(height: 1, color: AppTheme.borderGrey),
+          TextButton.icon(
+            onPressed: vm.toggleArchived,
+            icon: Icon(s.showArchived ? Icons.chat_bubble_outline : Icons.archive_outlined, size: 18),
+            label: Text(tr(s.showArchived ? 'Back to conversations' : 'Archived conversations')),
+          ),
         ],
       ),
     );
   }
+
+  Widget _historyItem(ConversationSummary c, bool selected, ChatViewModel vm, bool popOnOpen) => Material(
+        color: selected ? AppTheme.secondaryBlue : Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            vm.open(c.id);
+            if (popOnOpen) Navigator.pop(context);
+          },
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 4, 8),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: selected ? FontWeight.bold : FontWeight.w600, color: AppTheme.textDark, fontSize: 14)),
+                  if ((c.match ?? c.preview).isNotEmpty)
+                    Text(c.match ?? c.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
+                ]),
+              ),
+              _convMenu(c.id, c.title, vm, archived: c.archived),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _convMenu(int id, String title, ChatViewModel vm, {bool archived = false}) => PopupMenuButton<String>(
+        tooltip: tr('More'),
+        icon: Icon(Icons.more_vert, size: 18, color: AppTheme.textLight),
+        onSelected: (v) async {
+          if (v == 'rename') {
+            final name = await _askText(tr('Rename conversation'), title);
+            if (name != null && name.trim().isNotEmpty) {
+              final err = await vm.rename(id, name.trim());
+              if (err != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+            }
+          } else if (v == 'archive') {
+            await vm.setArchived(id, !archived);
+          } else if (v == 'delete') {
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(tr('Delete conversation?')),
+                content: Text(tr('It disappears from this PC and your phone.')),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+                  TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Delete'), style: const TextStyle(color: Colors.red))),
+                ],
+              ),
+            );
+            if (ok == true) await vm.delete(id);
+          }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(value: 'rename', child: Text(tr('Rename'))),
+          PopupMenuItem(value: 'archive', child: Text(tr(archived ? 'Unarchive' : 'Archive'))),
+          PopupMenuItem(value: 'delete', child: Text(tr('Delete'), style: const TextStyle(color: Colors.red))),
+        ],
+      );
+
+  Future<String?> _askText(String title, String initial) {
+    final c = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: c, autofocus: true, maxLength: 80, onSubmitted: (v) => Navigator.pop(ctx, v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(tr('Save'))),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- messages
+
+  /// Example requests on an empty chat. They are sent in English: the planner understands English best.
+  static const _suggestions = ['Open VS Code', 'Open YouTube', 'Take a screenshot', 'Show system info', 'Find my CV'];
+
+  Widget _empty() => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(30),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Image.asset('assets/images/applogo.png', width: 56, height: 56, errorBuilder: (c, e, s) => const Icon(Icons.memory, color: AppTheme.primaryBlue, size: 56)),
+            const SizedBox(height: 16),
+            Text(tr('What should I do on this PC?'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+            const SizedBox(height: 8),
+            Text(tr('Ask in your own words. Follow-ups like "open it" or "run it again" work too.'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+            const SizedBox(height: 20),
+            Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+              for (final q in _suggestions) ActionChip(label: Text(tr(q)), onPressed: () => _send(q)),
+            ]),
+          ]),
+        ),
+      );
+
+  String _clock(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  Widget _message(ChatMessage m) {
+    if (m.isUser) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: AppTheme.secondaryBlue, borderRadius: BorderRadius.circular(12)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                SelectableText(m.text, style: TextStyle(color: AppTheme.textDark)),
+                const SizedBox(height: 4),
+                Text(_clock(m.time), style: TextStyle(fontSize: 10, color: AppTheme.textLight)),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Image.asset('assets/images/applogo.png', width: 28, height: 28, errorBuilder: (c, e, s) => const Icon(Icons.memory, color: AppTheme.primaryBlue, size: 28)),
+        const SizedBox(width: 10),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: m.isTask ? _taskCard(m) : _textBubble(m),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _textBubble(ChatMessage m) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: AppTheme.backgroundWhite, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppTheme.borderGrey)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SelectableText(m.text, style: TextStyle(color: AppTheme.textDark)),
+          if (m.options.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final o in m.options)
+                OutlinedButton(
+                  onPressed: m.answered ? null : () => _send(o),
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+                  child: Text(o, style: const TextStyle(fontSize: 13)),
+                ),
+            ]),
+            if (!m.answered) ...[
+              const SizedBox(height: 6),
+              Text(tr('Tip: say "always ..." to make it the default.'), style: TextStyle(fontSize: 11, color: AppTheme.textLight)),
+            ],
+          ],
+          const SizedBox(height: 4),
+          Text(_clock(m.time), style: TextStyle(fontSize: 10, color: AppTheme.textLight)),
+        ]),
+      );
+
+  Widget _taskCard(ChatMessage m) {
+    final status = (m.taskStatus ?? 'pending').toLowerCase();
+    final color = switch (status) {
+      'completed' => AppTheme.successGreen,
+      'failed' || 'denied' || 'cancelled' => AppTheme.errorRed,
+      'awaiting_permission' || 'waiting_for_device' => Colors.orange,
+      _ => AppTheme.accent,
+    };
+    final done = {'completed', 'failed', 'denied', 'cancelled'}.contains(status);
+    final output = (m.taskOutput ?? '').trim();
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppTheme.backgroundWhite, borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withValues(alpha: 0.45))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          AnimatedStatusIcon(kind: statusKindOf(status), size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text(m.text, style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark))),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+            child: Text(tr(taskStatusLabel(status)), style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+          ),
+        ]),
+        if (!done && (m.progress ?? '').isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(tr(m.progress!), style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
+        ],
+        if (status == 'awaiting_permission') ...[
+          const SizedBox(height: 6),
+          Text(tr('Approve or deny it in the window that opened.'), style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
+        ],
+        if (done && output.isNotEmpty && output != 'Done.') ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: AppTheme.canvas, borderRadius: BorderRadius.circular(8)),
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: SingleChildScrollView(child: SelectableText(output, style: TextStyle(fontSize: 12.5, color: AppTheme.textDark, fontFamily: 'Consolas'))),
+          ),
+        ],
+        if (m.fileId != null) ...[const SizedBox(height: 10), _file(m.fileId!, m.fileName ?? 'file', m.isImage)],
+        const SizedBox(height: 6),
+        Text(_clock(m.time), style: TextStyle(fontSize: 10, color: AppTheme.textLight)),
+      ]),
+    );
+  }
+
+  Widget _file(String id, String name, bool image) {
+    Future<void> open() async {
+      try {
+        await TaskFiles.saveAndOpen(id, name);
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(e.toString()))));
+      }
+    }
+
+    final button = OutlinedButton.icon(onPressed: open, icon: const Icon(Icons.open_in_new, size: 16), label: Text(trf('Open {name}', {'name': name})));
+    if (!image) return button;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      FutureBuilder<Uint8List?>(
+        future: TaskFiles.bytes(id),
+        builder: (_, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
+          }
+          if (snap.data == null) return Text(tr('The screenshot is no longer on the server.'), style: TextStyle(color: AppTheme.textLight, fontSize: 12));
+          return InkWell(
+            onTap: open,
+            child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(snap.data!, height: 260, fit: BoxFit.contain)),
+          );
+        },
+      ),
+      const SizedBox(height: 6),
+      button,
+    ]);
+  }
+
+  // ---------------------------------------------------------------- composer
+
+  Widget _composer(ChatState s) => Container(
+        padding: const EdgeInsets.all(16),
+        color: AppTheme.backgroundWhite,
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _input,
+              minLines: 1,
+              maxLines: 5,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _send(),
+              decoration: InputDecoration(
+                hintText: tr(_listening ? 'Listening… speak now' : 'Ask NeuroDesk to do something on this PC…'),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: AppTheme.borderGrey)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: AppTheme.borderGrey)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: tr(_listening ? 'Stop listening' : 'Speak instead of typing'),
+            icon: Icon(_listening ? Icons.mic : Icons.mic_none, color: _listening ? AppTheme.errorRed : AppTheme.textLight),
+            onPressed: _dictate,
+          ),
+          Container(
+            decoration: const BoxDecoration(color: AppTheme.primaryBlue, shape: BoxShape.circle),
+            child: IconButton(
+              tooltip: tr('Send'),
+              icon: s.sending
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.send, color: Colors.white, size: 18),
+              onPressed: s.sending ? null : _send,
+            ),
+          ),
+        ]),
+      );
 }

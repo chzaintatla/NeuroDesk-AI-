@@ -12,7 +12,7 @@ from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 from app.services.dispatch_service import redeliver_pending
-from app.services import device_state_service, presence_service
+from app.services import conversation_service, device_state_service, presence_service
 
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)
@@ -125,6 +125,13 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
 
                 if msg_type == "task.result":
                     # Desktop reporting execution result back — broadcast to all connections for this device
+                    if payload.get("file_id") and client != "mobile":
+                        # a file came with it (a screenshot): keep it on the saved result, so a reopened chat shows it
+                        db = SessionLocal()
+                        try:
+                            conversation_service.attach_file(db, payload.get("command_id"), device_id, str(payload["file_id"]), str(payload.get("file_name") or "file"))
+                        finally:
+                            db.close()
                     await manager.send_to_device(
                         build_message(
                             "task.result",
@@ -178,6 +185,13 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
 @app.get("/")
 def home():
     return {"message": "NeuroDesk AI Backend Running", "version": "1.0.0"}
+
+
+@app.get("/app/version")
+def app_version():
+    """The newest desktop app release, so the app can tell the user an update is available."""
+    from app.core.config import settings
+    return {"desktop": {"latest": settings.DESKTOP_LATEST_VERSION, "download_url": settings.DESKTOP_DOWNLOAD_URL}}
 
 
 @app.get("/health")
