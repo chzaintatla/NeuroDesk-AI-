@@ -416,3 +416,15 @@ def test_saved_notes_reach_the_planner(client, auth, db, user):
     from app.agents.langchain_agent import build_context
     client.post("/memory/store", json={"content": "My FYP project is in F:\\Fyp"}, headers=auth)
     assert "F:\\Fyp" in build_context(db, user.id, "open my project")
+
+
+def test_chat_needs_sign_in_and_is_saved(client, auth, monkeypatch):
+    from app.api import chat
+    assert client.post("/chat/groq", json={"input": "hi"}).status_code == 401
+    assert client.post("/chat/generate-automation", json={"prompt": "x"}, headers=auth).status_code == 404
+    monkeypatch.setattr(chat, "_reply", lambda history, text: "Hello!")
+    conv = client.post("/conversations", json={}, headers=auth).json()["id"]
+    r = client.post("/chat/groq", json={"input": "hi", "conversation_id": conv}, headers=auth)
+    assert r.json()["output_text"] == "Hello!"
+    texts = [m["content"] for m in client.get(f"/conversations/{conv}/messages", headers=auth).json()["messages"]]
+    assert texts == ["hi", "Hello!"]
