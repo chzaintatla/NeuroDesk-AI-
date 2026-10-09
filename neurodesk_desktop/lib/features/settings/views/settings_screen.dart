@@ -113,12 +113,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 4),
       decoration: BoxDecoration(color: selected ? AppTheme.secondaryBlue : Colors.transparent, borderRadius: BorderRadius.circular(8)),
-      child: ListTile(
+      child: Material(
+        color: Colors.transparent,
+        child: ListTile(
         dense: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         leading: SvgPicture.asset(s.$3, colorFilter: ColorFilter.mode(selected ? AppTheme.accent : AppTheme.textLight, BlendMode.srcIn), width: 20, height: 20),
         title: Text(tr(s.$2), style: TextStyle(color: selected ? AppTheme.accent : AppTheme.textDark, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
         onTap: () => setState(() => _section = s.$1),
+        ),
       ),
     );
   }

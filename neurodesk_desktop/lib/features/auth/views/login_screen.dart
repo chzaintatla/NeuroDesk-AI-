@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/animations.dart';
 import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
+import '../../../core/i18n.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -73,11 +74,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         children: staggerList([
           AuthTitle(lead: 'Welcome', accent: 'Back', p: p),
           const SizedBox(height: 10),
-          Text('Sign in to your NeuroDesk AI account',
+          Text(tr('Sign in to your NeuroDesk AI account'),
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15)),
           const SizedBox(height: 28),
           AuthField(
-              label: 'Email Address',
+              label: tr('Email Address'),
               hint: 'Enter your email address',
               icon: Icons.mail_outline,
               controller: _email,
@@ -88,7 +89,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           Shake(
             trigger: _failures,
             child: AuthField(
-              label: 'Password',
+              label: tr('Password'),
               hint: 'Enter your password',
               icon: Icons.lock_outline,
               controller: _password,
@@ -117,13 +118,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   child: _remember ? const Icon(Icons.check, size: 15, color: Colors.white) : null,
                 ),
                 const SizedBox(width: 10),
-                Text('Remember me', style: TextStyle(color: p.label, fontSize: 14)),
+                Text(tr('Remember me'), style: TextStyle(color: p.label, fontSize: 14)),
               ]),
             ),
             const Spacer(),
             InkWell(
               onTap: () => context.go('/forgot-password'),
-              child: Text('Forgot password?', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 14)),
+              child: Text(tr('Forgot password?'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 14)),
             ),
           ]),
           const SizedBox(height: 22),
@@ -133,7 +134,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             Text("Don't have an account? ", style: TextStyle(color: p.body, fontSize: 15)),
             InkWell(
               onTap: () => context.go('/signup'),
-              child: Text('Sign up', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
+              child: Text(tr('Sign up'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
             ),
           ]),
         ]),

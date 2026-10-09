@@ -158,7 +158,7 @@ class _Sidebar extends StatelessWidget {
               children: [
                 Image.asset('assets/images/applogo.png', width: 30, height: 30, errorBuilder: (c, e, s) => const Icon(Icons.memory, color: AppTheme.primaryBlue, size: 30)),
                 const SizedBox(width: 12),
-                Text('NeuroDesk AI Agent', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
+                Flexible(child: Text('NeuroDesk AI Agent', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark))),
               ],
             ),
           ),
@@ -183,12 +183,15 @@ class _Sidebar extends StatelessWidget {
               children: [
                 Divider(color: AppTheme.borderGrey, height: 1),
                 const SizedBox(height: 4),
-                ListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  leading: const Icon(Icons.logout, color: Colors.red, size: 20),
-                  title: Text(tr('Logout'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600, fontSize: 14)),
-                  onTap: () => confirmLogout(context),
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    leading: const Icon(Icons.logout, color: Colors.red, size: 20),
+                    title: Text(tr('Logout'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600, fontSize: 14)),
+                    onTap: () => confirmLogout(context),
+                  ),
                 ),
               ],
             ),

@@ -17,6 +17,7 @@ import '../../../core/widgets/auth_widgets.dart';
 import '../../../core/network/websocket_service.dart';
 import '../../../core/network/device_credential.dart';
 import '../../agent/viewmodels/agent_provider.dart';
+import '../../../core/i18n.dart';
 
 class DesktopConnectionScreen extends ConsumerStatefulWidget {
   const DesktopConnectionScreen({super.key});
@@ -227,9 +228,9 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: p.card,
-        title: Text('Manual connection', style: TextStyle(color: p.title, fontWeight: FontWeight.w800)),
+        title: Text(tr('Manual connection'), style: TextStyle(color: p.title, fontWeight: FontWeight.w800)),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('If scanning does not work, use these details:', style: TextStyle(color: p.body)),
+          Text(tr('If scanning does not work, use these details:'), style: TextStyle(color: p.body)),
           const SizedBox(height: 14),
           _kv('Server', AppConfig.backendUrl, p),
           _kv('Device ID', _deviceId?.toString() ?? 'not registered yet', p),
@@ -241,9 +242,9 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
               Clipboard.setData(ClipboardData(text: _qrData));
               showStatusSnackBar(context, 'Connection details copied');
             },
-            child: const Text('Copy details'),
+            child: Text(tr('Copy details')),
           ),
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Close'))),
         ],
       ),
     );
@@ -279,7 +280,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
           const SizedBox(height: 10),
           AgentControlCard(p: p, compact: true),
           const SizedBox(height: 14),
-          Text('How to Connect', textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 18)),
+          Text(tr('How to Connect'), textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 18)),
           const SizedBox(height: 12),
           LayoutBuilder(builder: (context, c) {
             final narrow = c.maxWidth < 560;
@@ -296,10 +297,10 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
           }),
           const SizedBox(height: 20),
           Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
-            Text('Having trouble?', style: TextStyle(color: p.body)),
+            Text(tr('Having trouble?'), style: TextStyle(color: p.body)),
             InkWell(
               onTap: () => _showManual(p),
-              child: Text('Use manual connection', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
+              child: Text(tr('Use manual connection'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
             ),
           ]),
           const SizedBox(height: 14),
@@ -307,7 +308,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
             child: TextButton.icon(
               onPressed: () => context.go('/dashboard'),
               icon: const Icon(Icons.dashboard_outlined, size: 18),
-              label: const Text('Go to Dashboard'),
+              label: Text(tr('Go to Dashboard')),
             ),
           ),
         ]),
@@ -338,7 +339,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
                     const SizedBox(height: 8),
                     Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF475569), fontSize: 12)),
                     const SizedBox(height: 8),
-                    TextButton.icon(onPressed: _setup, icon: const Icon(Icons.refresh, size: 16), label: const Text('Retry')),
+                    TextButton.icon(onPressed: _setup, icon: const Icon(Icons.refresh, size: 16), label: Text(tr('Retry'))),
                   ])
                 : ScaleIn(
                     key: const ValueKey('q'),
@@ -370,10 +371,10 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
               style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 15),
             ),
             const SizedBox(height: 2),
-            Text('A new code is generated every 5 minutes.', style: TextStyle(color: p.body, fontSize: 13)),
+            Text(tr('A new code is generated every 5 minutes.'), style: TextStyle(color: p.body, fontSize: 13)),
           ]),
         ),
-        IconButton(tooltip: 'Refresh now', onPressed: _loading ? null : _setup, icon: Icon(Icons.refresh_rounded, color: p.icon)),
+        IconButton(tooltip: tr('Refresh now'), onPressed: _loading ? null : _setup, icon: Icon(Icons.refresh_rounded, color: p.icon)),
       ]),
     );
   }

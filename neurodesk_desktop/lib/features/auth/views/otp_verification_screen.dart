@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/animations.dart';
 import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
+import '../../../core/i18n.dart';
 
 class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String email;
@@ -196,7 +197,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          Text('Enter the 6-digit code sent to your email', textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 13.5)),
+          Text(tr('Enter the 6-digit code sent to your email'), textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 13.5)),
           const SizedBox(height: 22),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
@@ -221,11 +222,11 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text("Didn't receive the code? ", style: TextStyle(color: p.body, fontSize: 14.5)),
             if (_resending)
-              Text('Sending...', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700))
+              Text(tr('Sending...'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700))
             else if (_resendIn > 0)
               Text('Resend in ${_resendIn}s', style: TextStyle(color: p.hint, fontWeight: FontWeight.w700))
             else
-              InkWell(onTap: _resend, child: Text('Resend Code', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, decoration: TextDecoration.underline))),
+              InkWell(onTap: _resend, child: Text(tr('Resend Code'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, decoration: TextDecoration.underline))),
           ]),
           const SizedBox(height: 22),
           Row(children: [

@@ -4,6 +4,7 @@ import '../../../core/theme.dart';
 import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../viewmodels/apps_viewmodel.dart';
+import '../../../core/i18n.dart';
 
 class AppsScreen extends ConsumerStatefulWidget {
   const AppsScreen({super.key});
@@ -55,7 +56,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
                     ),
                     child: TextField(
                       decoration: InputDecoration(
-                        hintText: 'Search apps…',
+                        hintText: tr('Search apps…'),
                         prefixIcon: Icon(Icons.search, color: AppTheme.textLight),
                         border: InputBorder.none,
                         contentPadding: EdgeInsets.symmetric(vertical: 14),
@@ -67,7 +68,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
                 const SizedBox(width: 16),
                 IconButton(
                   icon: const Icon(Icons.refresh, color: AppTheme.primaryBlue),
-                  tooltip: 'Refresh',
+                  tooltip: tr('Refresh'),
                   onPressed: () => ref.read(appsProvider.notifier).refresh(),
                 ),
               ],
@@ -108,7 +109,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
                       const SizedBox(height: 16),
                       ElevatedButton(
                         onPressed: () => ref.read(appsProvider.notifier).refresh(),
-                        child: const Text('Retry'),
+                        child: Text(tr('Retry')),
                       ),
                     ],
                   ),
@@ -162,7 +163,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
             ),
             trailing: IconButton(
               icon: const Icon(Icons.play_arrow, color: AppTheme.successGreen),
-              tooltip: 'Open',
+              tooltip: tr('Open'),
               onPressed: () => ref.read(appsProvider.notifier).openApp(app.name),
             ),
           )));
@@ -214,7 +215,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
             ),
             trailing: IconButton(
               icon: const Icon(Icons.close, color: AppTheme.errorRed),
-              tooltip: 'Close / Kill',
+              tooltip: tr('Close / Kill'),
               onPressed: () => _confirmKill(context, proc),
             ),
           )));
@@ -227,14 +228,14 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Close Process'),
+        title: Text(tr('Close Process')),
         content: Text('Force-close "${proc.name}" (PID ${proc.pid})?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Close', style: TextStyle(color: Colors.white)),
+            child: Text(tr('Close'), style: TextStyle(color: Colors.white)),
           ),
         ],
       ),

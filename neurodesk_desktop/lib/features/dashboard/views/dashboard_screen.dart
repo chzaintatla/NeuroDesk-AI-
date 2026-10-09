@@ -56,10 +56,9 @@ class DashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: RefreshIndicator(
-        onRefresh: () => ref.read(dashboardViewModelProvider.notifier).refresh(),
+      // no pull-to-refresh on desktop: the numbers update every 5 seconds by themselves
+      body: Scrollbar(
         child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.all(responsive.paddingMargin30),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

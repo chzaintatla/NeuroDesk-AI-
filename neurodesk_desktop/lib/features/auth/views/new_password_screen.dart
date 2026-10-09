@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/animations.dart';
 import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
+import '../../../core/i18n.dart';
 
 /// Final step of "Forgot password": choose the new password (the emailed code was already checked).
 class NewPasswordScreen extends ConsumerStatefulWidget {
@@ -91,7 +92,7 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
             trigger: _failures,
             child: Column(children: [
               AuthField(
-                label: 'New Password',
+                label: tr('New Password'),
                 hint: 'Create a strong password',
                 icon: Icons.lock_outline,
                 controller: _password,
@@ -103,7 +104,7 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
               ),
               const SizedBox(height: 16),
               AuthField(
-                label: 'Confirm Password',
+                label: tr('Confirm Password'),
                 hint: 'Re-enter your new password',
                 icon: Icons.lock_outline,
                 controller: _confirm,
@@ -127,7 +128,7 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
             child: TextButton.icon(
               onPressed: () => context.go('/login'),
               icon: Icon(Icons.arrow_back_rounded, size: 18, color: p.accent),
-              label: Text('Back to Sign In', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
+              label: Text(tr('Back to Sign In'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
             ),
           ),
         ]),

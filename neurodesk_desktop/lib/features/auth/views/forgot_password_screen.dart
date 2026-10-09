@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/animations.dart';
 import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
+import '../../../core/i18n.dart';
 
 /// Step 1 of "Forgot password": ask for the account email and send a 6-digit reset code.
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
@@ -75,7 +76,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           Shake(
             trigger: _failures,
             child: AuthField(
-              label: 'Email Address',
+              label: tr('Email Address'),
               hint: 'Enter your email address',
               icon: Icons.mail_outline,
               controller: _email,
@@ -92,7 +93,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
             child: TextButton.icon(
               onPressed: () => context.go('/login'),
               icon: Icon(Icons.arrow_back_rounded, size: 18, color: p.accent),
-              label: Text('Back to Sign In', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
+              label: Text(tr('Back to Sign In'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
             ),
           ),
         ]),

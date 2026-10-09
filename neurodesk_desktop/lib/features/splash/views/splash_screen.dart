@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme.dart';
 import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
+import '../../../core/i18n.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -75,8 +76,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           children: staggerList([
             ScaleIn(child: PulseGlow(color: AppTheme.primaryBlue, child: Image.asset('assets/images/applogo.png', width: 120, height: 120))),
             SizedBox(height: responsive.paddingMargin20),
-            Text(
-              'NeuroDesk AI',
+            Text(tr('NeuroDesk AI'),
               style: TextStyle(
                 fontSize: responsive.fontTitle * 0.7,
                 fontWeight: FontWeight.bold,
@@ -84,8 +84,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               ),
             ),
             SizedBox(height: responsive.paddingMargin8),
-            Text(
-              'Your Personal AI Assistant',
+            Text(tr('Your Personal AI Assistant'),
               style: TextStyle(fontSize: responsive.fontLabel, color: AppTheme.textLight),
             ),
             SizedBox(height: responsive.paddingMargin40 * 1.5),

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/animations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme.dart';
+import '../../../core/i18n.dart';
 
 /// "Smart Habits": the commands you use most, learned automatically from tasks that succeeded.
 /// One click runs a habit again.
@@ -88,12 +89,12 @@ class _HabitsScreenState extends State<HabitsScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Smart Habits', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                  Text(tr('Smart Habits'), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                   SizedBox(height: 4),
-                  Text('Your most-used commands. NeuroDesk learns them as tasks succeed.', style: TextStyle(color: AppTheme.textLight)),
+                  Text(tr('Your most-used commands. NeuroDesk learns them as tasks succeed.'), style: TextStyle(color: AppTheme.textLight)),
                 ]),
               ),
-              IconButton(tooltip: 'Refresh', onPressed: _load, icon: const Icon(Icons.refresh)),
+              IconButton(tooltip: tr('Refresh'), onPressed: _load, icon: const Icon(Icons.refresh)),
             ]),
           ),
           const SizedBox(height: 24),
@@ -107,9 +108,9 @@ class _HabitsScreenState extends State<HabitsScreen> {
                             child: Column(mainAxisSize: MainAxisSize.min, children: [
                               Icon(Icons.auto_awesome_outlined, size: 56, color: AppTheme.borderGrey),
                               SizedBox(height: 12),
-                              Text('No habits yet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                              Text(tr('No habits yet'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                               SizedBox(height: 4),
-                              Text('Run a few tasks from the chat. The ones that succeed will show up here.', style: TextStyle(color: AppTheme.textLight)),
+                              Text(tr('Run a few tasks from the chat. The ones that succeed will show up here.'), style: TextStyle(color: AppTheme.textLight)),
                             ]),
                           )
                         : ListView.separated(
@@ -139,7 +140,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                                           : ElevatedButton.icon(
                                               onPressed: _runningIndex != null ? null : () => _run(i),
                                               icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                                              label: const Text('Run again'),
+                                              label: Text(tr('Run again')),
                                             ),
                                     ]),
                                   ),

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/animations.dart';
 import '../../../core/widgets/auth_widgets.dart';
 import '../viewmodels/login_viewmodel.dart';
+import '../../../core/i18n.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
@@ -63,13 +64,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         children: staggerList([
           AuthTitle(lead: 'Create Your', accent: 'Account', p: p),
           const SizedBox(height: 10),
-          Text('Join NeuroDesk AI and unlock the power of AI on your desktop.',
+          Text(tr('Join NeuroDesk AI and unlock the power of AI on your desktop.'),
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15, height: 1.4)),
           const SizedBox(height: 26),
-          AuthField(label: 'Full Name', hint: 'Enter your full name', icon: Icons.person_outline, controller: _name, p: p, action: TextInputAction.next),
+          AuthField(label: tr('Full Name'), hint: 'Enter your full name', icon: Icons.person_outline, controller: _name, p: p, action: TextInputAction.next),
           const SizedBox(height: 16),
           AuthField(
-              label: 'Email Address',
+              label: tr('Email Address'),
               hint: 'Enter your email address',
               icon: Icons.mail_outline,
               controller: _email,
@@ -80,7 +81,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           Shake(
             trigger: _failures,
             child: AuthField(
-              label: 'Password',
+              label: tr('Password'),
               hint: 'Create a strong password',
               icon: Icons.lock_outline,
               controller: _password,
@@ -100,10 +101,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           GradientButton(text: 'Create Account', loading: loading, onPressed: _submit),
           const SizedBox(height: 18),
           Wrap(alignment: WrapAlignment.center, children: [
-            Text('Already have an account? ', style: TextStyle(color: p.body, fontSize: 15)),
+            Text(tr('Already have an account? '), style: TextStyle(color: p.body, fontSize: 15)),
             InkWell(
               onTap: () => context.go('/login'),
-              child: Text('Sign in', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
+              child: Text(tr('Sign in'), style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 15)),
             ),
           ]),
           const SizedBox(height: 14),

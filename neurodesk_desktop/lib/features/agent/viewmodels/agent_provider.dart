@@ -56,7 +56,10 @@ class AgentNotifier extends Notifier<AgentState> {
   @override
   AgentState build() {
     ref.onDispose(() {
-      stopServer();
+      // state must not be changed while the provider is being disposed: stop the server directly
+      _service?.stopServer();
+      _service?.dispose();
+      _service = null;
       _wsSub?.cancel();
     });
     return AgentState(isRunning: false, port: -1, aesKey: '', ipAddress: '');

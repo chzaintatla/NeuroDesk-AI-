@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/animations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme.dart';
+import '../../../core/i18n.dart';
 
 /// One section of the sidebar (System, Browser, Email or Files). The actions come from the server
 /// catalog, so the desktop and the phone always offer exactly the same tools.
@@ -159,12 +160,12 @@ class _ActionsScreenState extends State<ActionsScreen> {
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, {
                 for (final p in params) p['name'] as String: p['type'] == 'choice' ? choices[p['name']]! : controllers[p['name']]!.text.trim(),
               }),
-              child: const Text('Run'),
+              child: Text(tr('Run')),
             ),
           ],
         ),
@@ -185,7 +186,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
                     const SizedBox(height: 12),
                     Text(_error!, style: TextStyle(color: AppTheme.textLight)),
                     const SizedBox(height: 12),
-                    OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+                    OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('Try again'))),
                   ]),
                 )
               : _content(),
