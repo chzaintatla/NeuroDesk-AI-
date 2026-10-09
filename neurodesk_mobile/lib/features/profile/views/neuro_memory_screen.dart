@@ -9,6 +9,7 @@ import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen;
 import 'package:neurodesk/features/profile/views/defaults_screen.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart' show errorMessageOf;
+import 'package:neurodesk/core/i18n.dart';
 
 /// What NeuroDesk remembers: notes the user wrote for it (the AI reads them when it plans a task), habits it
 /// learned from tasks that worked, and the choices it no longer asks about.
@@ -19,13 +20,13 @@ class NeuroMemoryScreen extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
         length: 3,
         child: SubScreen(
-          title: 'Neuro Memory',
+          title: tr('Neuro Memory'),
           child: Column(children: [
             TabBar(
               labelColor: accentOf(context),
               unselectedLabelColor: AppTheme.textLight,
               indicatorColor: accentOf(context),
-              tabs: const [Tab(text: 'Notes'), Tab(text: 'Habits'), Tab(text: 'Choices')],
+              tabs: [Tab(text: tr('Notes')), Tab(text: tr('Habits')), Tab(text: tr('Choices'))],
             ),
             const Expanded(child: TabBarView(children: [_Notes(), _Habits(), _Choices()])),
           ]),
@@ -33,13 +34,13 @@ class NeuroMemoryScreen extends StatelessWidget {
       );
 }
 
-Widget _empty(String text) => Padding(padding: const EdgeInsets.all(30), child: Center(child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight))));
+Widget _empty(String text) => Padding(padding: const EdgeInsets.all(30), child: Center(child: Text(tr(text), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight))));
 
 Widget _failed(String error, VoidCallback retry) => Padding(
       padding: const EdgeInsets.all(24),
       child: Column(children: [
-        Text(error, textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
-        TextButton(onPressed: retry, child: const Text('Try again')),
+        Text(tr(error), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+        TextButton(onPressed: retry, child: Text(tr('Try again'))),
       ]),
     );
 
@@ -115,7 +116,7 @@ class _NotesState extends State<_Notes> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
           children: [
-            Text('Facts NeuroDesk should know, like where your projects are or which account to use. The assistant reads them when it plans a task.',
+            Text(tr('Facts NeuroDesk should know, like where your projects are or which account to use. The assistant reads them when it plans a task.'),
                 style: TextStyle(color: AppTheme.textLight, height: 1.4)),
             const SizedBox(height: 12),
             TextField(
@@ -125,17 +126,17 @@ class _NotesState extends State<_Notes> {
               maxLines: 4,
               style: TextStyle(color: AppTheme.textDark),
               decoration: InputDecoration(
-                hintText: r'e.g. My FYP project is in F:\Fyp',
+                hintText: tr(r'e.g. My FYP project is in F:\Fyp'),
                 suffixIcon: _saving
                     ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
-                    : IconButton(icon: const Icon(Icons.add_circle), color: accentOf(context), tooltip: 'Save note', onPressed: _add),
+                    : IconButton(icon: const Icon(Icons.add_circle), color: accentOf(context), tooltip: tr('Save note'), onPressed: _add),
               ),
             ),
             TextField(
               controller: _query,
               onChanged: (_) => _load(),
               style: TextStyle(color: AppTheme.textDark),
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search notes', isDense: true),
+              decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: tr('Search notes'), isDense: true),
             ),
             const SizedBox(height: 12),
             if (_error != null) _failed(_error!, _load),
@@ -151,17 +152,17 @@ class _NotesState extends State<_Notes> {
                     const SizedBox(width: 12),
                     Expanded(child: Text('${n['content'] ?? ''}', style: TextStyle(color: AppTheme.textDark, fontSize: 15))),
                     IconButton(
-                      tooltip: 'Delete',
+                      tooltip: tr('Delete'),
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
                         final ok = await showDialog<bool>(
                           context: context,
                           builder: (ctx) => AlertDialog(
-                            title: const Text('Delete this note?'),
+                            title: Text(tr('Delete this note?')),
                             content: Text('${n['content'] ?? ''}'),
                             actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+                              TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Delete'), style: TextStyle(color: Colors.red))),
                             ],
                           ),
                         );
@@ -208,7 +209,7 @@ class _HabitsState extends ConsumerState<_Habits> {
     final prefs = await SharedPreferences.getInstance();
     final deviceId = prefs.getInt('paired_device_id');
     if (!mounted) return;
-    if (deviceId == null) return showStatusSnackBar(context, 'Pair your PC first.', kind: StatusKind.failed);
+    if (deviceId == null) return showStatusSnackBar(context, tr('Pair your PC first.'), kind: StatusKind.failed);
     final ok = await ref.read(historyViewModelProvider.notifier).sendCommand(deviceId, habit);
     if (mounted) showStatusSnackBar(context, ok ? 'Sent to your PC.' : 'Could not send it. Try again.', kind: ok ? StatusKind.success : StatusKind.failed);
   }
@@ -219,7 +220,7 @@ class _HabitsState extends ConsumerState<_Habits> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
           children: [
-            Text('Requests you make often. NeuroDesk learns these as tasks succeed.', style: TextStyle(color: AppTheme.textLight, height: 1.4)),
+            Text(tr('Requests you make often. NeuroDesk learns these as tasks succeed.'), style: TextStyle(color: AppTheme.textLight, height: 1.4)),
             const SizedBox(height: 12),
             if (_error != null) _failed(_error!, _load),
             if (_habits == null && _error == null) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
@@ -238,7 +239,7 @@ class _HabitsState extends ConsumerState<_Habits> {
                         Text('Used ${h['frequency']} times', style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
                       ]),
                     ),
-                    TextButton.icon(onPressed: () => _run('${h['habit']}'), icon: const Icon(Icons.play_arrow, size: 18), label: const Text('Run')),
+                    TextButton.icon(onPressed: () => _run('${h['habit']}'), icon: const Icon(Icons.play_arrow, size: 18), label: Text(tr('Run'))),
                   ]),
                 ),
               ),
@@ -256,7 +257,7 @@ class _Choices extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
         children: [
-          Text('Your default browser, browser profiles and PC. Saying "always ..." when NeuroDesk asks also saves one.',
+          Text(tr('Your default browser, browser profiles and PC. Saying "always ..." when NeuroDesk asks also saves one.'),
               style: TextStyle(color: AppTheme.textLight, height: 1.4)),
           const SizedBox(height: 14),
           SoftCard(
@@ -264,7 +265,7 @@ class _Choices extends StatelessWidget {
             child: Row(children: [
               Icon(Icons.tune, color: accentOf(context)),
               const SizedBox(width: 14),
-              Expanded(child: Text('View and change your defaults', style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark))),
+              Expanded(child: Text(tr('View and change your defaults'), style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark))),
               Icon(Icons.chevron_right, color: AppTheme.textLight),
             ]),
           ),

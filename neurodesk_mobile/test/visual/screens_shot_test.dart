@@ -29,6 +29,12 @@ import 'package:neurodesk/features/profile/views/profile_screen.dart';
 import 'package:neurodesk/features/profile/views/edit_profile_screen.dart';
 import 'package:neurodesk/features/profile/views/account_info_screen.dart';
 import 'package:neurodesk/features/profile/views/settings_screens.dart';
+import 'package:neurodesk/features/profile/views/about_screen.dart';
+import 'package:neurodesk/features/profile/views/neuro_memory_screen.dart';
+import 'package:neurodesk/features/profile/views/defaults_screen.dart';
+import 'package:neurodesk/features/profile/views/profile_screens.dart';
+import 'package:neurodesk/core/i18n.dart' as i18n;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../apps_schedules_test.dart' show FakeServer;
@@ -50,6 +56,8 @@ void main() {
     // permission_handler has no platform in tests: answer 'granted' (1)
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('flutter.baseflow.com/permissions/methods'), (call) async => call.method == 'checkPermissionStatus' ? 1 : null);
     await _loadFont('Roboto', '$sdk/bin/cache/artifacts/material_fonts/roboto-regular.ttf');
+    // Urdu glyphs for the right-to-left runs (Roboto has none); Arial ships with Windows
+    if (File('C:/Windows/Fonts/arial.ttf').existsSync()) await _loadFont('UrduTest', 'C:/Windows/Fonts/arial.ttf');
     await _loadFont('MaterialIcons', '$sdk/bin/cache/artifacts/material_fonts/materialicons-regular.otf');
     await Directory(_shotDir).create(recursive: true);
   });
@@ -100,11 +108,18 @@ void main() {
     server.routes['GET /commands/1'] = (o) => {'id': 1, 'command': 'Open VS Code and create project'};
     server.routes['GET /commands/2/result'] = (o) => {'command_id': 2, 'status': 'running', 'output': ''};
     server.routes['GET /commands/2'] = (o) => {'id': 2, 'command': 'Open VS Code and create a new project folder'};
+    server.routes['GET /preferences'] = (o) => {'auto_screenshot': 'on', 'preferred_browser': 'chrome', 'preferred_profile:chrome': 'Profile 2'};
+    server.routes['GET /memory/'] = (o) => [{'id': 1, 'key': '', 'content': r'My FYP project is in F:\Fyp', 'tags': []}];
+    server.routes['GET /habits/'] = (o) => [{'id': 1, 'habit': 'Open VS Code', 'frequency': 7, 'last_used': ts(10)}];
+    server.routes['GET /permissions/settings'] = (o) => [for (final c in ['files', 'applications', 'browser', 'email', 'terminal', 'system']) {'category': c, 'mode': 'ask_every_time'}];
+    server.routes['GET /permissions/audit-log?limit=100'] = (o) => [{'id': 1, 'action': 'permission_check', 'result': 'allowed', 'category': 'applications', 'created_at': ts(5)}];
     ApiClient().useAdapterForTesting(server);
   });
 
-  Future<void> shoot(WidgetTester t, String name, Widget screen, {required ThemeMode mode, void Function(ProviderContainer)? seed, Future<void> Function(WidgetTester)? act}) async {
-    t.view.physicalSize = const Size(390 * 2, 844 * 2);
+  Future<void> shoot(WidgetTester t, String name, Widget screen, {required ThemeMode mode, void Function(ProviderContainer)? seed, Future<void> Function(WidgetTester)? act, String lang = 'en', Size size = const Size(390, 844)}) async {
+    i18n.lang = lang;
+    addTearDown(() => i18n.lang = 'en');
+    t.view.physicalSize = Size(size.width * 2, size.height * 2);
     t.view.devicePixelRatio = 2;
     addTearDown(t.view.reset);
     final key = GlobalKey();
@@ -116,9 +131,12 @@ void main() {
       child: Consumer(builder: (context, ref, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme.copyWith(textTheme: AppTheme.lightTheme.textTheme.apply(fontFamily: 'Roboto')),
-          darkTheme: AppTheme.darkTheme.copyWith(textTheme: AppTheme.darkTheme.textTheme.apply(fontFamily: 'Roboto')),
+          theme: AppTheme.lightTheme.copyWith(textTheme: AppTheme.lightTheme.textTheme.apply(fontFamily: lang == 'ur' ? 'UrduTest' : 'Roboto')),
+          darkTheme: AppTheme.darkTheme.copyWith(textTheme: AppTheme.darkTheme.textTheme.apply(fontFamily: lang == 'ur' ? 'UrduTest' : 'Roboto')),
           themeMode: mode,
+          locale: Locale(lang),
+          supportedLocales: const [Locale('en'), Locale('ur')],
+          localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
           builder: (context, child) => ThemeSync(child: RepaintBoundary(key: key, child: child!)),
           home: screen,
         );
@@ -181,12 +199,29 @@ void main() {
     'otp': () => const OtpVerificationScreen(email: 'zain@example.com'),
     'verified': () => const EmailVerifiedScreen(),
     'home': () => const MainLayout(),
+    'about': () => const AboutScreen(),
+    'neuro_memory': () => const NeuroMemoryScreen(),
+    'defaults': () => const DefaultsScreen(),
+    'language': () => const LanguageScreen(),
+    'privacy': () => const DataPrivacyScreen(),
+    'help': () => const HelpScreen(),
+    'subscription': () => const SubscriptionScreen(),
+    'preferences': () => const PreferencesScreen(),
+    'activity_log': () => const ActivityLogScreen(),
   };
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+  // every screen: light and dark, English and Urdu (right-to-left) on a normal phone; then a small phone
+  final variants = <(ThemeMode, String, Size)>[
+    for (final mode in [ThemeMode.light, ThemeMode.dark])
+      for (final lang in ['en', 'ur']) (mode, lang, const Size(390, 844)),
+    (ThemeMode.light, 'en', const Size(320, 568)),
+    (ThemeMode.dark, 'ur', const Size(320, 568)),
+  ];
+  for (final (mode, lang, size) in variants) {
     for (final e in screens.entries) {
-      testWidgets('${e.key} (${mode.name})', (t) async {
-        await shoot(t, '${e.key}_${mode.name}', e.value(), mode: mode, seed: seeds[e.key], act: (e.key == 'drawer' || e.key == 'chat_drawer') ? (t) async { t.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer(); await t.pump(const Duration(milliseconds: 600)); } : null);
+      final tag = '${e.key}_${mode.name}_${lang}_${size.width.toInt()}';
+      testWidgets(tag, (t) async {
+        await shoot(t, tag, e.value(), mode: mode, lang: lang, size: size, seed: seeds[e.key], act: (e.key == 'drawer' || e.key == 'chat_drawer') ? (t) async { t.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer(); await t.pump(const Duration(milliseconds: 600)); } : null);
         // leave the splash's navigation timer and others to finish
         await t.pump(const Duration(seconds: 6));
         await t.pumpWidget(const SizedBox());

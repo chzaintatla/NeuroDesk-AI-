@@ -8,6 +8,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/files/office_text.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 enum FileKind { pdf, image, text, docx, xlsx, pptx, other }
 
@@ -61,11 +62,11 @@ class FileViewerScreen extends StatelessWidget {
     try {
       if (kindOfFile(name) == FileKind.image || _isVideo) {
         if (!await Gal.hasAccess(toAlbum: true) && !await Gal.requestAccess(toAlbum: true)) {
-          if (context.mounted) showStatusSnackBar(context, 'Allow NeuroDesk to add photos to your gallery, then try again.', kind: StatusKind.failed);
+          if (context.mounted) showStatusSnackBar(context, tr('Allow NeuroDesk to add photos to your gallery, then try again.'), kind: StatusKind.failed);
           return;
         }
         _isVideo ? await Gal.putVideo(path, album: 'NeuroDesk') : await Gal.putImage(path, album: 'NeuroDesk');
-        if (context.mounted) showStatusSnackBar(context, 'Saved to your gallery, in the NeuroDesk album.');
+        if (context.mounted) showStatusSnackBar(context, tr('Saved to your gallery, in the NeuroDesk album.'));
       } else {
         final saved = await FlutterFileDialog.saveFile(params: SaveFileDialogParams(sourceFilePath: path, fileName: name));
         if (saved != null && context.mounted) showStatusSnackBar(context, 'Saved $name.');
@@ -73,14 +74,14 @@ class FileViewerScreen extends StatelessWidget {
     } on GalException catch (e) {
       if (context.mounted) showStatusSnackBar(context, e.type.message, kind: StatusKind.failed);
     } catch (_) {
-      if (context.mounted) showStatusSnackBar(context, 'Could not save the file.', kind: StatusKind.failed);
+      if (context.mounted) showStatusSnackBar(context, tr('Could not save the file.'), kind: StatusKind.failed);
     }
   }
 
   Future<void> _openExternally(BuildContext context) async {
     final r = await OpenFilex.open(path);
     if (r.type != ResultType.done && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.type == ResultType.noAppToOpen ? 'No app on this phone can open this file type.' : 'Could not open the file.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(r.type == ResultType.noAppToOpen ? 'No app on this phone can open this file type.' : 'Could not open the file.'))));
     }
   }
 
@@ -90,7 +91,7 @@ class FileViewerScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppTheme.bg,
       appBar: AppBar(
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+        title: Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
         actions: [
           Builder(
             builder: (context) => IconButton(
@@ -99,7 +100,7 @@ class FileViewerScreen extends StatelessWidget {
               onPressed: () => _save(context),
             ),
           ),
-          IconButton(tooltip: 'Open with another app', icon: const Icon(Icons.open_in_new), onPressed: () => _openExternally(context)),
+          IconButton(tooltip: tr('Open with another app'), icon: const Icon(Icons.open_in_new), onPressed: () => _openExternally(context)),
         ],
       ),
       body: SafeArea(child: _body(context, kind)),
@@ -159,7 +160,7 @@ class FileViewerScreen extends StatelessWidget {
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   child: ConstrainedBox(
                                     constraints: const BoxConstraints(maxWidth: 220),
-                                    child: Text(cell, style: TextStyle(fontSize: 13, fontWeight: r == 0 ? FontWeight.w700 : FontWeight.w400)),
+                                    child: Text(tr(cell), style: TextStyle(fontSize: 13, fontWeight: r == 0 ? FontWeight.w700 : FontWeight.w400)),
                                   ),
                                 ),
                             ],
@@ -176,17 +177,17 @@ class FileViewerScreen extends StatelessWidget {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Icon(iconForFile(name), size: 64, color: AppTheme.primaryBlue),
               const SizedBox(height: 16),
-              Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              Text(tr(name), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              const Text('This file type cannot be previewed inside the app.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+              Text(tr('This file type cannot be previewed inside the app.'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
               const SizedBox(height: 24),
-              SizedBox(width: double.infinity, child: ElevatedButton.icon(icon: const Icon(Icons.open_in_new), label: const Text('Open with another app'), onPressed: () => _openExternally(context))),
+              SizedBox(width: double.infinity, child: ElevatedButton.icon(icon: const Icon(Icons.open_in_new), label: Text(tr('Open with another app')), onPressed: () => _openExternally(context))),
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   icon: Icon(_isVideo ? Icons.add_photo_alternate_outlined : Icons.download_outlined),
-                  label: Text(_isVideo ? 'Save to gallery' : 'Save to phone'),
+                  label: Text(tr(_isVideo ? 'Save to gallery' : 'Save to phone')),
                   onPressed: () => _save(context),
                 ),
               ),
@@ -237,7 +238,7 @@ class _TextBody extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: AppTheme.tint, borderRadius: BorderRadius.circular(12)),
-            child: Text(note!, style: const TextStyle(fontSize: 12, color: AppTheme.primaryBlue)),
+            child: Text(tr(note!), style: const TextStyle(fontSize: 12, color: AppTheme.primaryBlue)),
           ),
         SelectableText(text.length > 200000 ? '${text.substring(0, 200000)}\n\n… (preview shortened)' : text, style: const TextStyle(fontSize: 15, height: 1.55)),
         const SizedBox(height: 24),
@@ -245,10 +246,10 @@ class _TextBody extends StatelessWidget {
           alignment: Alignment.centerRight,
           child: TextButton.icon(
             icon: const Icon(Icons.copy, size: 16),
-            label: const Text('Copy text'),
+            label: Text(tr('Copy text')),
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: text));
-              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Copied'))));
             },
           ),
         ),
@@ -263,6 +264,6 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: Padding(padding: const EdgeInsets.all(32), child: Text(message, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight, fontSize: 15))),
+        child: Padding(padding: const EdgeInsets.all(32), child: Text(tr(message), textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight, fontSize: 15))),
       );
 }

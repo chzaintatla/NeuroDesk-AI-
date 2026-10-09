@@ -9,6 +9,7 @@ import 'package:neurodesk/features/auth/widgets/auth_widgets.dart';
 import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -80,9 +81,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     children: staggerList([
                       const Center(child: BrandHeader()),
                       const SizedBox(height: 36),
-                      Text('Welcome Back', textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                      Text(tr('Welcome Back'), textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                       const SizedBox(height: 6),
-                      Text('Sign in to your account', textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
+                      Text(tr('Sign in to your account'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
                       const SizedBox(height: 28),
                       AuthField(controller: _emailController, hint: 'Enter your email', icon: Icons.mail_outline, keyboard: TextInputType.emailAddress, action: TextInputAction.next),
                       const SizedBox(height: 16),
@@ -105,16 +106,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         children: [
                           SizedBox(width: 24, height: 24, child: Checkbox(value: _remember, onChanged: (v) => setState(() => _remember = v ?? true))),
                           const SizedBox(width: 8),
-                          Text('Remember me', style: TextStyle(color: AppTheme.textDark, fontSize: 14)),
+                          Text(tr('Remember me'), style: TextStyle(color: AppTheme.textDark, fontSize: 14)),
                           const Spacer(),
                           GestureDetector(
                             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
-                            child: Text('Forgot password?', style: TextStyle(color: link, fontWeight: FontWeight.w700, fontSize: 14)),
+                            child: Text(tr('Forgot password?'), style: TextStyle(color: link, fontWeight: FontWeight.w700, fontSize: 14)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 24),
-                      GradientButton(label: 'Sign In', loading: authState.isLoading, onPressed: _login),
+                      GradientButton(label: tr('Sign In'), loading: authState.isLoading, onPressed: _login),
                       const SizedBox(height: 28),
                       SwitchLine(
                         text: "Don't have an account?",

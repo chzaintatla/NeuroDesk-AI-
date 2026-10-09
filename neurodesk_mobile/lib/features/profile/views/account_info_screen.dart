@@ -11,6 +11,7 @@ import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
 import 'package:neurodesk/features/profile/profile_local.dart';
 import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen, SubscriptionScreen;
+import 'package:neurodesk/core/i18n.dart';
 
 /// "Today, 09:41 AM" / "Yesterday, 4:05 PM" / "12 Mar 2026".
 String friendlyWhen(DateTime d) {
@@ -35,7 +36,7 @@ class AccountInfoScreen extends ConsumerWidget {
     final dark = isDark(context);
 
     final id = user == null ? '—' : 'ND-${user.id.toString().padLeft(5, '0')}';
-    final since = user?.createdAt == null ? 'Not recorded' : DateFormat('MMM d, yyyy').format(user!.createdAt!);
+    final since = user?.createdAt == null ? tr('Not recorded') : DateFormat('MMM d, yyyy').format(user!.createdAt!);
     DateTime? lastActive;
     for (final c in history) {
       final d = DateTime.tryParse(c.createdAt.endsWith('Z') ? c.createdAt : '${c.createdAt}Z')?.toLocal();
@@ -46,43 +47,43 @@ class AccountInfoScreen extends ConsumerWidget {
       (
         icon: Icons.badge_outlined,
         color: const Color(0xFF8B5CF6),
-        label: 'Account ID',
+        label: tr('Account ID'),
         value: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(id, style: TextStyle(color: AppTheme.textLight)),
+          Text(tr(id), style: TextStyle(color: AppTheme.textLight)),
           const SizedBox(width: 10),
           InkWell(
             onTap: user == null
                 ? null
                 : () async {
                     await Clipboard.setData(ClipboardData(text: id));
-                    if (context.mounted) showStatusSnackBar(context, 'Account ID copied.');
+                    if (context.mounted) showStatusSnackBar(context, tr('Account ID copied.'));
                   },
             child: Icon(Icons.copy_rounded, size: 18, color: AppTheme.textLight),
           ),
         ]),
       ),
-      (icon: Icons.calendar_month_outlined, color: const Color(0xFF8B5CF6), label: 'Member Since', value: Text(since, style: TextStyle(color: AppTheme.textLight))),
+      (icon: Icons.calendar_month_outlined, color: const Color(0xFF8B5CF6), label: tr('Member Since'), value: Text(tr(since), style: TextStyle(color: AppTheme.textLight))),
       (
         icon: Icons.workspace_premium_outlined,
         color: const Color(0xFFF59E0B),
-        label: 'Plan',
+        label: tr('Plan'),
         value: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('Free Plan', style: TextStyle(color: AppTheme.textLight)),
+          Text(tr('Free Plan'), style: TextStyle(color: AppTheme.textLight)),
           const SizedBox(width: 14),
           GestureDetector(
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
-            child: Text('Upgrade', style: TextStyle(color: accentOf(context), fontWeight: FontWeight.w800)),
+            child: Text(tr('Upgrade'), style: TextStyle(color: accentOf(context), fontWeight: FontWeight.w800)),
           ),
         ]),
       ),
-      (icon: Icons.devices_other_outlined, color: const Color(0xFF8B5CF6), label: 'Devices', value: Text(devices.isEmpty ? 'None paired' : '${devices.length} paired${connected ? ' • 1 online' : ''}', style: TextStyle(color: AppTheme.textLight))),
-      (icon: Icons.play_circle_outline, color: const Color(0xFF8B5CF6), label: 'Total Automations', value: Text('${history.length}', style: TextStyle(color: AppTheme.textLight))),
-      (icon: Icons.task_alt_outlined, color: AppTheme.successGreen, label: 'Completed', value: Text('${history.where((c) => c.status == 'completed').length}', style: TextStyle(color: AppTheme.textLight))),
-      (icon: Icons.access_time, color: const Color(0xFF8B5CF6), label: 'Last Active', value: Text(lastActive == null ? '—' : friendlyWhen(lastActive), style: TextStyle(color: AppTheme.textLight))),
+      (icon: Icons.devices_other_outlined, color: const Color(0xFF8B5CF6), label: tr('Devices'), value: Text(tr(devices.isEmpty ? 'None paired' : '${devices.length} paired${connected ? ' • 1 online' : ''}'), style: TextStyle(color: AppTheme.textLight))),
+      (icon: Icons.play_circle_outline, color: const Color(0xFF8B5CF6), label: tr('Total Automations'), value: Text('${history.length}', style: TextStyle(color: AppTheme.textLight))),
+      (icon: Icons.task_alt_outlined, color: AppTheme.successGreen, label: tr('Completed'), value: Text('${history.where((c) => c.status == 'completed').length}', style: TextStyle(color: AppTheme.textLight))),
+      (icon: Icons.access_time, color: const Color(0xFF8B5CF6), label: tr('Last Active'), value: Text(lastActive == null ? '—' : friendlyWhen(lastActive), style: TextStyle(color: AppTheme.textLight))),
     ];
 
     return SubScreen(
-      title: 'Account Information',
+      title: tr('Account Information'),
       child: RefreshIndicator(
         onRefresh: () async {
           await ref.read(profileViewModelProvider.notifier).refresh();
@@ -112,7 +113,7 @@ class AccountInfoScreen extends ConsumerWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
                         decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(20)),
-                        child: const Text('Free Plan', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        child: Text(tr('Free Plan'), style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5)),
                       ),
                     ]),
                   ),
@@ -131,7 +132,7 @@ class AccountInfoScreen extends ConsumerWidget {
                       child: Row(children: [
                         Icon(rows[i].icon, color: rows[i].color, size: 24),
                         const SizedBox(width: 16),
-                        Expanded(child: Text(rows[i].label, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark))),
+                        Expanded(child: Text(tr(rows[i].label), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark))),
                         rows[i].value,
                       ]),
                     ),

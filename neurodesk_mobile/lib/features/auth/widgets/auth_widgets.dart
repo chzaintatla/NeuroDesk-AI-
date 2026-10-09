@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 bool isDarkTheme(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
 
@@ -76,8 +77,8 @@ class AccentTitle extends StatelessWidget {
     final dark = isDarkTheme(context);
     return Text.rich(
       TextSpan(children: [
-        TextSpan(text: '$first\n', style: TextStyle(color: AppTheme.textDark)),
-        TextSpan(text: accent, style: TextStyle(color: dark ? const Color(0xFFB07CFF) : AppTheme.primaryBlue)),
+        TextSpan(text: '${tr(first)}\n', style: TextStyle(color: AppTheme.textDark)),
+        TextSpan(text: tr(accent), style: TextStyle(color: dark ? const Color(0xFFB07CFF) : AppTheme.primaryBlue)),
       ]),
       textAlign: TextAlign.center,
       style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, height: 1.15),
@@ -121,7 +122,7 @@ class GradientButton extends StatelessWidget {
                           key: const ValueKey('t'),
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(label, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                            Text(tr(label), style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
                             if (arrow) ...[const SizedBox(width: 8), const Icon(Icons.arrow_forward, color: Colors.white, size: 20)],
                           ],
                         ),
@@ -169,7 +170,7 @@ class AuthField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (label != null) ...[
-          Text(label!, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+          Text(tr(label!), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
           const SizedBox(height: 8),
         ],
         TextField(
@@ -207,7 +208,7 @@ class SwitchLine extends StatelessWidget {
         Text('$text ', style: TextStyle(color: AppTheme.textLight, fontSize: 15)),
         GestureDetector(
           onTap: onTap,
-          child: Text(action, style: TextStyle(color: isDarkTheme(context) ? const Color(0xFFB9A6FF) : AppTheme.primaryBlue, fontWeight: FontWeight.w800, fontSize: 15)),
+          child: Text(tr(action), style: TextStyle(color: isDarkTheme(context) ? const Color(0xFFB9A6FF) : AppTheme.primaryBlue, fontWeight: FontWeight.w800, fontSize: 15)),
         ),
       ],
     );

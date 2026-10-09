@@ -3,6 +3,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/notifications/notification_service.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// The OS-level permissions the app can use, each requested only when the user
 /// reaches the feature that needs it, after a short explanation of why.
@@ -101,8 +102,7 @@ class PermissionGate {
               const SizedBox(height: 16),
               FadeSlideIn(
                 delay: const Duration(milliseconds: 120),
-                child: Text(
-                  blocked ? '${info.settingsHint} access is turned off' : info.title,
+                child: Text(tr(blocked ? '${info.settingsHint} access is turned off' : info.title),
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textDark),
                 ),
@@ -123,10 +123,10 @@ class PermissionGate {
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () => Navigator.of(ctx).pop(true),
-                  child: Text(blocked ? 'Open Settings' : 'Continue', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  child: Text(tr(blocked ? 'Open Settings' : 'Continue'), style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
-              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Not now')),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('Not now'))),
             ],
           ),
         ),

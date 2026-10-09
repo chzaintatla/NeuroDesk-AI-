@@ -4,6 +4,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:neurodesk/core/notifications/notification_prefs.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/i18n.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/profile/views/about_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart';
@@ -20,13 +21,13 @@ class SettingsScreen extends ConsumerWidget {
       (Icons.tune_rounded, const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], 'Preferences', 'Theme and notifications', const PreferencesScreen()),
       (Icons.notifications_rounded, const [Color(0xFFFBBF24), Color(0xFFF59E0B)], 'Notification Preferences', 'Choose which alerts you get', const NotificationPrefsScreen()),
       (Icons.rule_rounded, const [Color(0xFF34D399), Color(0xFF059669)], 'Defaults', 'Browser, profiles, PC, screenshots', const DefaultsScreen()),
-      (Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)], 'Language', 'English', const LanguageScreen()),
+      (Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)], 'Language', supportedLanguages[i18nLang()] ?? 'English', const LanguageScreen()),
       (Icons.lock_rounded, const [Color(0xFF3B82F6), Color(0xFF2563EB)], 'Data & Privacy', 'What NeuroDesk may do, activity log', const DataPrivacyScreen()),
       (Icons.help_rounded, const [Color(0xFF60A5FA), Color(0xFF3B82F6)], 'Help & Support', 'Answers and diagnostics', const HelpScreen()),
       (Icons.info_rounded, const [Color(0xFF94A3B8), Color(0xFF64748B)], 'About NeuroDesk AI', 'Version and licences', const AboutScreen()),
     ];
     return SubScreen(
-      title: 'Settings',
+      title: tr('Settings'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
         children: [
@@ -40,8 +41,8 @@ class SettingsScreen extends ConsumerWidget {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(i.$3, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.textDark)),
-                      Text(i.$4, style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
+                      Text(tr(i.$3), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.textDark)),
+                      Text(tr(i.$4), style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
                     ]),
                   ),
                   Icon(Icons.chevron_right, color: AppTheme.textLight),
@@ -100,7 +101,7 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
   @override
   Widget build(BuildContext context) {
     return SubScreen(
-      title: 'Notification Preferences',
+      title: tr('Notification Preferences'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
         children: [
@@ -112,18 +113,18 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
               child: Row(children: [
                 const Icon(Icons.notifications_off_outlined, color: Colors.orange),
                 const SizedBox(width: 12),
-                Expanded(child: Text('Notifications are blocked for NeuroDesk on this phone.', style: TextStyle(color: AppTheme.textDark, fontSize: 14))),
+                Expanded(child: Text(tr('Notifications are blocked for NeuroDesk on this phone.'), style: TextStyle(color: AppTheme.textDark, fontSize: 14))),
                 TextButton(
                   onPressed: () async {
                     final ok = await PermissionGate.ensure(context, AppPermission.notifications);
                     if (!ok) await openAppSettings();
                     _load();
                   },
-                  child: const Text('Turn on'),
+                  child: Text(tr('Turn on')),
                 ),
               ]),
             ),
-          Text('Show an alert for', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+          Text(tr('Show an alert for'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
           const SizedBox(height: 10),
           for (final e in NotificationPrefs.kinds.entries)
             Padding(
@@ -133,8 +134,8 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
                 child: Row(children: [
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(e.value.$1, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.textDark)),
-                      Text(e.value.$2, style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
+                      Text(tr(e.value.$1), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.textDark)),
+                      Text(tr(e.value.$2), style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
                     ]),
                   ),
                   Switch(
@@ -148,47 +149,42 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
               ),
             ),
           const SizedBox(height: 8),
-          Text('The Notifications screen inside the app always lists everything.', style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.4)),
+          Text(tr('The Notifications screen inside the app always lists everything.'), style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.4)),
         ],
       ),
     );
   }
 }
 
-/// The app is in English for now; the screen shows what is coming rather than hiding it.
-class LanguageScreen extends StatelessWidget {
+/// The app's language. Requests to the assistant can be written in any language either way.
+class LanguageScreen extends ConsumerWidget {
   const LanguageScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    const soon = ['Urdu', 'Arabic', 'Spanish', 'French', 'German', 'Hindi'];
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(languageProvider);
     return SubScreen(
-      title: 'Language',
+      title: tr('Language'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
         children: [
-          SoftCard(
-            child: Row(children: [
-              Icon(Icons.check_circle, color: accentOf(context)),
-              const SizedBox(width: 14),
-              Expanded(child: Text('English', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.textDark))),
-              Text('Current', style: TextStyle(color: AppTheme.textLight)),
-            ]),
-          ),
-          const SizedBox(height: 18),
-          Text('Coming soon', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppTheme.textLight)),
-          const SizedBox(height: 8),
-          for (final l in soon)
+          for (final l in supportedLanguages.entries)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-              child: Row(children: [
-                Icon(Icons.radio_button_unchecked, color: AppTheme.border),
-                const SizedBox(width: 14),
-                Text(l, style: TextStyle(fontSize: 16, color: AppTheme.textLight)),
-              ]),
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SoftCard(
+                onTap: () => ref.read(languageProvider.notifier).set(l.key),
+                child: Row(children: [
+                  Icon(l.key == current ? Icons.check_circle : Icons.radio_button_unchecked, color: l.key == current ? accentOf(context) : AppTheme.border),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(tr(l.value), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.textDark))),
+                ]),
+              ),
             ),
+          const SizedBox(height: 8),
+          Text(tr('You can write requests to the assistant in any language; this changes the app\'s own words.'), style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.4)),
         ],
       ),
     );
   }
 }
+String i18nLang() => lang;

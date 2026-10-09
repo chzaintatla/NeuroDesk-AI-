@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 ({IconData icon, Color color}) _look(String kind, String title) {
   if (kind == 'task') {
@@ -31,13 +32,13 @@ class NotificationsScreen extends ConsumerWidget {
       backgroundColor: AppTheme.bg,
       appBar: AppBar(
         backgroundColor: AppTheme.bg,
-        title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
+        title: Text(tr('Notifications'), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
         actions: [
           AnimatedSwitcher(
             duration: kAnimFast,
             child: unread == 0
                 ? const SizedBox.shrink()
-                : TextButton.icon(key: const ValueKey('markall'), onPressed: vm.markAllAsRead, icon: const Icon(Icons.done_all, size: 18), label: const Text('Mark all read')),
+                : TextButton.icon(key: const ValueKey('markall'), onPressed: vm.markAllAsRead, icon: const Icon(Icons.done_all, size: 18), label: Text(tr('Mark all read'))),
           ),
         ],
       ),
@@ -51,7 +52,7 @@ class NotificationsScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             Padding(padding: const EdgeInsets.symmetric(horizontal: 32), child: Text('$e', textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight))),
             const SizedBox(height: 16),
-            Center(child: OutlinedButton(onPressed: vm.refresh, child: const Text('Try again'))),
+            Center(child: OutlinedButton(onPressed: vm.refresh, child: Text(tr('Try again')))),
           ]),
           data: (items) {
             if (items.isEmpty) {
@@ -59,11 +60,11 @@ class NotificationsScreen extends ConsumerWidget {
                 SizedBox(height: MediaQuery.of(context).size.height * 0.22),
                 const Center(child: Floating(child: Icon(Icons.notifications_none, size: 72, color: AppTheme.primaryBlue))),
                 const SizedBox(height: 16),
-                const Center(child: Text('You are all caught up', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                Center(child: Text(tr('You are all caught up'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
                 const SizedBox(height: 6),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(horizontal: 40),
-                  child: Text('Finished tasks, approvals and schedule results will show up here.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+                  child: Text(tr('Finished tasks, approvals and schedule results will show up here.'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
                 ),
               ]);
             }
@@ -102,14 +103,14 @@ class NotificationsScreen extends ConsumerWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(children: [
-                                      Expanded(child: Text(n.title, style: TextStyle(fontSize: 15, fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w800, color: AppTheme.textDark))),
+                                      Expanded(child: Text(tr(n.title), style: TextStyle(fontSize: 15, fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w800, color: AppTheme.textDark))),
                                       if (!n.isRead) Container(width: 9, height: 9, decoration: const BoxDecoration(color: AppTheme.primaryBlue, shape: BoxShape.circle)),
                                     ]),
                                     const SizedBox(height: 3),
-                                    Text(n.message, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textLight, fontSize: 14, height: 1.35)),
+                                    Text(tr(n.message), maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textLight, fontSize: 14, height: 1.35)),
                                     if (n.timeAgo.isNotEmpty) ...[
                                       const SizedBox(height: 6),
-                                      Text(n.timeAgo, style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 12)),
+                                      Text(tr(n.timeAgo), style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 12)),
                                     ],
                                   ],
                                 ),

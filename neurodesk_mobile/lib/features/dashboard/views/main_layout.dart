@@ -13,6 +13,7 @@ import 'package:neurodesk/features/history/views/history_screen.dart';
 import 'package:neurodesk/features/tools/views/tools_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screen.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class MainLayout extends ConsumerStatefulWidget {
   const MainLayout({super.key});
@@ -85,7 +86,7 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
           curve: Curves.easeOutBack,
           child: FloatingActionButton(
             heroTag: 'home_chat_fab',
-            tooltip: 'Chat',
+            tooltip: tr('Chat'),
             backgroundColor: AppTheme.primaryBlue,
             foregroundColor: Colors.white,
             onPressed: _currentIndex == 0 ? () => ref.read(mainTabProvider.notifier).go(MainTab.chat) : null,
@@ -96,12 +97,12 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
           selectedIndex: _currentIndex,
           animationDuration: kAnimMedium,
           onDestinationSelected: (index) => ref.read(mainTabProvider.notifier).goIndex(index),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Chat'),
-            NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: 'Tools'),
-            NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_toggle_off), label: 'History'),
-            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+          destinations: [
+            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: tr('Home')),
+            NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: tr('Chat')),
+            NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: tr('Tools')),
+            NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_toggle_off), label: tr('History')),
+            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: tr('Profile')),
           ],
         ),
       ),

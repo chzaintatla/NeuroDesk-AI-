@@ -7,6 +7,7 @@ import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/chat/conversations.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/profile/views/settings_screens.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// The chat history: search, new conversation, and every saved conversation grouped by day.
 class ConversationDrawer extends ConsumerStatefulWidget {
@@ -67,35 +68,35 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
     final title = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Rename conversation'),
+        title: Text(tr('Rename conversation')),
         content: TextField(controller: controller, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.sentences, onSubmitted: (v) => Navigator.pop(ctx, v)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Save'))),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, controller.text), child: Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text(tr('Save')))),
         ],
       ),
     );
     if (title == null || title.trim().isEmpty || title.trim() == c.title || !mounted) return;
     final ok = await ref.read(conversationControllerProvider.notifier).rename(c.id, title.trim());
-    if (mounted && !ok) showStatusSnackBar(context, 'Could not rename it. Check your connection.', kind: StatusKind.failed);
+    if (mounted && !ok) showStatusSnackBar(context, tr('Could not rename it. Check your connection.'), kind: StatusKind.failed);
   }
 
   Future<void> _delete(Conversation c) async {
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete conversation?'),
+        title: Text(tr('Delete conversation?')),
         content: Text('"${c.title}" will be removed from your history.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Delete'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text(tr('Delete')))),
         ],
       ),
     );
     if (sure != true || !mounted) return;
     final ok = await ref.read(conversationControllerProvider.notifier).delete(c.id);
     if (!mounted) return;
-    if (!ok) showStatusSnackBar(context, 'Could not delete it. Check your connection.', kind: StatusKind.failed);
+    if (!ok) showStatusSnackBar(context, tr('Could not delete it. Check your connection.'), kind: StatusKind.failed);
     if (ok && _results != null) setState(() => _results = _results!.where((x) => x.id != c.id).toList());
   }
 
@@ -108,20 +109,20 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
             const SizedBox(height: 14),
-            Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+            Text(tr(c.title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
             const SizedBox(height: 6),
-            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.edit_outlined), title: const Text('Rename'), onTap: () { Navigator.pop(ctx); _rename(c); }),
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.edit_outlined), title: Text(tr('Rename')), onTap: () { Navigator.pop(ctx); _rename(c); }),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(c.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined),
-              title: Text(c.isArchived ? 'Unarchive' : 'Archive'),
+              title: Text(tr(c.isArchived ? 'Unarchive' : 'Archive')),
               onTap: () async {
                 Navigator.pop(ctx);
                 final ok = await ref.read(conversationControllerProvider.notifier).setArchived(c.id, !c.isArchived);
-                if (mounted && !ok) showStatusSnackBar(context, 'Could not do that. Check your connection.', kind: StatusKind.failed);
+                if (mounted && !ok) showStatusSnackBar(context, tr('Could not do that. Check your connection.'), kind: StatusKind.failed);
               },
             ),
-            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.delete_outline, color: Colors.red), title: const Text('Delete', style: TextStyle(color: Colors.red)), onTap: () { Navigator.pop(ctx); _delete(c); }),
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.delete_outline, color: Colors.red), title: Text(tr('Delete'), style: TextStyle(color: Colors.red)), onTap: () { Navigator.pop(ctx); _delete(c); }),
           ]),
         ),
       ),
@@ -161,11 +162,11 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: active ? accentOf(context) : AppTheme.textDark)),
-                    if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+                    Text(tr(c.title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: active ? FontWeight.w800 : FontWeight.w600, color: active ? accentOf(context) : AppTheme.textDark)),
+                    if (sub.isNotEmpty) Text(tr(sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
                   ]),
                 ),
-                IconButton(icon: Icon(Icons.more_horiz, color: AppTheme.textLight, size: 20), tooltip: 'More', onPressed: () => _menu(c)),
+                IconButton(icon: Icon(Icons.more_horiz, color: AppTheme.textLight, size: 20), tooltip: tr('More'), onPressed: () => _menu(c)),
               ]),
             ),
           ),
@@ -187,9 +188,9 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
               child: Row(children: [
                 const RobotAvatar(size: 34),
                 const SizedBox(width: 10),
-                Expanded(child: Text('Conversations', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                Expanded(child: Text(tr('Conversations'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
                 IconButton(
-                  tooltip: 'New conversation',
+                  tooltip: tr('New conversation'),
                   icon: Container(
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(12)),
@@ -209,7 +210,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
                 onChanged: _onSearch,
                 style: TextStyle(color: AppTheme.textDark),
                 decoration: InputDecoration(
-                  hintText: 'Search conversations',
+                  hintText: tr('Search conversations'),
                   isDense: true,
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _search.text.isEmpty ? null : IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () { _search.clear(); _onSearch(''); }),
@@ -227,15 +228,15 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
                   children: [
                     if (_searching) const Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)))),
                     if (!_searching && _results != null && _results!.isEmpty)
-                      Padding(padding: const EdgeInsets.all(24), child: Center(child: Text('Nothing found', style: TextStyle(color: AppTheme.textLight)))),
+                      Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(tr('Nothing found'), style: TextStyle(color: AppTheme.textLight)))),
                     if (_results != null) ...[for (final c in _results!) tile(c)] else ...[
                       if (cs.loadingList && items.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
                       if (cs.error != null && items.isEmpty)
                         Padding(
                           padding: const EdgeInsets.all(20),
                           child: Column(children: [
-                            Text(cs.error!, textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
-                            TextButton(onPressed: () => ref.read(conversationControllerProvider.notifier).refreshList(), child: const Text('Try again')),
+                            Text(tr(cs.error!), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+                            TextButton(onPressed: () => ref.read(conversationControllerProvider.notifier).refreshList(), child: Text(tr('Try again'))),
                           ]),
                         ),
                       if (!cs.loadingList && cs.error == null && items.isEmpty)
@@ -244,7 +245,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
                           child: Column(children: [
                             Icon(Icons.forum_outlined, size: 42, color: AppTheme.textLight),
                             const SizedBox(height: 10),
-                            Text(cs.showArchived ? 'No archived conversations.' : 'No conversations yet.\nSend a message to start one.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, height: 1.4)),
+                            Text(tr(cs.showArchived ? 'No archived conversations.' : 'No conversations yet.\nSend a message to start one.'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, height: 1.4)),
                           ]),
                         ),
                       for (final g in groups.entries) ...[
@@ -260,7 +261,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
             SwitchListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              title: Text('Show archived', style: TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w600)),
+              title: Text(tr('Show archived'), style: TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w600)),
               value: cs.showArchived,
               onChanged: (v) => ref.read(conversationControllerProvider.notifier).setShowArchived(v),
             ),
@@ -270,7 +271,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
                 Expanded(
                   child: TextButton.icon(
                     icon: const Icon(Icons.settings_outlined),
-                    label: const Text('Settings'),
+                    label: Text(tr('Settings')),
                     onPressed: () {
                       Navigator.of(context).pop();
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
@@ -280,7 +281,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
                 Expanded(
                   child: TextButton.icon(
                     icon: const Icon(Icons.person_outline),
-                    label: const Text('Profile'),
+                    label: Text(tr('Profile')),
                     onPressed: () {
                       Navigator.of(context).pop();
                       ref.read(mainTabProvider.notifier).go(MainTab.profile);

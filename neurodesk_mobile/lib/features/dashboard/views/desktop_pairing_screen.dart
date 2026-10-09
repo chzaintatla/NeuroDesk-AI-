@@ -8,6 +8,7 @@ import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/device_viewmodel.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class DesktopPairingScreen extends ConsumerWidget {
   const DesktopPairingScreen({super.key});
@@ -28,13 +29,11 @@ class DesktopPairingScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Connect Your Desktop',
+            Text(tr('Connect Your Desktop'),
               style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 32),
             ),
             const SizedBox(height: 8),
-            Text(
-              'Make sure your Desktop Agent\nis running.',
+            Text(tr('Make sure your Desktop Agent\nis running.'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 16),
             ),
             const SizedBox(height: 32),
@@ -50,8 +49,8 @@ class DesktopPairingScreen extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppTheme.border),
                     ),
-                    child: const Center(
-                      child: Text('No desktop devices found for this account. Please login on your desktop agent first.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark)),
+                    child: Center(
+                      child: Text(tr('No desktop devices found for this account. Please login on your desktop agent first.'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark)),
                     ),
                   );
                 }
@@ -82,7 +81,7 @@ class DesktopPairingScreen extends ConsumerWidget {
                         child: const Icon(Icons.desktop_windows_outlined, color: AppTheme.primaryBlue),
                       ),
                       const SizedBox(width: 16),
-                      Text('How to connect?', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18)),
+                      Text(tr('How to connect?'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18)),
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -102,7 +101,7 @@ class DesktopPairingScreen extends ConsumerWidget {
                   );
                 },
                 icon: const Icon(Icons.qr_code_scanner, color: AppTheme.primaryBlue),
-                label: const Text('Scan QR to Connect', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 16)),
+                label: Text(tr('Scan QR to Connect'), style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold, fontSize: 16)),
               ),
             ),
           ],
@@ -136,9 +135,9 @@ class DesktopPairingScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(device.deviceName, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18)),
+                Text(tr(device.deviceName), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 18)),
                 const SizedBox(height: 4),
-                Text(device.os, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
+                Text(tr(device.os), style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
                 const SizedBox(height: 4),
                 Text('Last seen: ${_lastSeen(device.lastSeen)}', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 14)),
               ],
@@ -165,8 +164,7 @@ class DesktopPairingScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    Text(
-                      pc.label,
+                    Text(tr(pc.label),
                       style: TextStyle(color: pc.color, fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                   ],
@@ -185,13 +183,13 @@ class DesktopPairingScreen extends ConsumerWidget {
                   minimumSize: const Size(0, 0),
                   textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
-                child: const Text('Connect'),
+                child: Text(tr('Connect')),
               ),
               TextButton.icon(
                 onPressed: () => _confirmRemove(context, ref, device),
                 style: TextButton.styleFrom(foregroundColor: Colors.red, padding: const EdgeInsets.symmetric(horizontal: 8)),
                 icon: const Icon(Icons.link_off, size: 18),
-                label: const Text('Remove', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                label: Text(tr('Remove'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               ),
             ],
           ),
@@ -206,14 +204,14 @@ class DesktopPairingScreen extends ConsumerWidget {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.link_off, color: Colors.red),
         title: Text('Remove ${device.deviceName}?'),
-        content: const Text('This PC will be disconnected and can no longer be controlled from NeuroDesk. '
-            'Any tasks waiting for it are cancelled. To use it again, pair it with a new QR code.'),
+        content: Text(tr('This PC will be disconnected and can no longer be controlled from NeuroDesk. '
+            'Any tasks waiting for it are cancelled. To use it again, pair it with a new QR code.')),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('Cancel'))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove PC'),
+            child: Text(tr('Remove PC')),
           ),
         ],
       ),
@@ -246,8 +244,7 @@ class DesktopPairingScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(width: 16),
-        Text(
-          text,
+        Text(tr(text),
           style: const TextStyle(fontSize: 14, color: AppTheme.textDark),
         ),
       ],

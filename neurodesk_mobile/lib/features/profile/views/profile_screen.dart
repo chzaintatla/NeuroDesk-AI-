@@ -18,6 +18,7 @@ import 'package:neurodesk/features/profile/views/edit_profile_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart';
 import 'package:neurodesk/features/profile/views/settings_screens.dart';
 import 'package:neurodesk/features/profile/views/account_info_screen.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 String themeLabel(ThemeMode m) => {ThemeMode.system: 'System', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'}[m]!;
 
@@ -37,15 +38,15 @@ Future<void> showThemeSheet(BuildContext context, WidgetRef ref) {
               children: [
                 Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
                 const SizedBox(height: 16),
-                Text('Theme', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                Text(tr('Theme'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                 const SizedBox(height: 4),
-                Text('System follows your phone\'s light or dark setting.', style: TextStyle(color: AppTheme.textLight)),
+                Text(tr('System follows your phone\'s light or dark setting.'), style: TextStyle(color: AppTheme.textLight)),
                 const SizedBox(height: 10),
                 for (final o in const [(ThemeMode.system, Icons.brightness_auto, 'System'), (ThemeMode.light, Icons.light_mode_outlined, 'Light'), (ThemeMode.dark, Icons.dark_mode_outlined, 'Dark')])
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(o.$2, color: accentOf(context)),
-                    title: Text(o.$3, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    title: Text(tr(o.$3), style: const TextStyle(fontWeight: FontWeight.w600)),
                     trailing: mode == o.$1 ? Icon(Icons.check_circle, color: accentOf(context)) : null,
                     onTap: () => ref.read(themeModeProvider.notifier).set(o.$1),
                   ),
@@ -100,8 +101,8 @@ class ProfileScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
               children: [
                 Row(children: [
-                  IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Home', onPressed: () => ref.read(mainTabProvider.notifier).go(MainTab.home)),
-                  Text('Profile', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                  IconButton(icon: const Icon(Icons.arrow_back), tooltip: tr('Home'), onPressed: () => ref.read(mainTabProvider.notifier).go(MainTab.home)),
+                  Text(tr('Profile'), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                 ]),
                 const SizedBox(height: 10),
                 FadeSlideIn(
@@ -134,12 +135,12 @@ class ProfileScreen extends ConsumerWidget {
                               : Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                                    Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                                     const SizedBox(height: 2),
                                     Text(user?.email ?? 'Pull down to try again', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: AppTheme.textLight)),
                                     if (local.bio.isNotEmpty) ...[
                                       const SizedBox(height: 4),
-                                      Text(local.bio, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
+                                      Text(tr(local.bio), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
                                     ],
                                   ],
                                 ),
@@ -158,7 +159,7 @@ class ProfileScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(children: [
-                          Expanded(child: Text('Desktop Status', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                          Expanded(child: Text(tr('Desktop Status'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
                           AnimatedContainer(
                             duration: kAnimFast,
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -166,7 +167,7 @@ class ProfileScreen extends ConsumerWidget {
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               Icon(pc.icon, size: 17, color: pc.color),
                               const SizedBox(width: 6),
-                              Text(pc.label, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: pc.color)),
+                              Text(tr(pc.label), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: pc.color)),
                             ]),
                           ),
                         ]),
@@ -176,8 +177,8 @@ class ProfileScreen extends ConsumerWidget {
                           const SizedBox(width: 16),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(devices.isEmpty ? 'No PC paired' : devices.first.deviceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                              Text(devices.isEmpty ? 'Scan the QR code on your PC' : [devices.first.os, if (pc.locked) 'Unlock it to run tasks', if (pc.lastSeenText.isNotEmpty) pc.lastSeenText].join(' · '), style: TextStyle(color: AppTheme.textLight, fontSize: 14)),
+                              Text(tr(devices.isEmpty ? 'No PC paired' : devices.first.deviceName), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                              Text(devices.isEmpty ? tr('Scan the QR code on your PC') : [devices.first.os, if (pc.locked) tr('Unlock it to run tasks'), if (pc.lastSeenText.isNotEmpty) pc.lastSeenText].join(' · '), style: TextStyle(color: AppTheme.textLight, fontSize: 14)),
                             ]),
                           ),
                         ]),
@@ -188,7 +189,7 @@ class ProfileScreen extends ConsumerWidget {
                               style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                               onPressed: () => open(const DesktopPairingScreen()),
                               icon: const Icon(Icons.devices, size: 20),
-                              label: const Text('My Devices', style: TextStyle(fontWeight: FontWeight.w700)),
+                              label: Text(tr('My Devices'), style: TextStyle(fontWeight: FontWeight.w700)),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -197,7 +198,7 @@ class ProfileScreen extends ConsumerWidget {
                               style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                               onPressed: () => open(const QRScannerScreen()),
                               icon: const Icon(Icons.qr_code_scanner, size: 20),
-                              label: const Text('Scan QR', style: TextStyle(fontWeight: FontWeight.w700)),
+                              label: Text(tr('Scan QR'), style: TextStyle(fontWeight: FontWeight.w700)),
                             ),
                           ),
                         ]),
@@ -206,7 +207,7 @@ class ProfileScreen extends ConsumerWidget {
                           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: Colors.red, side: BorderSide(color: Colors.red.withOpacity(0.7))),
                           onPressed: devices.isEmpty ? null : () => confirmEmergencyStop(context, devices.first.id),
                           icon: const Icon(Icons.stop_circle_outlined, size: 20),
-                          label: const Text('Emergency Stop', style: TextStyle(fontWeight: FontWeight.w700)),
+                          label: Text(tr('Emergency Stop'), style: TextStyle(fontWeight: FontWeight.w700)),
                         ),
                       ],
                     ),
@@ -228,8 +229,8 @@ class ProfileScreen extends ConsumerWidget {
                               child: Row(children: [
                                 GradientIcon(icon: rows[i].icon, colors: rows[i].colors, size: 40),
                                 const SizedBox(width: 16),
-                                Expanded(child: Text(rows[i].title, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: AppTheme.textDark))),
-                                if (rows[i].trailing != null) Padding(padding: const EdgeInsets.only(right: 6), child: Text(rows[i].trailing!, style: TextStyle(color: AppTheme.textLight, fontSize: 14.5))),
+                                Expanded(child: Text(tr(rows[i].title), style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: AppTheme.textDark))),
+                                if (rows[i].trailing != null) Padding(padding: const EdgeInsets.only(right: 6), child: Text(tr(rows[i].trailing!), style: TextStyle(color: AppTheme.textLight, fontSize: 14.5))),
                                 Icon(Icons.chevron_right, color: AppTheme.textLight),
                               ]),
                             ),
@@ -251,7 +252,7 @@ class ProfileScreen extends ConsumerWidget {
                       foregroundColor: dark ? const Color(0xFFFF6B8E) : const Color(0xFFE11D48),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: dark ? const Color(0xFFFF4D79).withOpacity(0.5) : const Color(0xFFFCA5B5))),
                     ),
-                    label: const Text('Sign Out', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                    label: Text(tr('Sign Out'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                   ),
                 ),
               ],

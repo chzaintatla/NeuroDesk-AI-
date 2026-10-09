@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// The answers to "may NeuroDesk do this?", as full-width buttons with room for the text.
 class PermissionActions extends StatelessWidget {
@@ -20,7 +21,7 @@ class PermissionActions extends StatelessWidget {
       children: [
         ElevatedButton.icon(
           icon: const Icon(Icons.check_circle_outline, size: 20),
-          label: const Text('Allow once', style: label),
+          label: Text(tr('Allow once'), style: label),
           style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape),
           onPressed: onAllowOnce,
         ),
@@ -28,7 +29,7 @@ class PermissionActions extends StatelessWidget {
           const SizedBox(height: 10),
           OutlinedButton.icon(
             icon: const Icon(Icons.timelapse, size: 20),
-            label: const Text('Allow for this session', style: label),
+            label: Text(tr('Allow for this session'), style: label),
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape),
             onPressed: onSession,
           ),
@@ -36,14 +37,14 @@ class PermissionActions extends StatelessWidget {
         const SizedBox(height: 10),
         OutlinedButton.icon(
           icon: const Icon(Icons.verified_user_outlined, size: 20),
-          label: const Text('Always allow this kind of task', style: label),
+          label: Text(tr('Always allow this kind of task'), style: label),
           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape, foregroundColor: AppTheme.primaryBlue, side: const BorderSide(color: AppTheme.primaryBlue)),
           onPressed: onAlways,
         ),
         const SizedBox(height: 10),
         TextButton.icon(
           icon: const Icon(Icons.block, size: 20),
-          label: const Text('Deny', style: label),
+          label: Text(tr('Deny'), style: label),
           style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: shape, foregroundColor: Colors.red),
           onPressed: onDeny,
         ),
@@ -91,13 +92,13 @@ Future<String> showApprovalSheet(BuildContext context, {required String task, re
                 child: Icon(Icons.shield_outlined, color: riskColor(risk), size: 26),
               ),
               const SizedBox(width: 14),
-              const Expanded(child: Text('Allow this task?', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+              Expanded(child: Text(tr('Allow this task?'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
             ]),
             const SizedBox(height: 18),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(color: AppTheme.bg, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
-              child: Text(task, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppTheme.textDark, height: 1.4)),
+              child: Text(tr(task), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppTheme.textDark, height: 1.4)),
             ),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -132,7 +133,7 @@ class _Chip extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 5),
-          Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          Text(tr(text), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
         ]),
       );
 }

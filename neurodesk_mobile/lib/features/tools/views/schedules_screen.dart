@@ -4,6 +4,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -105,11 +106,11 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete this schedule?'),
+        title: Text(tr('Delete this schedule?')),
         content: Text('"${s['name']}" will no longer run.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Delete'), style: TextStyle(color: Colors.red))),
         ],
       ),
     );
@@ -131,7 +132,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       builder: (_) => const _NewScheduleSheet(),
     );
     if (created == true) {
-      if (mounted) showStatusSnackBar(context, 'Schedule created');
+      if (mounted) showStatusSnackBar(context, tr('Schedule created'));
       _load(quiet: true);
     }
   }
@@ -139,11 +140,11 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Schedules')),
+      appBar: AppBar(title: Text(tr('Schedules'))),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _create,
         icon: const Icon(Icons.add),
-        label: const Text('New schedule'),
+        label: Text(tr('New schedule')),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -154,9 +155,9 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const AnimatedStatusIcon(kind: StatusKind.failed, size: 48),
                       const SizedBox(height: 12),
-                      Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight)),
+                      Text(tr(_error!), textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight)),
                       const SizedBox(height: 12),
-                      OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+                      OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('Try again'))),
                     ]),
                   ),
                 )
@@ -169,12 +170,12 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
                             child: Center(
                               child: Padding(
                                 padding: const EdgeInsets.all(32),
-                                child: Column(mainAxisSize: MainAxisSize.min, children: const [
+                                child: Column(mainAxisSize: MainAxisSize.min, children: [
                                   Icon(Icons.schedule, size: 56, color: Color(0xFFCBD5E1)),
                                   SizedBox(height: 12),
-                                  Text('No schedules yet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                                  Text(tr('No schedules yet'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                                   SizedBox(height: 6),
-                                  Text('Make your PC do things by itself: lock it every night, open your work apps every morning.',
+                                  Text(tr('Make your PC do things by itself: lock it every night, open your work apps every morning.'),
                                       textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, height: 1.4)),
                                 ]),
                               ),
@@ -233,9 +234,9 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_horiz),
               onSelected: (v) => v == 'run' ? _runNow(s) : _delete(s),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'run', child: Text('Run now')),
-                PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'run', child: Text(tr('Run now'))),
+                PopupMenuItem(value: 'delete', child: Text(tr('Delete'), style: TextStyle(color: Colors.red))),
               ],
             ),
           ]),
@@ -291,17 +292,17 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
   Future<void> _save() async {
     final text = _command.text.trim();
     if (_actionId == null && text.length < 3) {
-      showStatusSnackBar(context, 'Pick something to run, or type a command.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('Pick something to run, or type a command.'), kind: StatusKind.failed);
       return;
     }
     if (_kind == 'weekly' && _days.isEmpty) {
-      showStatusSnackBar(context, 'Pick at least one day.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('Pick at least one day.'), kind: StatusKind.failed);
       return;
     }
     final deviceId = await pairedDeviceId();
     if (!mounted) return;
     if (deviceId == null) {
-      showStatusSnackBar(context, 'No PC is paired yet. Pair your desktop first.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('No PC is paired yet. Pair your desktop first.'), kind: StatusKind.failed);
       return;
     }
     setState(() => _saving = true);
@@ -335,9 +336,9 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('New schedule', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          Text(tr('New schedule'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 18),
-          const Text('What should run?', style: TextStyle(fontWeight: FontWeight.w700)),
+          Text(tr('What should run?'), style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           if (_quick.isNotEmpty)
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -357,20 +358,20 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
             onChanged: (v) {
               if (v.isNotEmpty && _actionId != null) setState(() => _actionId = null);
             },
-            decoration: const InputDecoration(hintText: 'or type a command, e.g. "Open Chrome and search for news"'),
+            decoration: InputDecoration(hintText: tr('or type a command, e.g. "Open Chrome and search for news"')),
           ),
           const SizedBox(height: 14),
-          TextField(controller: _name, decoration: const InputDecoration(hintText: 'Name (optional)')),
+          TextField(controller: _name, decoration: InputDecoration(hintText: tr('Name (optional)'))),
           const SizedBox(height: 20),
-          const Text('When?', style: TextStyle(fontWeight: FontWeight.w700)),
+          Text(tr('When?'), style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'once', label: Text('Once')),
-                ButtonSegment(value: 'daily', label: Text('Daily')),
-                ButtonSegment(value: 'weekly', label: Text('Weekly')),
+              segments: [
+                ButtonSegment(value: 'once', label: Text(tr('Once'))),
+                ButtonSegment(value: 'daily', label: Text(tr('Daily'))),
+                ButtonSegment(value: 'weekly', label: Text(tr('Weekly'))),
               ],
               selected: {_kind},
               onSelectionChanged: (v) => setState(() => _kind = v.first),
@@ -407,7 +408,7 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
             Wrap(spacing: 6, children: [
               for (var d = 0; d < 7; d++)
                 FilterChip(
-                  label: Text(_dayNames[d]),
+                  label: Text(tr(_dayNames[d])),
                   selected: _days.contains(d),
                   onSelected: (v) => setState(() => v ? _days.add(d) : _days.remove(d)),
                 ),
@@ -417,8 +418,7 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(12)),
-            child: const Text(
-              'Schedules run from the NeuroDesk server, so your phone does not need to be on. Tasks that need approval wait for it, so set that kind of task to "Always allow" first if it must run by itself.',
+            child: Text(tr('Schedules run from the NeuroDesk server, so your phone does not need to be on. Tasks that need approval wait for it, so set that kind of task to "Always allow" first if it must run by itself.'),
               style: TextStyle(fontSize: 12.5, color: AppTheme.textLight, height: 1.4),
             ),
           ),
@@ -427,7 +427,7 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
             width: double.infinity,
             child: ElevatedButton(
               onPressed: _saving ? null : _save,
-              child: _saving ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5)) : const Text('Create schedule', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: _saving ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5)) : Text(tr('Create schedule'), style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
         ]),

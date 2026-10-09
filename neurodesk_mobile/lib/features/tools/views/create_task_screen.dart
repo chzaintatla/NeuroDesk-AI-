@@ -7,6 +7,7 @@ import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show GradientButton;
 import 'package:neurodesk/features/tasks/task_screens.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// "Create Custom Task": describe a job once, then run it now, at a set time, or on a repeating schedule.
 class CreateTaskScreen extends StatefulWidget {
@@ -71,13 +72,13 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     });
     if (_nameError != null || _instructionsError != null) return;
     if (_recurring && _frequency == _Frequency.weekly && _days.isEmpty) {
-      showStatusSnackBar(context, 'Pick at least one day.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('Pick at least one day.'), kind: StatusKind.failed);
       return;
     }
     final deviceId = await pairedDeviceId();
     if (!mounted) return;
     if (deviceId == null) {
-      showStatusSnackBar(context, 'Pair your PC first (Home > Scan QR).', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('Pair your PC first (Home > Scan QR).'), kind: StatusKind.failed);
       return;
     }
 
@@ -107,7 +108,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         final id = res.data['id'] as int?;
         if (!mounted) return;
         if (_background || id == null) {
-          showStatusSnackBar(context, 'Running in the background. You will get a notification when it finishes.');
+          showStatusSnackBar(context, tr('Running in the background. You will get a notification when it finishes.'));
           Navigator.of(context).pop();
         } else {
           Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ExecutionScreen(commandId: id, command: _commandText)));
@@ -132,7 +133,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                 padding: const EdgeInsets.fromLTRB(6, 6, 16, 4),
                 child: Row(children: [
                   IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
-                  Text('Create Custom Task', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                  Text(tr('Create Custom Task'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                 ]),
               ),
               Expanded(
@@ -166,8 +167,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                       child: Row(children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('Run in background', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-                            Text(_recurring || _later ? 'Scheduled tasks always run in the background' : 'Skip the progress screen; get a notification instead', style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+                            Text(tr('Run in background'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+                            Text(tr(_recurring || _later ? 'Scheduled tasks always run in the background' : 'Skip the progress screen; get a notification instead'), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
                           ]),
                         ),
                         Switch(value: _recurring || _later ? true : _background, onChanged: _recurring || _later ? null : (v) => setState(() => _background = v)),
@@ -178,7 +179,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
-                child: GradientButton(label: 'Create Task', loading: _saving, onPressed: _create),
+                child: GradientButton(label: tr('Create Task'), loading: _saving, onPressed: _create),
               ),
             ],
           ),
@@ -222,7 +223,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (var d = 0; d < 7; d++)
               FilterChip(
-                label: Text(_dayNames[d]),
+                label: Text(tr(_dayNames[d])),
                 selected: _days.contains(d),
                 showCheckmark: false,
                 selectedColor: AppTheme.primaryBlue.withOpacity(0.2),
@@ -236,7 +237,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     );
   }
 
-  Widget _label(String t) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark)));
+  Widget _label(String t) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr(t), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark)));
 
   Widget _field(TextEditingController c, String hint, {int lines = 1, String? error, ValueChanged<String>? onChanged}) {
     final dark = isDark(context);
@@ -271,7 +272,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked, size: 22, color: selected ? accent : AppTheme.textLight),
             const SizedBox(width: 8),
-            Text(text, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: selected ? accent : AppTheme.textDark)),
+            Text(tr(text), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: selected ? accent : AppTheme.textDark)),
           ]),
         ),
       ),
@@ -290,7 +291,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: selected ? AppTheme.primaryBlue : Colors.transparent),
         ),
-        child: Text(text, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: selected ? accentOf(context) : AppTheme.textLight)),
+        child: Text(tr(text), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: selected ? accentOf(context) : AppTheme.textLight)),
       ),
     );
   }
@@ -305,7 +306,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         child: Row(children: [
           Icon(icon, size: 20, color: accentOf(context)),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark))),
+          Expanded(child: Text(tr(text), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark))),
         ]),
       ),
     );

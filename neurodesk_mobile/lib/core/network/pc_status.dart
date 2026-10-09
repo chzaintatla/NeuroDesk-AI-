@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// Whether the paired PC itself is reachable — not whether this phone is connected to the server.
 ///   online   connected and unlocked
@@ -47,6 +48,7 @@ class PcStatus {
   String get lastSeenText {
     if (reachable || lastSeen == null) return '';
     final d = DateTime.now().toUtc().difference(lastSeen!.toUtc());
+    if (lang == 'ur') return trf('Last seen {t}', {'t': ago(d)});
     if (d.inMinutes < 1) return 'Last seen just now';
     if (d.inHours < 1) return 'Last seen ${d.inMinutes} min ago';
     if (d.inDays < 1) return 'Last seen ${d.inHours} h ago';

@@ -5,6 +5,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
 import 'package:neurodesk/features/tasks/task_screens.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 enum HistoryFilter { all, completed, failed }
 
@@ -26,19 +27,19 @@ extension HistoryFilterX on HistoryFilter {
 ({IconData icon, Color color, String label}) statusLook(String status) {
   switch (status) {
     case 'completed':
-      return (icon: Icons.check_circle, color: AppTheme.successGreen, label: 'Completed');
+      return (icon: Icons.check_circle, color: AppTheme.successGreen, label: tr('Completed'));
     case 'failed':
-      return (icon: Icons.error_outline, color: Colors.red, label: 'Failed');
+      return (icon: Icons.error_outline, color: Colors.red, label: tr('Failed'));
     case 'cancelled':
-      return (icon: Icons.cancel_outlined, color: Colors.red, label: 'Cancelled');
+      return (icon: Icons.cancel_outlined, color: Colors.red, label: tr('Cancelled'));
     case 'denied':
-      return (icon: Icons.block, color: Colors.red, label: 'Denied');
+      return (icon: Icons.block, color: Colors.red, label: tr('Denied'));
     case 'awaiting_permission':
-      return (icon: Icons.shield_outlined, color: Colors.orange, label: 'Waiting for approval');
+      return (icon: Icons.shield_outlined, color: Colors.orange, label: tr('Waiting for approval'));
     case 'running':
-      return (icon: Icons.autorenew, color: AppTheme.primaryBlue, label: 'Running');
+      return (icon: Icons.autorenew, color: AppTheme.primaryBlue, label: tr('Running'));
     default:
-      return (icon: Icons.access_time, color: Colors.orange, label: 'Pending');
+      return (icon: Icons.access_time, color: Colors.orange, label: tr('Pending'));
   }
 }
 
@@ -46,6 +47,7 @@ String agoOf(String createdAt) {
   final d = DateTime.tryParse(createdAt.endsWith('Z') ? createdAt : '${createdAt}Z')?.toLocal();
   if (d == null) return '';
   final diff = DateTime.now().difference(d);
+  if (lang == 'ur') return ago(diff);
   if (diff.inMinutes < 1) return 'just now';
   if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
   if (diff.inHours < 24) return '${diff.inHours} hour${diff.inHours == 1 ? '' : 's'} ago';
@@ -89,7 +91,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 padding: const EdgeInsets.fromLTRB(22, 16, 18, 14),
                 child: Row(
                   children: [
-                    Expanded(child: Text('Task History', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                    Expanded(child: Text(tr('Task History'), style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
                     Container(
                       decoration: BoxDecoration(color: dark ? const Color(0xFF1B1945) : const Color(0xFFEFEBFF), borderRadius: BorderRadius.circular(14)),
                       child: IconButton(
@@ -113,7 +115,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           autofocus: true,
                           onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
                           style: TextStyle(color: AppTheme.textDark),
-                          decoration: InputDecoration(hintText: 'Search tasks...', prefixIcon: const Icon(Icons.search), fillColor: AppTheme.fill, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
+                          decoration: InputDecoration(hintText: tr('Search tasks...'), prefixIcon: const Icon(Icons.search), fillColor: AppTheme.fill, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
                         ),
                       )
                     : const SizedBox(width: double.infinity),
@@ -136,9 +138,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       const SizedBox(height: 80),
                       Icon(Icons.cloud_off, size: 48, color: AppTheme.textLight),
                       const SizedBox(height: 12),
-                      Center(child: Text('Could not load your history', style: TextStyle(color: AppTheme.textLight))),
+                      Center(child: Text(tr('Could not load your history'), style: TextStyle(color: AppTheme.textLight))),
                       const SizedBox(height: 12),
-                      Center(child: OutlinedButton(onPressed: () => ref.read(historyViewModelProvider.notifier).refresh(), child: const Text('Try again'))),
+                      Center(child: OutlinedButton(onPressed: () => ref.read(historyViewModelProvider.notifier).refresh(), child: Text(tr('Try again')))),
                     ]),
                     data: (all) {
                       final items = all.where((c) => _filter.matches(c.status) && (_query.isEmpty || c.command.toLowerCase().contains(_query))).toList();
@@ -147,7 +149,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           const SizedBox(height: 80),
                           Icon(all.isEmpty ? Icons.history : Icons.search_off, size: 56, color: AppTheme.textLight),
                           const SizedBox(height: 12),
-                          Center(child: Text(all.isEmpty ? 'No tasks yet. Send one from the Chat tab.' : 'Nothing matches.', style: TextStyle(color: AppTheme.textLight))),
+                          Center(child: Text(tr(all.isEmpty ? 'No tasks yet. Send one from the Chat tab.' : 'Nothing matches.'), style: TextStyle(color: AppTheme.textLight))),
                         ]);
                       }
                       return ListView.separated(
@@ -190,7 +192,7 @@ class _HistoryRow extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.command, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, height: 1.25, color: AppTheme.textDark, fontWeight: FontWeight.w700)),
+                  Text(tr(item.command), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, height: 1.25, color: AppTheme.textDark, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 3),
                   Text('${look.label} • ${agoOf(item.createdAt)}', style: TextStyle(fontSize: 13.5, color: failed ? Colors.red : (look.color == AppTheme.successGreen ? AppTheme.textLight : look.color), fontWeight: failed ? FontWeight.w600 : FontWeight.w400)),
                 ],
@@ -206,10 +208,10 @@ class _HistoryRow extends ConsumerWidget {
                   if (context.mounted) showStatusSnackBar(context, ok ? 'Removed from history.' : 'Could not remove it.', kind: ok ? StatusKind.success : StatusKind.failed);
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'details', child: Text('View details')),
-                PopupMenuItem(value: 'again', child: Text('Run again')),
-                PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'details', child: Text(tr('View details'))),
+                PopupMenuItem(value: 'again', child: Text(tr('Run again'))),
+                PopupMenuItem(value: 'delete', child: Text(tr('Delete'), style: TextStyle(color: Colors.red))),
               ],
             ),
           ],

@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:neurodesk/core/app_colors.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/i18n.dart' as i18n;
+import 'package:neurodesk/core/i18n.dart' show languageProvider, LanguageSync;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:neurodesk/core/notifications/notification_service.dart';
 import 'package:neurodesk/features/auth/views/splash_screen.dart';
 
@@ -22,13 +25,18 @@ class NeuroDeskApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeModeProvider);
+    final language = ref.watch(languageProvider);
+    i18n.lang = language; // before anything below builds, so every screen reads its words in this language
     return MaterialApp(
       title: 'NeuroDesk AI',
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: mode, // follows the phone unless the user picked one in Profile
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => ThemeSync(child: child ?? const SizedBox.shrink()),
+      locale: Locale(language),
+      supportedLocales: const [Locale('en'), Locale('ur')],
+      localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
+      builder: (context, child) => LanguageSync(language: language, child: ThemeSync(child: child ?? const SizedBox.shrink())),
       home: const SplashScreen(),
     );
   }

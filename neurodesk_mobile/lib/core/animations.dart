@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// Shared motion kit for NeuroDesk AI (identical in the mobile and desktop apps).
 /// Everything respects the OS "reduce motion" setting.
@@ -674,7 +675,7 @@ void showStatusSnackBar(BuildContext context, String message, {StatusKind kind =
             child: AnimatedStatusIcon(kind: kind, size: 26),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Text(message)),
+          Expanded(child: Text(tr(message))),
         ],
       ),
     ),

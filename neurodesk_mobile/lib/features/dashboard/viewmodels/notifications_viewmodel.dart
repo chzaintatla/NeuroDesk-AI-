@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/notifications/notification_service.dart';
 import 'package:neurodesk/core/notifications/notification_prefs.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class NotificationModel {
   final int id;
@@ -47,6 +48,7 @@ class NotificationModel {
     final date = createdAt;
     if (date == null) return '';
     final diff = DateTime.now().difference(date);
+    if (lang == 'ur') return ago(diff);
     if (diff.inSeconds < 60) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';

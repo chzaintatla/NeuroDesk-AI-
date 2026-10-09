@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
@@ -165,7 +166,7 @@ class FilterPills<T> extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     boxShadow: o.$1 == selected ? [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
                   ),
-                  child: Text(o.$2, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: o.$1 == selected ? Colors.white : AppTheme.textLight)),
+                  child: Text(tr(o.$2), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: o.$1 == selected ? Colors.white : AppTheme.textLight)),
                 ),
               ),
             ),

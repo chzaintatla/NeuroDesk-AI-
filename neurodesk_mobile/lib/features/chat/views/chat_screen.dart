@@ -16,6 +16,7 @@ import 'package:neurodesk/features/tasks/task_screens.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:neurodesk/core/widgets/permission_actions.dart';
 import 'package:neurodesk/features/files/file_viewer_screen.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -179,7 +180,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 child: Row(
                   children: [
                     Builder(
-                      builder: (ctx) => IconButton(icon: const Icon(Icons.menu_rounded), tooltip: 'Conversations', onPressed: () => Scaffold.of(ctx).openDrawer()),
+                      builder: (ctx) => IconButton(icon: const Icon(Icons.menu_rounded), tooltip: tr('Conversations'), onPressed: () => Scaffold.of(ctx).openDrawer()),
                     ),
                     const RobotAvatar(size: 40),
                     const SizedBox(width: 10),
@@ -189,18 +190,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         children: [
                           AnimatedSwitcher(
                             duration: kAnimFast,
-                            child: Text(conv.activeTitle, key: ValueKey(conv.activeTitle), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppTheme.textDark, fontSize: 18, fontWeight: FontWeight.w800)),
+                            child: Text(tr(conv.activeTitle), key: ValueKey(conv.activeTitle), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppTheme.textDark, fontSize: 18, fontWeight: FontWeight.w800)),
                           ),
                           Row(children: [
                             Container(width: 8, height: 8, decoration: BoxDecoration(color: connected ? AppTheme.successGreen : Colors.orange, shape: BoxShape.circle)),
                             const SizedBox(width: 6),
-                            Text(connected ? 'Online' : 'Connecting...', style: TextStyle(color: connected ? AppTheme.successGreen : Colors.orange, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                            Text(tr(connected ? 'Online' : 'Connecting...'), style: TextStyle(color: connected ? AppTheme.successGreen : Colors.orange, fontSize: 12.5, fontWeight: FontWeight.w600)),
                           ]),
                         ],
                       ),
                     ),
                     IconButton(
-                      tooltip: 'New conversation',
+                      tooltip: tr('New conversation'),
                       icon: Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(12)),
@@ -209,14 +210,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       onPressed: () => ref.read(conversationControllerProvider.notifier).startNew(),
                     ),
                     PopupMenuButton<String>(
-                      tooltip: 'Options',
+                      tooltip: tr('Options'),
                       icon: Icon(Icons.more_vert, color: AppTheme.textDark),
                       onSelected: _onMenu,
                       itemBuilder: (_) => [
-                        PopupMenuItem(value: 'mode', child: Text(_desktopMode ? 'Switch to chat only' : 'Run commands on my PC')),
-                        const PopupMenuItem(value: 'state', child: Text('What NeuroDesk sees on my PC')),
-                        if (conv.activeId != null) const PopupMenuItem(value: 'rename', child: Text('Rename conversation')),
-                        if (conv.activeId != null) const PopupMenuItem(value: 'delete', child: Text('Delete conversation', style: TextStyle(color: Colors.red))),
+                        PopupMenuItem(value: 'mode', child: Text(tr(_desktopMode ? 'Switch to chat only' : 'Run commands on my PC'))),
+                        PopupMenuItem(value: 'state', child: Text(tr('What NeuroDesk sees on my PC'))),
+                        if (conv.activeId != null) PopupMenuItem(value: 'rename', child: Text(tr('Rename conversation'))),
+                        if (conv.activeId != null) PopupMenuItem(value: 'delete', child: Text(tr('Delete conversation'), style: TextStyle(color: Colors.red))),
                       ],
                     ),
                   ],
@@ -228,7 +229,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(color: Colors.orange.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
-                  child: const Text('Chat only: nothing will run on your PC. Use the menu to switch back.', style: TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.w600)),
+                  child: Text(tr('Chat only: nothing will run on your PC. Use the menu to switch back.'), style: TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
               Expanded(
                 child: vm.loadingConversation
@@ -245,7 +246,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               child: Center(
                                 child: vm.loadingOlder
                                     ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
-                                    : TextButton(onPressed: _maybeLoadOlder, child: const Text('Load earlier messages')),
+                                    : TextButton(onPressed: _maybeLoadOlder, child: Text(tr('Load earlier messages'))),
                               ),
                             );
                           }
@@ -303,34 +304,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       final title = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Rename conversation'),
+          title: Text(tr('Rename conversation')),
           content: TextField(controller: controller, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.sentences, onSubmitted: (v) => Navigator.pop(ctx, v)),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Save'))),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, controller.text), child: Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text(tr('Save')))),
           ],
         ),
       );
       if (title != null && title.trim().isNotEmpty && mounted) {
         final ok = await cc.rename(active.activeId!, title.trim());
-        if (mounted && !ok) showStatusSnackBar(context, 'Could not rename it. Check your connection.', kind: StatusKind.failed);
+        if (mounted && !ok) showStatusSnackBar(context, tr('Could not rename it. Check your connection.'), kind: StatusKind.failed);
       }
     }
     if (v == 'delete' && active.activeId != null) {
       final sure = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Delete conversation?'),
-          content: const Text('It will be removed from your history.'),
+          title: Text(tr('Delete conversation?')),
+          content: Text(tr('It will be removed from your history.')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Delete'))),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text(tr('Delete')))),
           ],
         ),
       );
       if (sure == true && mounted) {
         final ok = await cc.delete(active.activeId!);
-        if (mounted && !ok) showStatusSnackBar(context, 'Could not delete it. Check your connection.', kind: StatusKind.failed);
+        if (mounted && !ok) showStatusSnackBar(context, tr('Could not delete it. Check your connection.'), kind: StatusKind.failed);
       }
     }
   }
@@ -415,7 +416,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppTheme.primaryBlue.withOpacity(0.4))),
-          child: Text(label, style: TextStyle(color: accentOf(context), fontSize: 13, fontWeight: FontWeight.w600)),
+          child: Text(tr(label), style: TextStyle(color: accentOf(context), fontSize: 13, fontWeight: FontWeight.w600)),
         ),
       ),
     );
@@ -432,7 +433,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(6)),
           boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 5))],
         ),
-        child: Text(msg.text, style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.4)),
+        child: Text(tr(msg.text), style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.4)),
       ),
     );
   }
@@ -443,9 +444,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ? Row(mainAxisSize: MainAxisSize.min, children: [
               TypingDots(color: AppTheme.primaryBlue, size: 6),
               const SizedBox(width: 10),
-              Flexible(child: Text('Thinking...', style: TextStyle(color: AppTheme.textLight, fontStyle: FontStyle.italic))),
+              Flexible(child: Text(tr('Thinking...'), style: TextStyle(color: AppTheme.textLight, fontStyle: FontStyle.italic))),
             ])
-          : Text(msg.text, style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45)),
+          : Text(tr(msg.text), style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45)),
     );
   }
 
@@ -456,7 +457,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Anything else for this task? Keep going here, or start a new chat.', style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
+        Text(tr('Anything else for this task? Keep going here, or start a new chat.'), style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
         const SizedBox(height: 8),
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final f in followUpsFor(msg.command))
@@ -471,7 +472,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ActionChip(
             visualDensity: VisualDensity.compact,
             avatar: const Icon(Icons.add, size: 16),
-            label: const Text('New chat', style: TextStyle(fontSize: 12.5)),
+            label: Text(tr('New chat'), style: TextStyle(fontSize: 12.5)),
             onPressed: () => ref.read(conversationControllerProvider.notifier).startNew(),
           ),
         ]),
@@ -516,7 +517,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(msg.text, style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45)),
+          Text(tr(msg.text), style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45)),
           if (label != null) ...[
             const SizedBox(height: 10),
             Row(children: [
@@ -536,7 +537,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ),
               const SizedBox(width: 10),
-              Flexible(child: Text(label, style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w600))),
+              Flexible(child: Text(tr(label), style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w600))),
             ]),
           ],
           if (msg.taskOutput != null && msg.taskOutput!.isNotEmpty) ...[
@@ -572,7 +573,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => running ? ExecutionScreen(commandId: id, command: msg.command) : TaskResultScreen(commandId: id, command: msg.command),
                 )),
-                child: Text(running ? 'View progress  ›' : 'View details  ›', style: const TextStyle(fontWeight: FontWeight.w700)),
+                child: Text(tr(running ? 'View progress  ›' : 'View details  ›'), style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
             ),
           ],
@@ -684,7 +685,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 onPressed: () => ref
                     .read(chatViewModelProvider.notifier)
                     .selectClarificationOption(commandId, option),
-                child: Text(option, style: const TextStyle(fontSize: 12)),
+                child: Text(tr(option), style: const TextStyle(fontSize: 12)),
               ))
           .toList(),
     );
@@ -715,7 +716,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         Expanded(
           child: OutlinedButton.icon(
             icon: const Icon(Icons.cancel_outlined, size: 16),
-            label: const Text('Cancel', style: TextStyle(fontSize: 13)),
+            label: Text(tr('Cancel'), style: TextStyle(fontSize: 13)),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.red,
               side: const BorderSide(color: Colors.red),
@@ -727,7 +728,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         Expanded(
           child: ElevatedButton.icon(
             icon: const Icon(Icons.check_circle_outline, size: 16),
-            label: const Text('Confirm', style: TextStyle(fontSize: 13)),
+            label: Text(tr('Confirm'), style: TextStyle(fontSize: 13)),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () => ref.read(chatViewModelProvider.notifier).confirmCommand(commandId),
           ),
@@ -814,7 +815,7 @@ class ChatInputBarState extends State<ChatInputBar> {
     } catch (_) {}
     if (!mounted) return;
     if (!ok) {
-      showStatusSnackBar(context, 'Voice input is not available. Allow the microphone for NeuroDesk in your phone settings.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('Voice input is not available. Allow the microphone for NeuroDesk in your phone settings.'), kind: StatusKind.failed);
       return;
     }
     setState(() => _listening = true);
@@ -839,7 +840,7 @@ class ChatInputBarState extends State<ChatInputBar> {
             children: [
               Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
               const SizedBox(height: 16),
-              Text('Quick commands', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+              Text(tr('Quick commands'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 10,
@@ -848,7 +849,7 @@ class ChatInputBarState extends State<ChatInputBar> {
                   for (final q in _quick)
                     ActionChip(
                       avatar: Icon(q.$1, size: 18, color: AppTheme.primaryBlue),
-                      label: Text(q.$2),
+                      label: Text(tr(q.$2)),
                       onPressed: () {
                         Navigator.pop(ctx);
                         widget.onQuick?.call(q.$2);
@@ -888,7 +889,7 @@ class ChatInputBarState extends State<ChatInputBar> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  IconButton(icon: Icon(Icons.add_circle_outline, color: accentOf(context)), tooltip: 'Quick commands', onPressed: _openQuick),
+                  IconButton(icon: Icon(Icons.add_circle_outline, color: accentOf(context)), tooltip: tr('Quick commands'), onPressed: _openQuick),
                   Expanded(
                     child: TextField(
                       controller: widget.controller,
@@ -1011,9 +1012,9 @@ class _ReceivedFileTileState extends ConsumerState<_ReceivedFileTile> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(widget.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                        Text(tr(widget.fileName), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                         const SizedBox(height: 2),
-                        Text(_busy ? 'Downloading...' : 'Tap to open', style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
+                        Text(tr(_busy ? 'Downloading...' : 'Tap to open'), style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
                       ],
                     ),
                   ),
@@ -1028,7 +1029,7 @@ class _ReceivedFileTileState extends ConsumerState<_ReceivedFileTile> {
             ),
           ),
         ),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tr(_error!), style: const TextStyle(color: Colors.red, fontSize: 12))),
       ],
     );
   }
@@ -1090,7 +1091,7 @@ class _SelectionCardState extends State<SelectionCard> {
                   child: Row(children: [
                     Icon(icon, size: 20, color: scheme.primary),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(option, style: const TextStyle(fontSize: 13))),
+                    Expanded(child: Text(tr(option), style: const TextStyle(fontSize: 13))),
                     Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
                   ]),
                 ),
@@ -1099,7 +1100,7 @@ class _SelectionCardState extends State<SelectionCard> {
           ),
         Row(children: [
           Switch(value: _remember, onChanged: (v) => setState(() => _remember = v)),
-          const Expanded(child: Text('Always use this', style: TextStyle(fontSize: 12))),
+          Expanded(child: Text(tr('Always use this'), style: TextStyle(fontSize: 12))),
         ]),
       ],
     );

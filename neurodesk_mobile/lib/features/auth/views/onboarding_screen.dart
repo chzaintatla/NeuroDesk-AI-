@@ -3,6 +3,7 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -15,10 +16,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
 
-  static const _pages = [
-    (title: 'Automate\nYour Desktop\nwith AI', body: 'Let AI handle your repetitive tasks, so you can focus on what matters.', image: 'assets/images/onboarding1.png'),
-    (title: 'Work Across\nAll Your Apps', body: 'Control apps, files, web and more using natural language.', image: 'assets/images/onboarding2.png'),
-    (title: 'Secure & Private', body: 'Your data stays on your device with enterprise-grade security.', image: 'assets/images/onboarding3.png'),
+  static final _pages = [
+    (title: tr('Automate\nYour Desktop\nwith AI'), body: 'Let AI handle your repetitive tasks, so you can focus on what matters.', image: 'assets/images/onboarding1.png'),
+    (title: tr('Work Across\nAll Your Apps'), body: 'Control apps, files, web and more using natural language.', image: 'assets/images/onboarding2.png'),
+    (title: tr('Secure & Private'), body: 'Your data stays on your device with enterprise-grade security.', image: 'assets/images/onboarding3.png'),
   ];
 
   bool get _last => _currentPage == _pages.length - 1;
@@ -58,13 +59,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           const SizedBox(height: 28),
                           FadeSlideIn(
                             key: ValueKey('t$i'),
-                            child: Text(page.title, textAlign: TextAlign.center, style: TextStyle(fontSize: 32, height: 1.15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                            child: Text(tr(page.title), textAlign: TextAlign.center, style: TextStyle(fontSize: 32, height: 1.15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                           ),
                           const SizedBox(height: 14),
                           FadeSlideIn(
                             key: ValueKey('b$i'),
                             delay: const Duration(milliseconds: 140),
-                            child: Text(page.body, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.45, color: AppTheme.textLight)),
+                            child: Text(tr(page.body), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.45, color: AppTheme.textLight)),
                           ),
                           Expanded(
                             child: Center(

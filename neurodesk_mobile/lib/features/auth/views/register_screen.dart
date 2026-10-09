@@ -8,6 +8,7 @@ import 'package:neurodesk/features/auth/utils/password_validator.dart' show pass
 import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -35,15 +36,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    if (name.isEmpty) return showStatusSnackBar(context, 'Please enter your full name.', kind: StatusKind.failed);
-    if (!emailRegExp.hasMatch(email)) return showStatusSnackBar(context, 'That email address does not look right.', kind: StatusKind.failed);
+    if (name.isEmpty) return showStatusSnackBar(context, tr('Please enter your full name.'), kind: StatusKind.failed);
+    if (!emailRegExp.hasMatch(email)) return showStatusSnackBar(context, tr('That email address does not look right.'), kind: StatusKind.failed);
     final problem = passwordValidationMessage(password);
     if (problem.isNotEmpty) return showStatusSnackBar(context, problem, kind: StatusKind.failed);
 
     final success = await ref.read(authViewModelProvider.notifier).register(name, email, password);
     if (!mounted) return;
     if (success) {
-      showStatusSnackBar(context, 'Account created! Enter the code we emailed you.');
+      showStatusSnackBar(context, tr('Account created! Enter the code we emailed you.'));
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => OtpVerificationScreen(email: email)));
     } else {
       showStatusSnackBar(context, ref.read(authViewModelProvider).error ?? 'Registration failed', kind: StatusKind.failed);
@@ -75,14 +76,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       const SizedBox(height: 8),
                       const Center(child: AccentTitle('Create Your', 'Account')),
                       const SizedBox(height: 10),
-                      Text('Join NeuroDesk AI and unlock the power of AI on your desktop.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.4, color: AppTheme.textLight)),
+                      Text(tr('Join NeuroDesk AI and unlock the power of AI on your desktop.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.4, color: AppTheme.textLight)),
                       const SizedBox(height: 26),
-                      AuthField(label: 'Full Name', controller: _nameController, hint: 'Enter your full name', icon: Icons.person_outline, action: TextInputAction.next),
+                      AuthField(label: tr('Full Name'), controller: _nameController, hint: 'Enter your full name', icon: Icons.person_outline, action: TextInputAction.next),
                       const SizedBox(height: 16),
-                      AuthField(label: 'Email Address', controller: _emailController, hint: 'Enter your email', icon: Icons.mail_outline, keyboard: TextInputType.emailAddress, action: TextInputAction.next),
+                      AuthField(label: tr('Email Address'), controller: _emailController, hint: 'Enter your email', icon: Icons.mail_outline, keyboard: TextInputType.emailAddress, action: TextInputAction.next),
                       const SizedBox(height: 16),
                       AuthField(
-                        label: 'Password',
+                        label: tr('Password'),
                         controller: _passwordController,
                         hint: 'Create a strong password',
                         icon: Icons.lock_outline,
@@ -101,11 +102,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               child: Icon(r.$2 ? Icons.check_circle : Icons.check, key: ValueKey(r.$2), size: 18, color: r.$2 ? AppTheme.successGreen : AppTheme.textLight.withOpacity(0.6)),
                             ),
                             const SizedBox(width: 8),
-                            Expanded(child: Text(r.$1, style: TextStyle(fontSize: 13.5, color: r.$2 ? AppTheme.textDark : AppTheme.textLight))),
+                            Expanded(child: Text(tr(r.$1), style: TextStyle(fontSize: 13.5, color: r.$2 ? AppTheme.textDark : AppTheme.textLight))),
                           ]),
                         ),
                       const SizedBox(height: 22),
-                      GradientButton(label: 'Create Account', loading: authState.isLoading, onPressed: _register),
+                      GradientButton(label: tr('Create Account'), loading: authState.isLoading, onPressed: _register),
                       const SizedBox(height: 24),
                       SwitchLine(
                         text: 'Already have an account?',

@@ -4,6 +4,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// One window the PC reported as open.
 class RunningApp {
@@ -129,11 +130,11 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Close this app?'),
+        title: Text(tr('Close this app?')),
         content: Text('"${app.title}" will be closed on your PC. Unsaved work in it may be lost.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Close app', style: TextStyle(color: Colors.red))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Close app'), style: TextStyle(color: Colors.red))),
         ],
       ),
     );
@@ -150,8 +151,8 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Applications'),
-        bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'Installed'), Tab(text: 'Running now')]),
+        title: Text(tr('Applications')),
+        bottom: TabBar(controller: _tabs, tabs: [Tab(text: tr('Installed')), Tab(text: tr('Running now'))]),
       ),
       body: TabBarView(controller: _tabs, children: [_installedTab(), _runningTab()]),
     );
@@ -164,10 +165,10 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 48, color: const Color(0xFFCBD5E1)),
           const SizedBox(height: 12),
-          Text(text, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight, height: 1.4)),
+          Text(tr(text), textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight, height: 1.4)),
           if (retry != null) ...[
             const SizedBox(height: 12),
-            OutlinedButton.icon(onPressed: retry, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+            OutlinedButton.icon(onPressed: retry, icon: const Icon(Icons.refresh), label: Text(tr('Try again'))),
           ],
         ]),
       ),
@@ -207,10 +208,10 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
                         backgroundColor: AppTheme.primaryBlue.withValues(alpha: 0.1),
                         child: Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: const TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.w800)),
                       ),
-                      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      title: Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis),
                       trailing: busy
                           ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                          : FilledButton.tonal(onPressed: _openingName != null ? null : () => _open(name), child: const Text('Open')),
+                          : FilledButton.tonal(onPressed: _openingName != null ? null : () => _open(name), child: Text(tr('Open'))),
                     );
                   },
                 ),
@@ -221,7 +222,7 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
 
   Widget _runningTab() {
     if (_loadingRunning) {
-      return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Asking your PC...', style: TextStyle(color: AppTheme.textLight))]));
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 12), Text(tr('Asking your PC...'), style: TextStyle(color: AppTheme.textLight))]));
     }
     if (_runningError != null) return _message(_runningError!, icon: Icons.desktop_access_disabled_outlined, retry: _loadRunning);
     if (!_runningLoadedOnce) return const SizedBox.shrink();
@@ -243,11 +244,11 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
                       backgroundColor: AppTheme.successGreen.withValues(alpha: 0.12),
                       child: const Icon(Icons.window_outlined, color: AppTheme.successGreen, size: 20),
                     ),
-                    title: Text(app.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(app.process),
+                    title: Text(tr(app.title), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(tr(app.process)),
                     trailing: closing
                         ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                        : IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded, color: Colors.red), onPressed: _closingPid != null ? null : () => _close(app)),
+                        : IconButton(tooltip: tr('Close'), icon: const Icon(Icons.close_rounded, color: Colors.red), onPressed: _closingPid != null ? null : () => _close(app)),
                   ),
                 );
               },

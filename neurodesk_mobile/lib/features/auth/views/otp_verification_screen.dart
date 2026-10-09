@@ -9,6 +9,7 @@ import 'package:neurodesk/features/auth/views/email_verified_screen.dart';
 import 'package:neurodesk/features/auth/views/register_screen.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart';
 import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String email;
@@ -71,7 +72,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     if (error == null) {
       _codeController.clear();
       _startTimers();
-      showStatusSnackBar(context, 'A new code has been sent to your email.');
+      showStatusSnackBar(context, tr('A new code has been sent to your email.'));
     } else {
       showStatusSnackBar(context, error, kind: StatusKind.failed);
     }
@@ -127,11 +128,11 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         ),
                       ),
                       const SizedBox(height: 22),
-                      Text('Verify Your Email', textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                      Text(tr('Verify Your Email'), textAlign: TextAlign.center, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                       const SizedBox(height: 8),
-                      Text('We have sent a 6-digit code to', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, fontSize: 15)),
+                      Text(tr('We have sent a 6-digit code to'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, fontSize: 15)),
                       const SizedBox(height: 2),
-                      Text(widget.email, textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark, fontSize: 15.5, fontWeight: FontWeight.w700)),
+                      Text(tr(widget.email), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark, fontSize: 15.5, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 24),
                       Shake(
                         trigger: _failures,
@@ -142,8 +143,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
+                                  // Flexible: on a narrow phone the six boxes shrink instead of running off the screen
                                   for (var i = 0; i < 6; i++)
-                                    AnimatedContainer(
+                                    Flexible(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: AnimatedContainer(
                                       duration: kAnimFast,
                                       width: 48,
                                       height: 58,
@@ -153,8 +155,8 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                         borderRadius: BorderRadius.circular(14),
                                         border: Border.all(color: i == code.length.clamp(0, 5) ? AppTheme.primaryBlue : AppTheme.border, width: i == code.length.clamp(0, 5) ? 2 : 1.2),
                                       ),
-                                      child: Text(i < code.length ? code[i] : '', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                                    ),
+                                      child: Text(tr(i < code.length ? code[i] : ''), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                                    ))),
                                 ],
                               ),
                               // The real input sits invisibly on top so paste, autofill and the keyboard all work.
@@ -180,7 +182,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      Text('Enter the 6-digit code sent to your email', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, fontSize: 13.5)),
+                      Text(tr('Enter the 6-digit code sent to your email'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, fontSize: 13.5)),
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(14),
@@ -206,7 +208,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                     if (_expiresLeft > 0) TextSpan(text: _mmss(_expiresLeft), style: TextStyle(color: accent)),
                                   ]), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                                   const SizedBox(height: 2),
-                                  Text('For your security, this code will expire in 5 minutes.', style: TextStyle(color: AppTheme.textLight, fontSize: 12.5, height: 1.3)),
+                                  Text(tr('For your security, this code will expire in 5 minutes.'), style: TextStyle(color: AppTheme.textLight, fontSize: 12.5, height: 1.3)),
                                 ],
                               ),
                             ),
@@ -224,13 +226,13 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      GradientButton(label: 'Verify Code', loading: auth.isLoading, onPressed: code.length == 6 ? _verify : null),
+                      GradientButton(label: tr('Verify Code'), loading: auth.isLoading, onPressed: code.length == 6 ? _verify : null),
                       const SizedBox(height: 14),
                       SizedBox(
                         height: 52,
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.arrow_back, size: 20),
-                          label: const Text('Back', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                          label: Text(tr('Back'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                           onPressed: () => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const RegisterScreen())),
                         ),
                       ),

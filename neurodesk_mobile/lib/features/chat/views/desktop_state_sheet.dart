@@ -4,6 +4,7 @@ import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// What NeuroDesk knows about the PC right now: open apps, the active one, the last folder, file and site.
 /// It learns this from the tasks that run; "Refresh from my PC" asks the PC for its running apps.
@@ -74,6 +75,7 @@ class _DesktopStateSheetState extends State<DesktopStateSheet> {
     final d = DateTime.tryParse(iso ?? '')?.toLocal();
     if (d == null) return '';
     final diff = DateTime.now().difference(d);
+    if (lang == 'ur') return ago(diff);
     if (diff.inMinutes < 1) return 'just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
     if (diff.inHours < 24) return '${diff.inHours} h ago';
@@ -109,7 +111,7 @@ class _DesktopStateSheetState extends State<DesktopStateSheet> {
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Your PC right now', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                  Text(tr('Your PC right now'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                   if (!empty && _ago(s['updated_at'] as String?).isNotEmpty) Text('Updated ${_ago(s['updated_at'] as String?)}', style: TextStyle(fontSize: 13, color: AppTheme.textLight)),
                 ]),
               ),
@@ -118,9 +120,9 @@ class _DesktopStateSheetState extends State<DesktopStateSheet> {
             if (_busy)
               const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
             else if (_error != null)
-              Text(_error!, style: TextStyle(color: AppTheme.textLight))
+              Text(tr(_error!), style: TextStyle(color: AppTheme.textLight))
             else if (empty)
-              Text('NeuroDesk has not learned anything about your PC yet. It learns as tasks run, so follow-ups like "open it" make sense. You can also refresh it from your PC.', style: TextStyle(color: AppTheme.textLight, height: 1.45))
+              Text(tr('NeuroDesk has not learned anything about your PC yet. It learns as tasks run, so follow-ups like "open it" make sense. You can also refresh it from your PC.'), style: TextStyle(color: AppTheme.textLight, height: 1.45))
             else ...[
               for (final r in rows)
                 Padding(
@@ -128,15 +130,15 @@ class _DesktopStateSheetState extends State<DesktopStateSheet> {
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Icon(r.$1, size: 20, color: accentOf(context)),
                     const SizedBox(width: 12),
-                    SizedBox(width: 120, child: Text(r.$2, style: TextStyle(color: AppTheme.textLight))),
-                    Expanded(child: Text(r.$3, style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark))),
+                    SizedBox(width: 120, child: Text(tr(r.$2), style: TextStyle(color: AppTheme.textLight))),
+                    Expanded(child: Text(tr(r.$3), style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark))),
                   ]),
                 ),
               if (apps.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text('Open apps', style: TextStyle(color: AppTheme.textLight)),
+                Text(tr('Open apps'), style: TextStyle(color: AppTheme.textLight)),
                 const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 8, children: [for (final a in apps) Chip(label: Text(a), visualDensity: VisualDensity.compact)]),
+                Wrap(spacing: 8, runSpacing: 8, children: [for (final a in apps) Chip(label: Text(tr(a)), visualDensity: VisualDensity.compact)]),
               ],
             ],
             const SizedBox(height: 18),
@@ -144,7 +146,7 @@ class _DesktopStateSheetState extends State<DesktopStateSheet> {
               style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
               onPressed: _refreshing || _busy || _deviceId == null ? null : _refreshFromPc,
               icon: _refreshing ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
-              label: Text(_refreshing ? 'Asking your PC...' : 'Refresh from my PC'),
+              label: Text(tr(_refreshing ? 'Asking your PC...' : 'Refresh from my PC')),
             ),
           ],
         ),

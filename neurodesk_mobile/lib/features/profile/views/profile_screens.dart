@@ -15,6 +15,7 @@ import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show Gradient
 import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/profile/views/neuro_memory_screen.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart' show errorMessageOf;
+import 'package:neurodesk/core/i18n.dart';
 
 /// Shared frame of the profile sub-screens: back arrow, title, soft background.
 class SubScreen extends StatelessWidget {
@@ -33,7 +34,7 @@ class SubScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(6, 6, 16, 4),
                 child: Row(children: [
                   IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
-                  Text(title, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                  Text(tr(title), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                 ]),
               ),
               Expanded(child: child),
@@ -66,7 +67,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
 
   Future<void> _save() async {
     final name = _name.text.trim();
-    if (name.length < 2) return showStatusSnackBar(context, 'Please enter your name.', kind: StatusKind.failed);
+    if (name.length < 2) return showStatusSnackBar(context, tr('Please enter your name.'), kind: StatusKind.failed);
     setState(() => _saving = true);
     final ok = await ref.read(profileViewModelProvider.notifier).updateProfile(name);
     if (!mounted) return;
@@ -78,15 +79,15 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(profileViewModelProvider).value;
     return SubScreen(
-      title: 'Account Settings',
+      title: tr('Account Settings'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
         children: [
-          Text('Full name', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textDark)),
+          Text(tr('Full name'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textDark)),
           const SizedBox(height: 8),
           TextField(controller: _name, textCapitalization: TextCapitalization.words, style: TextStyle(color: AppTheme.textDark), decoration: const InputDecoration(prefixIcon: Icon(Icons.person_outline))),
           const SizedBox(height: 18),
-          Text('Email', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textDark)),
+          Text(tr('Email'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.textDark)),
           const SizedBox(height: 8),
           SoftCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -98,15 +99,15 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
             ]),
           ),
           const SizedBox(height: 6),
-          Text('Your email is your sign-in and cannot be changed here.', style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+          Text(tr('Your email is your sign-in and cannot be changed here.'), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
           const SizedBox(height: 24),
-          GradientButton(label: 'Save changes', arrow: false, loading: _saving, onPressed: _save),
+          GradientButton(label: tr('Save changes'), arrow: false, loading: _saving, onPressed: _save),
           const SizedBox(height: 22),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
             icon: const Icon(Icons.password),
-            label: const Text('Change password'),
+            label: Text(tr('Change password')),
           ),
         ],
       ),
@@ -129,7 +130,7 @@ class SubscriptionScreen extends StatelessWidget {
       'Approvals and activity log',
     ];
     return SubScreen(
-      title: 'Subscription',
+      title: tr('Subscription'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
         children: [
@@ -137,11 +138,11 @@ class SubscriptionScreen extends StatelessWidget {
             padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(24), boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 22, offset: const Offset(0, 10))]),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Your plan', style: TextStyle(color: Colors.white70, fontSize: 14)),
+              Text(tr('Your plan'), style: TextStyle(color: Colors.white70, fontSize: 14)),
               const SizedBox(height: 4),
-              const Text('Free', style: TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w800)),
+              Text(tr('Free'), style: TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
-              const Text('Everything below is included during early access.', style: TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4)),
+              Text(tr('Everything below is included during early access.'), style: TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4)),
             ]),
           ),
           const SizedBox(height: 20),
@@ -153,13 +154,13 @@ class SubscriptionScreen extends StatelessWidget {
                   child: Row(children: [
                     const Icon(Icons.check_circle, color: AppTheme.successGreen, size: 22),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(f, style: TextStyle(color: AppTheme.textDark, fontSize: 15.5))),
+                    Expanded(child: Text(tr(f), style: TextStyle(color: AppTheme.textDark, fontSize: 15.5))),
                   ]),
                 ),
             ]),
           ),
           const SizedBox(height: 14),
-          Text('Paid plans are not available yet. We will tell you before anything changes.', style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.4)),
+          Text(tr('Paid plans are not available yet. We will tell you before anything changes.'), style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.4)),
         ],
       ),
     );
@@ -241,20 +242,20 @@ class _DataPrivacyScreenState extends State<DataPrivacyScreen> {
   @override
   Widget build(BuildContext context) {
     return SubScreen(
-      title: 'Data & Privacy',
+      title: tr('Data & Privacy'),
       child: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
           children: [
-            Text('What NeuroDesk may do on your PC', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+            Text(tr('What NeuroDesk may do on your PC'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
             const SizedBox(height: 4),
-            Text('Choose for each kind of task: ask you first, always allow, or block.', style: TextStyle(color: AppTheme.textLight, height: 1.4)),
+            Text(tr('Choose for each kind of task: ask you first, always allow, or block.'), style: TextStyle(color: AppTheme.textLight, height: 1.4)),
             const SizedBox(height: 14),
             if (_loading)
               const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator()))
             else if (_error != null)
-              Column(children: [Text(_error!, style: TextStyle(color: AppTheme.textLight)), TextButton(onPressed: _load, child: const Text('Try again'))])
+              Column(children: [Text(tr(_error!), style: TextStyle(color: AppTheme.textLight)), TextButton(onPressed: _load, child: Text(tr('Try again')))])
             else
               for (final s in _settings)
                 Padding(
@@ -271,10 +272,10 @@ class _DataPrivacyScreenState extends State<DataPrivacyScreen> {
                               value: s['mode'] as String,
                               underline: const SizedBox.shrink(),
                               borderRadius: BorderRadius.circular(14),
-                              items: const [
-                                DropdownMenuItem(value: 'ask_every_time', child: Text('Ask me')),
-                                DropdownMenuItem(value: 'always_allow', child: Text('Always allow')),
-                                DropdownMenuItem(value: 'deny', child: Text('Block')),
+                              items: [
+                                DropdownMenuItem(value: 'ask_every_time', child: Text(tr('Ask me'))),
+                                DropdownMenuItem(value: 'always_allow', child: Text(tr('Always allow'))),
+                                DropdownMenuItem(value: 'deny', child: Text(tr('Block'))),
                               ],
                               onChanged: (v) {
                                 if (v != null) _set(s['category'] as String, v);
@@ -284,8 +285,8 @@ class _DataPrivacyScreenState extends State<DataPrivacyScreen> {
                   ),
                 ),
             const SizedBox(height: 14),
-            _NavTile(icon: Icons.memory, title: 'Neuro Memory', subtitle: 'What the AI remembers about you', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NeuroMemoryScreen()))),
-            _NavTile(icon: Icons.history_edu_outlined, title: 'Activity log', subtitle: 'Every task and approval, newest first', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ActivityLogScreen()))),
+            _NavTile(icon: Icons.memory, title: tr('Neuro Memory'), subtitle: tr('What the AI remembers about you'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NeuroMemoryScreen()))),
+            _NavTile(icon: Icons.history_edu_outlined, title: tr('Activity log'), subtitle: tr('Every task and approval, newest first'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ActivityLogScreen()))),
           ],
         ),
       ),
@@ -311,8 +312,8 @@ class _NavTile extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-              Text(subtitle, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+              Text(tr(title), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
+              Text(tr(subtitle), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
             ]),
           ),
           Icon(Icons.chevron_right, color: AppTheme.textLight),
@@ -339,16 +340,16 @@ class _ActivityLogScreenState extends State<ActivityLogScreen> {
   @override
   Widget build(BuildContext context) {
     return SubScreen(
-      title: 'Activity log',
+      title: tr('Activity log'),
       child: FutureBuilder<List<Map<String, dynamic>>>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
           if (snap.hasError) {
-            return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Could not load the log.', style: TextStyle(color: AppTheme.textLight)), TextButton(onPressed: () => setState(() => _future = _load()), child: const Text('Try again'))]));
+            return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(tr('Could not load the log.'), style: TextStyle(color: AppTheme.textLight)), TextButton(onPressed: () => setState(() => _future = _load()), child: Text(tr('Try again')))]));
           }
           final rows = snap.data!;
-          if (rows.isEmpty) return Center(child: Text('Nothing here yet.', style: TextStyle(color: AppTheme.textLight)));
+          if (rows.isEmpty) return Center(child: Text(tr('Nothing here yet.'), style: TextStyle(color: AppTheme.textLight)));
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
             itemCount: rows.length,
@@ -419,29 +420,29 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> with Widg
   Widget build(BuildContext context) {
     final mode = ref.watch(themeModeProvider);
     return SubScreen(
-      title: 'Preferences',
+      title: tr('Preferences'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
         children: [
-          Text('Appearance', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+          Text(tr('Appearance'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
           const SizedBox(height: 4),
-          Text('System follows your phone\'s light or dark setting.', style: TextStyle(color: AppTheme.textLight)),
+          Text(tr('System follows your phone\'s light or dark setting.'), style: TextStyle(color: AppTheme.textLight)),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<ThemeMode>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto, size: 18), label: Text('System')),
-                ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined, size: 18), label: Text('Light')),
-                ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined, size: 18), label: Text('Dark')),
+              segments: [
+                ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto, size: 18), label: Text(tr('System'))),
+                ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined, size: 18), label: Text(tr('Light'))),
+                ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined, size: 18), label: Text(tr('Dark'))),
               ],
               selected: {mode},
               onSelectionChanged: (v) => ref.read(themeModeProvider.notifier).set(v.first),
             ),
           ),
           const SizedBox(height: 26),
-          Text('Notifications', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+          Text(tr('Notifications'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
           const SizedBox(height: 10),
           SoftCard(
             child: Row(children: [
@@ -449,8 +450,8 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> with Widg
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(_notifications == null ? 'Checking...' : _notifications! ? 'Notifications are on' : 'Notifications are off', style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-                  Text('Finished tasks, approvals and schedule results', style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+                  Text(tr(_notifications == null ? 'Checking...' : _notifications! ? 'Notifications are on' : 'Notifications are off'), style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+                  Text(tr('Finished tasks, approvals and schedule results'), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
                 ]),
               ),
               if (_notifications == false)
@@ -460,10 +461,10 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> with Widg
                     if (!ok) await openAppSettings();
                     _check();
                   },
-                  child: const Text('Turn on'),
+                  child: Text(tr('Turn on')),
                 )
               else
-                TextButton(onPressed: openAppSettings, child: const Text('Manage')),
+                TextButton(onPressed: openAppSettings, child: Text(tr('Manage'))),
             ]),
           ),
         ],
@@ -490,13 +491,13 @@ class HelpScreen extends StatelessWidget {
     final url = await getServerUrl();
     final text = 'NeuroDesk AI mobile\nServer: $url\nTime: ${DateTime.now().toIso8601String()}\nPlatform: ${Theme.of(context).platform.name}';
     await Clipboard.setData(ClipboardData(text: text));
-    if (context.mounted) showStatusSnackBar(context, 'Diagnostics copied. Paste them when you report a problem.');
+    if (context.mounted) showStatusSnackBar(context, tr('Diagnostics copied. Paste them when you report a problem.'));
   }
 
   @override
   Widget build(BuildContext context) {
     return SubScreen(
-      title: 'Help & Support',
+      title: tr('Help & Support'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
         children: [
@@ -512,8 +513,8 @@ class HelpScreen extends StatelessWidget {
                     child: ExpansionTile(
                       tilePadding: const EdgeInsets.symmetric(horizontal: 16),
                       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      title: Text(_faq[i].$1, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-                      children: [Align(alignment: Alignment.centerLeft, child: Text(_faq[i].$2, style: TextStyle(height: 1.5, color: AppTheme.textLight, fontSize: 14.5)))],
+                      title: Text(tr(_faq[i].$1), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
+                      children: [Align(alignment: Alignment.centerLeft, child: Text(tr(_faq[i].$2), style: TextStyle(height: 1.5, color: AppTheme.textLight, fontSize: 14.5)))],
                     ),
                   ),
                 ),
@@ -524,7 +525,7 @@ class HelpScreen extends StatelessWidget {
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             onPressed: () => _diagnostics(context),
             icon: const Icon(Icons.copy_all_outlined),
-            label: const Text('Copy diagnostics to report a problem'),
+            label: Text(tr('Copy diagnostics to report a problem')),
           ),
         ],
       ),

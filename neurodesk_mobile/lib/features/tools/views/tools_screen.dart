@@ -13,6 +13,7 @@ import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/tools/views/apps_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// Everything the desktop app offers in its sidebar, on the phone: System, Browser, Email, Files
 /// (from the server catalog, so both apps always match) and Smart Habits.
@@ -135,15 +136,15 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
         _ToolCard('App Control', 'Open, close, control apps', 'apps', Icons.apps_rounded, const [Color(0xFFFBBF24), Color(0xFFF97316)],
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen()))),
         _ToolCard('Web Automation', 'Browse, search, extract data', 'web', Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)],
-            (c) => _openGroup(c, _view('browser', label: 'Web Automation', description: 'Browse, search and open sites'))),
+            (c) => _openGroup(c, _view('browser', label: tr('Web Automation'), description: 'Browse, search and open sites'))),
         _ToolCard('System Tasks', 'Control system settings', 'system', Icons.settings_rounded, const [Color(0xFFA78BFA), Color(0xFF7C3AED)],
-            (c) => _openGroup(c, _view('system', label: 'System Tasks', description: 'Lock, sleep, restart and more', keep: (a) => !_screenIds.contains(a['id'])))),
+            (c) => _openGroup(c, _view('system', label: tr('System Tasks'), description: 'Lock, sleep, restart and more', keep: (a) => !_screenIds.contains(a['id'])))),
         _ToolCard('Screen & Input', 'Mouse, keyboard, screenshots', 'system', Icons.desktop_windows_rounded, const [Color(0xFF60A5FA), Color(0xFF2563EB)],
-            (c) => _openGroup(c, _view('system', label: 'Screen & Input', description: 'Screenshots and volume', keep: (a) => _screenIds.contains(a['id'])))),
+            (c) => _openGroup(c, _view('system', label: tr('Screen & Input'), description: 'Screenshots and volume', keep: (a) => _screenIds.contains(a['id'])))),
         _ToolCard('Automation', 'Create custom workflows', 'apps', Icons.auto_fix_high_rounded, const [Color(0xFFFB923C), Color(0xFFEA580C)],
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const CreateTaskScreen()))),
         _ToolCard('Email', 'Compose and open mail', 'web', Icons.mail_rounded, const [Color(0xFFF472B6), Color(0xFFDB2777)],
-            (c) => _openGroup(c, _view('email', label: 'Email', description: 'Compose and open mail'))),
+            (c) => _openGroup(c, _view('email', label: tr('Email'), description: 'Compose and open mail'))),
         _ToolCard('Smart Habits', 'Your most-used commands', 'apps', Icons.auto_awesome, const [Color(0xFFA78BFA), Color(0xFF6D4AFF)],
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const HabitsScreen()))),
         _ToolCard('Schedules', 'Run tasks on a timetable', 'apps', Icons.schedule_rounded, const [Color(0xFF2DD4BF), Color(0xFF0D9488)],
@@ -167,11 +168,11 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text('Tools', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                    Expanded(child: Text(tr('Tools'), style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
                     Container(
                       decoration: BoxDecoration(color: dark ? const Color(0xFF1B1945) : const Color(0xFFEFEBFF), borderRadius: BorderRadius.circular(14)),
                       child: IconButton(
-                        tooltip: 'Profile',
+                        tooltip: tr('Profile'),
                         icon: Icon(Icons.person_outline_rounded, color: accentOf(context)),
                         onPressed: () => ref.read(mainTabProvider.notifier).go(MainTab.profile),
                       ),
@@ -199,7 +200,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                             borderRadius: BorderRadius.circular(14),
                             boxShadow: selected ? [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
                           ),
-                          child: Text(_chips[i].$2, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: selected ? Colors.white : AppTheme.textLight)),
+                          child: Text(tr(_chips[i].$2), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: selected ? Colors.white : AppTheme.textLight)),
                         ),
                       );
                     },
@@ -214,8 +215,8 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                       child: Row(children: [
                         const Icon(Icons.cloud_off, color: Colors.red, size: 20),
                         const SizedBox(width: 10),
-                        Expanded(child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13))),
-                        TextButton(onPressed: _load, child: const Text('Retry')),
+                        Expanded(child: Text(tr(_error!), style: const TextStyle(color: Colors.red, fontSize: 13))),
+                        TextButton(onPressed: _load, child: Text(tr('Retry'))),
                       ]),
                     ),
                   ),
@@ -226,7 +227,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                     key: ValueKey(_filter),
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: 0.98),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: MediaQuery.sizeOf(context).width < 360 ? 0.78 : 0.98),
                     itemCount: cards.length,
                     itemBuilder: (context, i) {
                       final c = cards[i];
@@ -241,9 +242,9 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                               children: [
                                 GradientIcon(icon: c.icon, colors: c.colors, size: 54),
                                 const Spacer(),
-                                Text(c.title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark, height: 1.2)),
+                                Text(tr(c.title), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark, height: 1.2)),
                                 const SizedBox(height: 4),
-                                Text(c.subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.3)),
+                                Text(tr(c.subtitle), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: AppTheme.textLight, height: 1.3)),
                               ],
                             ),
                           ),
@@ -294,7 +295,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
     final deviceId = prefs.getInt('paired_device_id');
     if (!mounted) return;
     if (deviceId == null) {
-      showStatusSnackBar(context, 'No PC is paired yet. Pair your desktop first.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('No PC is paired yet. Pair your desktop first.'), kind: StatusKind.failed);
       return;
     }
     setState(() => _runningId = action['id'] as String);
@@ -452,13 +453,13 @@ class _HabitsScreenState extends State<HabitsScreen> {
     final deviceId = prefs.getInt('paired_device_id');
     if (!mounted) return;
     if (deviceId == null) {
-      showStatusSnackBar(context, 'No PC is paired yet. Pair your desktop first.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('No PC is paired yet. Pair your desktop first.'), kind: StatusKind.failed);
       return;
     }
     setState(() => _runningIndex = i);
     try {
       await apiClient.post('/commands/send', body: {'command': _habits[i]['habit'], 'device_id': deviceId});
-      if (mounted) showStatusSnackBar(context, 'Sent to your PC. Track it in Chat or History.');
+      if (mounted) showStatusSnackBar(context, tr('Sent to your PC. Track it in Chat or History.'));
     } catch (e) {
       if (mounted) showStatusSnackBar(context, _errorOf(e, 'Could not run that habit'), kind: StatusKind.failed);
     } finally {
@@ -469,21 +470,21 @@ class _HabitsScreenState extends State<HabitsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Smart Habits'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      appBar: AppBar(title: Text(tr('Smart Habits')), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight))))
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(tr(_error!), textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight))))
               : _habits.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Padding(
                         padding: EdgeInsets.all(32),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.auto_awesome_outlined, size: 56, color: Color(0xFFCBD5E1)),
                           SizedBox(height: 12),
-                          Text('No habits yet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                          Text(tr('No habits yet'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                           SizedBox(height: 6),
-                          Text('Run a few tasks from Chat. The ones that succeed will show up here.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+                          Text(tr('Run a few tasks from Chat. The ones that succeed will show up here.'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
                         ]),
                       ),
                     )

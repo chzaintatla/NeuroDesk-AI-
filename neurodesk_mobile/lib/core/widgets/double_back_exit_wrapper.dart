@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class DoubleBackExitWrapper extends StatefulWidget {
   final Widget child;
@@ -38,7 +39,7 @@ class _DoubleBackExitWrapperState extends State<DoubleBackExitWrapper> {
           ScaffoldMessenger.of(context).clearSnackBars();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('Press back again to exit'),
+              content: Text(tr('Press back again to exit')),
               duration: const Duration(seconds: 2),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),

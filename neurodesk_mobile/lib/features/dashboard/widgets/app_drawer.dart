@@ -12,6 +12,7 @@ import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/profile/views/account_info_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart' show HelpScreen;
 import 'package:neurodesk/features/profile/views/settings_screens.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// The side menu opened from the menu button on Home.
 class AppDrawer extends ConsumerWidget {
@@ -37,14 +38,14 @@ class AppDrawer extends ConsumerWidget {
     }
 
     final items = <({IconData icon, String label, bool selected, int badge, VoidCallback onTap})>[
-      (icon: Icons.home_rounded, label: 'Home', selected: tab == MainTab.home.index, badge: 0, onTap: () => goTab(MainTab.home)),
-      (icon: Icons.handyman_outlined, label: 'Tools', selected: tab == MainTab.tools.index, badge: 0, onTap: () => goTab(MainTab.tools)),
-      (icon: Icons.qr_code_scanner, label: 'Scan QR Code', selected: false, badge: 0, onTap: () => push(const QRScannerScreen())),
-      (icon: Icons.notifications_none_rounded, label: 'Notifications', selected: false, badge: unread, onTap: () => push(const NotificationsScreen())),
-      (icon: Icons.person_outline, label: 'Profile', selected: tab == MainTab.profile.index, badge: 0, onTap: () => goTab(MainTab.profile)),
-      (icon: Icons.badge_outlined, label: 'Account Information', selected: false, badge: 0, onTap: () => push(const AccountInfoScreen())),
-      (icon: Icons.settings_outlined, label: 'Settings', selected: false, badge: 0, onTap: () => push(const SettingsScreen())),
-      (icon: Icons.help_outline, label: 'Help & Support', selected: false, badge: 0, onTap: () => push(const HelpScreen())),
+      (icon: Icons.home_rounded, label: tr('Home'), selected: tab == MainTab.home.index, badge: 0, onTap: () => goTab(MainTab.home)),
+      (icon: Icons.handyman_outlined, label: tr('Tools'), selected: tab == MainTab.tools.index, badge: 0, onTap: () => goTab(MainTab.tools)),
+      (icon: Icons.qr_code_scanner, label: tr('Scan QR Code'), selected: false, badge: 0, onTap: () => push(const QRScannerScreen())),
+      (icon: Icons.notifications_none_rounded, label: tr('Notifications'), selected: false, badge: unread, onTap: () => push(const NotificationsScreen())),
+      (icon: Icons.person_outline, label: tr('Profile'), selected: tab == MainTab.profile.index, badge: 0, onTap: () => goTab(MainTab.profile)),
+      (icon: Icons.badge_outlined, label: tr('Account Information'), selected: false, badge: 0, onTap: () => push(const AccountInfoScreen())),
+      (icon: Icons.settings_outlined, label: tr('Settings'), selected: false, badge: 0, onTap: () => push(const SettingsScreen())),
+      (icon: Icons.help_outline, label: tr('Help & Support'), selected: false, badge: 0, onTap: () => push(const HelpScreen())),
     ];
 
     return Drawer(
@@ -82,7 +83,7 @@ class AppDrawer extends ConsumerWidget {
                     ],
                   ),
                 ),
-                Positioned(top: 0, right: 0, child: IconButton(tooltip: 'Close', icon: Icon(Icons.close, color: AppTheme.textLight), onPressed: close)),
+                Positioned(top: 0, right: 0, child: IconButton(tooltip: tr('Close'), icon: Icon(Icons.close, color: AppTheme.textLight), onPressed: close)),
               ],
             ),
             ),
@@ -96,7 +97,7 @@ class AppDrawer extends ConsumerWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                      Text(tr(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                       Text(user?.email ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
                     ]),
                   ),
@@ -122,14 +123,14 @@ class AppDrawer extends ConsumerWidget {
                             child: Row(children: [
                               Icon(i.icon, size: 24, color: i.selected ? accentOf(context) : AppTheme.textDark),
                               const SizedBox(width: 16),
-                              Expanded(child: Text(i.label, style: TextStyle(fontSize: 16.5, fontWeight: i.selected ? FontWeight.w800 : FontWeight.w600, color: i.selected ? accentOf(context) : AppTheme.textDark))),
+                              Expanded(child: Text(tr(i.label), style: TextStyle(fontSize: 16.5, fontWeight: i.selected ? FontWeight.w800 : FontWeight.w600, color: i.selected ? accentOf(context) : AppTheme.textDark))),
                               if (i.badge > 0)
                                 Container(
                                   constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                                   padding: const EdgeInsets.symmetric(horizontal: 7),
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
-                                  child: Text(i.badge > 99 ? '99+' : '${i.badge}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                                  child: Text(tr(i.badge > 99 ? '99+' : '${i.badge}'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
                                 ),
                             ]),
                           ),
@@ -148,12 +149,12 @@ class AppDrawer extends ConsumerWidget {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(14),
                   onTap: () => confirmSignOut(context, ref),
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                     child: Row(children: [
                       Icon(Icons.logout, color: Color(0xFFEF4444)),
                       SizedBox(width: 16),
-                      Text('Logout', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: Color(0xFFEF4444))),
+                      Text(tr('Logout'), style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: Color(0xFFEF4444))),
                     ]),
                   ),
                 ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen;
+import 'package:neurodesk/core/i18n.dart';
 
 /// This build's version: keep in step with `version:` in pubspec.yaml.
 const appVersion = '1.0.0';
@@ -21,14 +22,14 @@ class AboutScreen extends StatelessWidget {
       (Icons.code, 'Open Source Licenses', () => showLicensePage(context: context, applicationName: 'NeuroDesk AI', applicationVersion: '$appVersion ($appBuild)')),
     ];
     return SubScreen(
-      title: 'About NeuroDesk AI',
+      title: tr('About NeuroDesk AI'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           Center(child: Image.asset('assets/images/app_logo.png', height: 72, errorBuilder: (_, __, ___) => Icon(Icons.memory, size: 72, color: accentOf(context)))),
           const SizedBox(height: 12),
-          Center(child: Text('NeuroDesk AI', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
-          Center(child: Text('Think. Command. Done.', style: TextStyle(color: AppTheme.textLight))),
+          Center(child: Text(tr('NeuroDesk AI'), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+          Center(child: Text(tr('Think. Command. Done.'), style: TextStyle(color: AppTheme.textLight))),
           const SizedBox(height: 20),
           SoftCard(
             child: Column(children: [
@@ -46,21 +47,21 @@ class AboutScreen extends StatelessWidget {
                 child: Row(children: [
                   Icon(t.$1, color: accentOf(context)),
                   const SizedBox(width: 14),
-                  Expanded(child: Text(t.$2, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark))),
+                  Expanded(child: Text(tr(t.$2), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark))),
                   Icon(Icons.chevron_right, color: AppTheme.textLight),
                 ]),
               ),
             ),
           const SizedBox(height: 20),
-          Center(child: Text('© 2026 NeuroDesk AI', style: TextStyle(color: AppTheme.textLight, fontSize: 13))),
+          Center(child: Text(tr('© 2026 NeuroDesk AI'), style: TextStyle(color: AppTheme.textLight, fontSize: 13))),
         ],
       ),
     );
   }
 
   Widget _kv(String k, String v) => Row(children: [
-        Expanded(child: Text(k, style: TextStyle(fontSize: 16, color: AppTheme.textDark, fontWeight: FontWeight.w600))),
-        Text(v, style: TextStyle(fontSize: 15, color: AppTheme.textLight)),
+        Expanded(child: Text(tr(k), style: TextStyle(fontSize: 16, color: AppTheme.textDark, fontWeight: FontWeight.w600))),
+        Text(tr(v), style: TextStyle(fontSize: 15, color: AppTheme.textLight)),
       ]);
 }
 
@@ -77,9 +78,10 @@ class _TextPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(22, 8, 22, 30),
           children: [
             for (final s in sections) ...[
-              Text(s.$1, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+              Text(tr(s.$1), style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
               const SizedBox(height: 6),
-              Text(s.$2, style: TextStyle(fontSize: 14.5, height: 1.5, color: AppTheme.textLight)),
+              // line by line, so each bullet of a list is translated on its own
+              Text(s.$2.split('\n').map(tr).join('\n'), style: TextStyle(fontSize: 14.5, height: 1.5, color: AppTheme.textLight)),
               const SizedBox(height: 18),
             ],
           ],

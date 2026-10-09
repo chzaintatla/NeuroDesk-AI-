@@ -7,6 +7,7 @@ import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// "Forgot password" in three steps: email a code -> enter the code -> choose a new password.
 class ForgotPasswordScreen extends StatefulWidget {
@@ -117,7 +118,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         'new_password': _password.text,
       });
       if (!mounted) return;
-      showStatusSnackBar(context, 'Password updated. Please sign in with your new password.');
+      showStatusSnackBar(context, tr('Password updated. Please sign in with your new password.'));
       Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
     } catch (e) {
       if (mounted) _fail(_errorOf(e));
@@ -169,9 +170,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  Text(titles[_step], style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 30)),
+                  Text(tr(titles[_step]), style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 30)),
                   const SizedBox(height: 8),
-                  Text(subtitles[_step], style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 15)),
+                  Text(tr(subtitles[_step]), style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 15)),
                   const SizedBox(height: 28),
                   ..._stepBody(),
                 ],
@@ -187,12 +188,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     switch (_step) {
       case 0:
         return [
-          const Text('Email', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+          Text(tr('Email'), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
           const SizedBox(height: 8),
           TextFormField(
             controller: _email,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(hintText: 'you@example.com', prefixIcon: Icon(Icons.email_outlined)),
+            decoration: InputDecoration(hintText: tr('you@example.com'), prefixIcon: Icon(Icons.email_outlined)),
           ),
           const SizedBox(height: 28),
           _primary('Send Code', _sendCode),
@@ -208,7 +209,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               textAlign: TextAlign.center,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               style: const TextStyle(fontSize: 28, letterSpacing: 10, fontWeight: FontWeight.w700),
-              decoration: const InputDecoration(counterText: '', hintText: '000000'),
+              decoration: InputDecoration(counterText: '', hintText: tr('000000')),
             ),
           ),
           const SizedBox(height: 24),
@@ -217,7 +218,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           Center(
             child: TextButton(
               onPressed: (_resendIn > 0 || _busy) ? null : () => _sendCode(resend: true),
-              child: Text(_resendIn > 0 ? 'Resend code in ${_resendIn}s' : "Didn't get a code? Resend"),
+              child: Text(tr(_resendIn > 0 ? 'Resend code in ${_resendIn}s' : "Didn't get a code? Resend")),
             ),
           ),
         ];
@@ -231,7 +232,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 obscureText: _obscure,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'New password',
+                  hintText: tr('New password'),
                   prefixIcon: const Icon(Icons.lock_outline),
                   suffixIcon: IconButton(
                     icon: Icon(_obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined),
@@ -244,7 +245,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 controller: _confirm,
                 obscureText: _obscure,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(hintText: 'Confirm new password', prefixIcon: Icon(Icons.lock_outline)),
+                decoration: InputDecoration(hintText: tr('Confirm new password'), prefixIcon: Icon(Icons.lock_outline)),
               ),
             ]),
           ),
@@ -275,7 +276,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               : const Icon(Icons.radio_button_unchecked, key: ValueKey('n'), size: 18, color: Color(0xFF9CA3AF)),
         ),
         const SizedBox(width: 10),
-        Flexible(child: Text(text, style: TextStyle(color: met ? AppTheme.textDark : AppTheme.textLight, fontSize: 13.5))),
+        Flexible(child: Text(tr(text), style: TextStyle(color: met ? AppTheme.textDark : AppTheme.textLight, fontSize: 13.5))),
       ]),
     );
   }

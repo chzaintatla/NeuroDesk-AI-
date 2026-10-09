@@ -8,6 +8,7 @@ import 'package:neurodesk/features/auth/views/onboarding_screen.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
 import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -109,7 +110,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 const SizedBox(height: 8),
                 FadeSlideIn(
                   delay: const Duration(milliseconds: 520),
-                  child: const Text('Your AI-Powered Desktop Assistant', style: TextStyle(color: Color(0xFFD8D4FF), fontSize: 16)),
+                  child: Text(tr('Your AI-Powered Desktop Assistant'), style: TextStyle(color: Color(0xFFD8D4FF), fontSize: 16)),
                 ),
                 const Spacer(),
                 TweenAnimationBuilder<double>(

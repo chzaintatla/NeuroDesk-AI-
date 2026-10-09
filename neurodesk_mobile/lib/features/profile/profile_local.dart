@@ -12,6 +12,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// The user's picture and one-line bio. A photo is kept on this phone and uploaded to the account
 /// ([remoteUrl] is the server's copy), so it also shows on other phones; presets and the bio stay local.
@@ -175,7 +176,7 @@ class AvatarView extends ConsumerWidget {
         height: size,
         alignment: Alignment.center,
         decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.brandGradient),
-        child: Text(initial, style: TextStyle(color: Colors.white, fontSize: size * 0.45, fontWeight: FontWeight.w800)),
+        child: Text(tr(initial), style: TextStyle(color: Colors.white, fontSize: size * 0.45, fontWeight: FontWeight.w800)),
       );
 }
 
@@ -205,7 +206,7 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref) async {
             cropStyle: CropStyle.circle,
             lockAspectRatio: true,
           ),
-          IOSUiSettings(title: 'Crop picture', cropStyle: CropStyle.circle, aspectRatioLockEnabled: true, resetAspectRatioEnabled: false),
+          IOSUiSettings(title: tr('Crop picture'), cropStyle: CropStyle.circle, aspectRatioLockEnabled: true, resetAspectRatioEnabled: false),
         ],
       );
       if (cropped == null) return; // cancelled: nothing changes
@@ -216,7 +217,7 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref) async {
         showStatusSnackBar(context, error ?? 'Profile picture updated.', kind: error == null ? StatusKind.success : StatusKind.failed);
       }
     } catch (_) {
-      if (context.mounted) showStatusSnackBar(context, 'Could not use that picture.', kind: StatusKind.failed);
+      if (context.mounted) showStatusSnackBar(context, tr('Could not use that picture.'), kind: StatusKind.failed);
     }
   }
 
@@ -231,12 +232,12 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref) async {
           children: [
             Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
             const SizedBox(height: 16),
-            Text('Profile picture', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+            Text(tr('Profile picture'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
             const SizedBox(height: 12),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: GradientIcon(icon: Icons.photo_camera, colors: const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], size: 42),
-              title: const Text('Take a photo', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: Text(tr('Take a photo'), style: TextStyle(fontWeight: FontWeight.w600)),
               onTap: () {
                 Navigator.pop(ctx);
                 pick(ImageSource.camera);
@@ -245,14 +246,14 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref) async {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: GradientIcon(icon: Icons.photo_library, colors: const [Color(0xFFF472B6), Color(0xFFDB2777)], size: 42),
-              title: const Text('Choose from gallery', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: Text(tr('Choose from gallery'), style: TextStyle(fontWeight: FontWeight.w600)),
               onTap: () {
                 Navigator.pop(ctx);
                 pick(ImageSource.gallery);
               },
             ),
             const SizedBox(height: 6),
-            Text('Or pick one', style: TextStyle(color: AppTheme.textLight, fontWeight: FontWeight.w600)),
+            Text(tr('Or pick one'), style: TextStyle(color: AppTheme.textLight, fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
             AvatarPresetRow(onPicked: (i) {
               controller.setPreset(i);
@@ -265,7 +266,7 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref) async {
                 Navigator.pop(ctx);
               },
               icon: const Icon(Icons.delete_outline, color: Colors.red),
-              label: const Text('Remove picture', style: TextStyle(color: Colors.red)),
+              label: Text(tr('Remove picture'), style: TextStyle(color: Colors.red)),
             ),
           ],
         ),

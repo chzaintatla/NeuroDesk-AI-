@@ -9,6 +9,7 @@ import 'package:neurodesk/core/widgets/success_burst.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show GradientButton;
 import 'package:neurodesk/features/tools/services/device_actions.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// "1 min 24 sec", "5 sec".
 String formatDuration(Duration d) {
@@ -34,7 +35,7 @@ Future<void> runTaskAgain(BuildContext context, String command, {bool replace = 
   final deviceId = await pairedDeviceId();
   if (!context.mounted) return;
   if (deviceId == null) {
-    showStatusSnackBar(context, 'Pair your PC first.', kind: StatusKind.failed);
+    showStatusSnackBar(context, tr('Pair your PC first.'), kind: StatusKind.failed);
     return;
   }
   try {
@@ -138,7 +139,7 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
     try {
       await apiClient.post('/commands/${widget.commandId}/cancel', body: {});
       if (mounted) {
-        showStatusSnackBar(context, 'Task cancelled.');
+        showStatusSnackBar(context, tr('Task cancelled.'));
         Navigator.of(context).pop();
       }
     } catch (e) {
@@ -161,13 +162,13 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
             padding: const EdgeInsets.fromLTRB(26, 12, 26, 24),
             child: Column(
               children: [
-                Align(alignment: Alignment.centerLeft, child: IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Back (the task keeps running)', onPressed: () => Navigator.of(context).pop())),
+                Align(alignment: Alignment.centerLeft, child: IconButton(icon: const Icon(Icons.arrow_back), tooltip: tr('Back (the task keeps running)'), onPressed: () => Navigator.of(context).pop())),
                 const SizedBox(height: 4),
                 RobotRing(size: MediaQuery.of(context).size.height < 700 ? 150 : 200, spinning: !waiting),
                 const SizedBox(height: 20),
-                Text('Executing Task', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                Text(tr('Executing Task'), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                 const SizedBox(height: 8),
-                Text(subtitle, textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.4, color: AppTheme.textLight)),
+                Text(tr(subtitle), textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.4, color: AppTheme.textLight)),
                 const SizedBox(height: 24),
                 Expanded(
                   child: ListView(
@@ -207,7 +208,7 @@ class _ExecutionScreenState extends State<ExecutionScreen> {
                     ),
                     child: _cancelling
                         ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                        : const Text('Cancel Task', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                        : Text(tr('Cancel Task'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                   ),
                 ),
               ],
@@ -252,7 +253,7 @@ class _StepRow extends StatelessWidget {
             child: AnimatedDefaultTextStyle(
               duration: kAnimFast,
               style: DefaultTextStyle.of(context).style.copyWith(fontSize: 17, fontWeight: active ? FontWeight.w700 : FontWeight.w500, color: state == _StepState.todo ? AppTheme.textLight : AppTheme.textDark),
-              child: Text(label),
+              child: Text(tr(label)),
             ),
           ),
         ],
@@ -307,10 +308,10 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.cloud_off, size: 52, color: AppTheme.textLight),
                       const SizedBox(height: 12),
-                      Text('Could not load this task.', style: TextStyle(color: AppTheme.textLight)),
+                      Text(tr('Could not load this task.'), style: TextStyle(color: AppTheme.textLight)),
                       const SizedBox(height: 12),
-                      OutlinedButton(onPressed: () => setState(() => _future = _load()), child: const Text('Try again')),
-                      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                      OutlinedButton(onPressed: () => setState(() => _future = _load()), child: Text(tr('Try again'))),
+                      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Close'))),
                     ]),
                   ),
                 );
@@ -345,7 +346,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                             const SizedBox(height: 24),
                             SuccessBurst(failed: !ok),
                             const SizedBox(height: 6),
-                            FadeSlideIn(delay: const Duration(milliseconds: 200), child: Text(ok ? 'Task Completed!' : 'Task ${label}', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                            FadeSlideIn(delay: const Duration(milliseconds: 200), child: Text(tr(ok ? 'Task Completed!' : 'Task ${label}'), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
                             const SizedBox(height: 8),
                             Text(ok ? 'Your task has been executed successfully.' : (output.isEmpty ? 'Your task did not finish.' : output.split('\n').first), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.4, color: AppTheme.textLight)),
                             const SizedBox(height: 22),
@@ -356,7 +357,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                                 child: Column(children: [
                                   row('Task', Text(_cmd ?? 'Task #${widget.commandId}', maxLines: 3, overflow: TextOverflow.ellipsis, style: value())),
                                   if (start != null && end != null) row('Duration', Text(formatDuration(end.difference(start)), style: value())),
-                                  row('Status', Text(label, style: value().copyWith(color: color))),
+                                  row('Status', Text(tr(label), style: value().copyWith(color: color))),
                                   if ((end ?? start) != null) row('Time', Text(DateFormat('MMM d, yyyy, h:mm a').format((end ?? start)!), style: value())),
                                 ]),
                               ),
@@ -367,7 +368,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                                 delay: const Duration(milliseconds: 420),
                                 child: SoftCard(
                                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                    Text('Steps', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textDark)),
+                                    Text(tr('Steps'), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textDark)),
                                     const SizedBox(height: 8),
                                     for (final e in events)
                                       Padding(
@@ -388,12 +389,12 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                               SoftCard(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   Row(children: [
-                                    Text('Result', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textDark)),
+                                    Text(tr('Result'), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.textDark)),
                                     const Spacer(),
                                     InkWell(
                                       onTap: () async {
                                         await Clipboard.setData(ClipboardData(text: output));
-                                        if (context.mounted) showStatusSnackBar(context, 'Copied');
+                                        if (context.mounted) showStatusSnackBar(context, tr('Copied'));
                                       },
                                       child: Icon(Icons.copy, size: 18, color: AppTheme.textLight),
                                     ),
@@ -408,7 +409,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    GradientButton(label: 'Done', arrow: false, onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst || r.settings.name == '/')),
+                    GradientButton(label: tr('Done'), arrow: false, onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst || r.settings.name == '/')),
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
@@ -416,7 +417,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                       child: OutlinedButton(
                         onPressed: _cmd == null ? null : () => runTaskAgain(context, _cmd!, replace: true),
                         style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-                        child: const Text('Run Again', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                        child: Text(tr('Run Again'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                       ),
                     ),
                   ],

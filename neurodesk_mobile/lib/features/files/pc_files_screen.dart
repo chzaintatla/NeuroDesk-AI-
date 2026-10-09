@@ -7,6 +7,7 @@ import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/files/file_viewer_screen.dart' show iconForFile;
 import 'package:neurodesk/features/tools/services/device_actions.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// One entry from the PC: a usual folder, a drive, a folder or a file.
 class PcEntry {
@@ -156,14 +157,14 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
             const SizedBox(height: 14),
-            Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-            Text(e.path, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+            Text(tr(e.name), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+            Text(tr(e.path), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
             const SizedBox(height: 8),
             if (e.isDir) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.folder_open),
-                title: const Text('Open'),
+                title: Text(tr('Open')),
                 onTap: () {
                   Navigator.pop(ctx);
                   _open(e.path);
@@ -173,8 +174,8 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.folder_zip_outlined),
-                  title: const Text('Zip and send to chat'),
-                  subtitle: const Text('Up to 100 MB once zipped'),
+                  title: Text(tr('Zip and send to chat')),
+                  subtitle: Text(tr('Up to 100 MB once zipped')),
                   onTap: () {
                     Navigator.pop(ctx);
                     ref.read(chatViewModelProvider.notifier).sendPcFolder(e.path);
@@ -185,8 +186,8 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.send_rounded),
-                title: const Text('Send to chat'),
-                subtitle: const Text('Then open it, or save it to your phone or gallery'),
+                title: Text(tr('Send to chat')),
+                subtitle: Text(tr('Then open it, or save it to your phone or gallery')),
                 onTap: () {
                   Navigator.pop(ctx);
                   ref.read(chatViewModelProvider.notifier).sendPcFile(e.path);
@@ -238,8 +239,8 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-                if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+                Text(tr(e.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
+                if (sub.isNotEmpty) Text(tr(sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
               ]),
             ),
             IconButton(icon: Icon(e.isDir ? Icons.more_vert : Icons.send_rounded, color: accentOf(context)), tooltip: e.isDir ? 'More' : 'Send to chat', onPressed: () => _actions(e)),
@@ -268,8 +269,8 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                   padding: const EdgeInsets.fromLTRB(6, 6, 16, 0),
                   child: Row(children: [
                     IconButton(icon: const Icon(Icons.arrow_back), onPressed: _back),
-                    Expanded(child: Text('PC Files', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
-                    IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _loading ? null : () => _open(_current, push: false)),
+                    Expanded(child: Text(tr('PC Files'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                    IconButton(tooltip: tr('Refresh'), icon: const Icon(Icons.refresh), onPressed: _loading ? null : () => _open(_current, push: false)),
                   ]),
                 ),
                 Padding(
@@ -290,11 +291,11 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 18),
                   child: Row(children: [
-                    ChoiceChip(label: const Text('Files'), selected: !_searchFolders, onSelected: (_) => setState(() => _searchFolders = false)),
+                    ChoiceChip(label: Text(tr('Files')), selected: !_searchFolders, onSelected: (_) => setState(() => _searchFolders = false)),
                     const SizedBox(width: 8),
-                    ChoiceChip(label: const Text('Folders'), selected: _searchFolders, onSelected: (_) => setState(() => _searchFolders = true)),
+                    ChoiceChip(label: Text(tr('Folders')), selected: _searchFolders, onSelected: (_) => setState(() => _searchFolders = true)),
                     const Spacer(),
-                    if (_results != null) TextButton(onPressed: () => setState(() => _results = null), child: const Text('Back to folders')),
+                    if (_results != null) TextButton(onPressed: () => setState(() => _results = null), child: Text(tr('Back to folders'))),
                   ]),
                 ),
                 if (_results == null)
@@ -312,7 +313,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                                 setState(() => _stack.removeRange(i, _stack.length));
                                 _open(crumbs[i].$2, push: false);
                               },
-                        child: Text(crumbs[i].$1, style: TextStyle(fontWeight: i == crumbs.length - 1 ? FontWeight.w800 : FontWeight.w500)),
+                        child: Text(tr(crumbs[i].$1), style: TextStyle(fontWeight: i == crumbs.length - 1 ? FontWeight.w800 : FontWeight.w500)),
                       ),
                     ),
                   ),
@@ -322,7 +323,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                           child: Column(mainAxisSize: MainAxisSize.min, children: [
                             const CircularProgressIndicator(),
                             const SizedBox(height: 12),
-                            Text(_results == null && _search.text.isEmpty ? 'Asking your PC...' : 'Searching your PC...', style: TextStyle(color: AppTheme.textLight)),
+                            Text(tr(_results == null && _search.text.isEmpty ? 'Asking your PC...' : 'Searching your PC...'), style: TextStyle(color: AppTheme.textLight)),
                           ]),
                         )
                       : _error != null
@@ -332,14 +333,14 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                                   Icon(Icons.cloud_off, size: 46, color: AppTheme.textLight),
                                   const SizedBox(height: 10),
-                                  Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
+                                  Text(tr(_error!), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
                                   const SizedBox(height: 10),
-                                  OutlinedButton(onPressed: () => _open(_current, push: false), child: const Text('Try again')),
+                                  OutlinedButton(onPressed: () => _open(_current, push: false), child: Text(tr('Try again'))),
                                 ]),
                               ),
                             )
                           : list.isEmpty
-                              ? Center(child: Text(_results != null ? 'Nothing found.' : 'This folder is empty.', style: TextStyle(color: AppTheme.textLight)))
+                              ? Center(child: Text(tr(_results != null ? 'Nothing found.' : 'This folder is empty.'), style: TextStyle(color: AppTheme.textLight)))
                               : RefreshIndicator(
                                   onRefresh: () => _open(_current, push: false),
                                   child: ListView.separated(

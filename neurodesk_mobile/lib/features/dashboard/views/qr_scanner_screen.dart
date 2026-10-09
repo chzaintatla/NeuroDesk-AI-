@@ -12,6 +12,7 @@ import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// A NeuroDesk pairing code (version 2) is JSON with a one-time pairing id and code and the server address.
 /// It carries no login token or permanent secret. Older codes (a bare device_id) are not accepted.
@@ -76,7 +77,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     _timeout = Timer(_scanWindow, () {
       if (!mounted || !_scanning) return;
       setState(() => _scanning = false);
-      showStatusSnackBar(context, 'No QR code found. Hold your phone steady in front of the code on your PC and tap Scan again.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('No QR code found. Hold your phone steady in front of the code on your PC and tap Scan again.'), kind: StatusKind.failed);
     });
   }
 
@@ -124,7 +125,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         await api.post('/pairing/requests/$pairingId/reject');
         if (mounted) {
           setState(() => _connecting = false);
-          showStatusSnackBar(context, 'Pairing cancelled. Nothing was linked.', kind: StatusKind.failed);
+          showStatusSnackBar(context, tr('Pairing cancelled. Nothing was linked.'), kind: StatusKind.failed);
         }
         return;
       }
@@ -139,7 +140,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     } catch (_) {
       if (mounted) {
         setState(() => _connecting = false);
-        showStatusSnackBar(context, 'Pairing failed. Show a new QR code on the PC and try again.', kind: StatusKind.failed);
+        showStatusSnackBar(context, tr('Pairing failed. Show a new QR code on the PC and try again.'), kind: StatusKind.failed);
       }
     }
   }
@@ -150,12 +151,12 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.computer_rounded),
-        title: const Text('Link this PC?'),
+        title: Text(tr('Link this PC?')),
         content: Text('$name${os.isNotEmpty ? ' ($os)' : ''} will be controlled from this phone. '
             'Only approve a PC you own and are signed in to.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Approve')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(tr('Approve'))),
         ],
       ),
     );
@@ -173,7 +174,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _connecting = false);
-        showStatusSnackBar(context, 'The PC is linked, but the connection failed. Check your internet and try again.', kind: StatusKind.failed);
+        showStatusSnackBar(context, tr('The PC is linked, but the connection failed. Check your internet and try again.'), kind: StatusKind.failed);
       }
     }
   }
@@ -197,9 +198,9 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
             else ...[
               Icon(Icons.no_photography_outlined, size: 52, color: AppTheme.textLight),
               const SizedBox(height: 14),
-              Text('Camera access is needed to scan the QR code', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark, fontSize: 16)),
+              Text(tr('Camera access is needed to scan the QR code'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark, fontSize: 16)),
               const SizedBox(height: 18),
-              ElevatedButton.icon(onPressed: _requestCamera, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Allow camera')),
+              ElevatedButton.icon(onPressed: _requestCamera, icon: const Icon(Icons.photo_camera_outlined), label: Text(tr('Allow camera'))),
             ],
           ],
         ),
@@ -220,7 +221,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                 padding: const EdgeInsets.fromLTRB(6, 6, 16, 4),
                 child: Row(children: [
                   IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).maybePop()),
-                  Text('Scan QR Code', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                  Text(tr('Scan QR Code'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                 ]),
               ),
               Expanded(
@@ -248,7 +249,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                                         opacity: _connecting ? 1 : 0,
                                         child: Container(
                                           color: Colors.black54,
-                                          child: const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(color: Colors.white), SizedBox(height: 12), Text('Connecting...', style: TextStyle(color: Colors.white, fontSize: 16))])),
+                                          child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(color: Colors.white), SizedBox(height: 12), Text(tr('Connecting...'), style: TextStyle(color: Colors.white, fontSize: 16))])),
                                         ),
                                       ),
                                     ],
@@ -266,9 +267,9 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                 child: SoftCard(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                   child: Column(children: [
-                    Text('Point your camera at a QR code', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                    Text(tr('Point your camera at a QR code'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                     const SizedBox(height: 6),
-                    Text('Open NeuroDesk on your PC, then tap Scan to connect this phone.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: AppTheme.textLight)),
+                    Text(tr('Open NeuroDesk on your PC, then tap Scan to connect this phone.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: AppTheme.textLight)),
                   ]),
                 ),
               ),

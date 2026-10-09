@@ -5,6 +5,7 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen;
 import 'package:neurodesk/features/tools/services/device_actions.dart' show errorMessageOf;
+import 'package:neurodesk/core/i18n.dart';
 
 const _browsers = {'chrome': 'Google Chrome', 'edge': 'Microsoft Edge', 'firefox': 'Firefox', 'brave': 'Brave'};
 
@@ -63,8 +64,8 @@ class _DefaultsScreenState extends State<DefaultsScreen> {
           child: Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-                Text(subtitle, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+                Text(tr(title), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
+                Text(tr(subtitle), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
               ]),
             ),
             trailing,
@@ -79,25 +80,25 @@ class _DefaultsScreenState extends State<DefaultsScreen> {
   Widget build(BuildContext context) {
     final p = _prefs;
     return SubScreen(
-      title: 'Defaults',
+      title: tr('Defaults'),
       child: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           children: [
-            Text('Set these and NeuroDesk stops asking which browser, profile or PC to use. Choose "Ask me" to be asked again.',
+            Text(tr('Set these and NeuroDesk stops asking which browser, profile or PC to use. Choose "Ask me" to be asked again.'),
                 style: TextStyle(color: AppTheme.textLight, height: 1.4)),
             const SizedBox(height: 14),
             if (_error != null)
-              Column(children: [Text(_error!, style: TextStyle(color: AppTheme.textLight)), TextButton(onPressed: _load, child: const Text('Try again'))]),
+              Column(children: [Text(tr(_error!), style: TextStyle(color: AppTheme.textLight)), TextButton(onPressed: _load, child: Text(tr('Try again')))]),
             if (p == null && _error == null) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
             if (p != null) ...[
               _row('Browser', 'Used for websites, searches and email', _busyOr('preferred_browser', DropdownButton<String?>(
                 value: p['preferred_browser'] as String?,
                 underline: const SizedBox.shrink(),
                 items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('Ask me')),
-                  for (final b in _browsers.entries) DropdownMenuItem(value: b.key, child: Text(b.value)),
+                  DropdownMenuItem<String?>(value: null, child: Text(tr('Ask me'))),
+                  for (final b in _browsers.entries) DropdownMenuItem(value: b.key, child: Text(tr(b.value))),
                 ],
                 onChanged: (v) => _set('preferred_browser', v),
               ))),
@@ -105,13 +106,13 @@ class _DefaultsScreenState extends State<DefaultsScreen> {
                 if (p['preferred_profile:$b'] != null)
                   _row('${_browsers[b]} profile', '${p['preferred_profile:$b']}', _busyOr('preferred_profile:$b', TextButton(
                     onPressed: () => _set('preferred_profile:$b', null),
-                    child: const Text('Ask me again'),
+                    child: Text(tr('Ask me again')),
                   ))),
               _row('PC', 'Used when you have more than one PC', _busyOr('preferred_device', DropdownButton<String?>(
                 value: _devices.any((d) => '${d['id']}' == p['preferred_device']) ? p['preferred_device'] as String? : null,
                 underline: const SizedBox.shrink(),
                 items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('Ask me')),
+                  DropdownMenuItem<String?>(value: null, child: Text(tr('Ask me'))),
                   for (final d in _devices) DropdownMenuItem(value: '${d['id']}', child: Text('${d['device_name'] ?? 'PC'}')),
                 ],
                 onChanged: (v) => _set('preferred_device', v),

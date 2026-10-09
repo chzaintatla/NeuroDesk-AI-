@@ -5,17 +5,18 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/auth/viewmodels/auth_viewmodel.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
 import 'package:neurodesk/features/profile/profile_local.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 /// Asks first, then signs out, forgets the pairing and the local profile, and returns to sign-in.
 Future<void> confirmSignOut(BuildContext context, WidgetRef ref) async {
   final confirm = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Sign out'),
-      content: const Text('Are you sure you want to sign out?'),
+      title: Text(tr('Sign out')),
+      content: Text(tr('Are you sure you want to sign out?')),
       actions: [
-        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text('Cancel', style: TextStyle(color: AppTheme.textLight))),
-        ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: const Text('Sign out')),
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('Cancel'), style: TextStyle(color: AppTheme.textLight))),
+        ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), style: ElevatedButton.styleFrom(backgroundColor: Colors.red), child: Text(tr('Sign out'))),
       ],
     ),
   );

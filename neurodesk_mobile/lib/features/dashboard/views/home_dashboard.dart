@@ -21,11 +21,13 @@ import 'package:neurodesk/features/tools/views/apps_screen.dart';
 import 'package:neurodesk/features/files/pc_files_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
+import 'package:neurodesk/core/i18n.dart';
 
 String _ago(String createdAt) {
   final d = DateTime.tryParse(createdAt.endsWith('Z') ? createdAt : '${createdAt}Z')?.toLocal();
   if (d == null) return '';
   final diff = DateTime.now().difference(d);
+  if (lang == 'ur') return ago(diff);
   if (diff.inMinutes < 1) return 'just now';
   if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
   if (diff.inHours < 24) return '${diff.inHours} hour${diff.inHours == 1 ? '' : 's'} ago';
@@ -86,10 +88,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                    Text(tr(name), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                     Text('$os · ${pc.label}', style: TextStyle(color: pc.color, fontWeight: FontWeight.w600)),
-                    if (pc.locked) Text('Unlock the PC to run tasks; they wait until then.', style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
-                    if (pc.lastSeenText.isNotEmpty) Text(pc.lastSeenText, style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
+                    if (pc.locked) Text(tr('Unlock the PC to run tasks; they wait until then.'), style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
+                    if (pc.lastSeenText.isNotEmpty) Text(tr(pc.lastSeenText), style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
                   ]),
                 ),
               ]),
@@ -101,7 +103,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DesktopPairingScreen()));
                 },
                 icon: const Icon(Icons.devices),
-                label: const Text('My Devices'),
+                label: Text(tr('My Devices')),
               ),
               const SizedBox(height: 10),
               ElevatedButton.icon(
@@ -111,7 +113,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QRScannerScreen()));
                 },
                 icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('Scan QR to pair'),
+                label: Text(tr('Scan QR to pair')),
               ),
               if (deviceId != null) ...[
                 const SizedBox(height: 10),
@@ -122,7 +124,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                     confirmEmergencyStop(context, deviceId);
                   },
                   icon: const Icon(Icons.stop_circle_outlined),
-                  label: const Text('Emergency Stop'),
+                  label: Text(tr('Emergency Stop')),
                 ),
               ],
             ],
@@ -189,7 +191,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                       Builder(
                         builder: (context) => Container(
                           decoration: BoxDecoration(color: AppTheme.surface.withOpacity(0.85), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
-                          child: IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu_rounded, size: 26), onPressed: () => Scaffold.of(context).openDrawer()),
+                          child: IconButton(tooltip: tr('Menu'), icon: const Icon(Icons.menu_rounded, size: 26), onPressed: () => Scaffold.of(context).openDrawer()),
                         ),
                       ),
                       const Spacer(),
@@ -215,7 +217,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                                 padding: const EdgeInsets.symmetric(horizontal: 4),
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(9)),
-                                child: Text(unread > 9 ? '9+' : '$unread', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                child: Text(tr(unread > 9 ? '9+' : '$unread'), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
                               ),
                             ),
                           ),
@@ -231,9 +233,9 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('$greeting 👋${first.isEmpty ? '' : '\n$first'}', style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                            Text('${tr(greeting)} 👋${first.isEmpty ? '' : '\n$first'}', style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                             const SizedBox(height: 6),
-                            Text('Ready to automate your day?', style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
+                            Text(tr('Ready to automate your day?'), style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
                             const SizedBox(height: 10),
                             GestureDetector(
                               onTap: () => _openDesktopSheet(context, deviceId, pc, deviceName, deviceOs),
@@ -243,7 +245,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                                   Icon(Icons.circle, size: 9, color: pc.color),
                                   const SizedBox(width: 6),
-                                  Flexible(child: Text(deviceId == null ? 'No PC paired' : '$deviceName · ${pc.label}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pc.color))),
+                                  Flexible(child: Text(tr(deviceId == null ? 'No PC paired' : '$deviceName · ${pc.label}'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pc.color))),
                                   const SizedBox(width: 4),
                                   Icon(Icons.keyboard_arrow_down, size: 16, color: AppTheme.textLight),
                                 ]),
@@ -273,7 +275,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                           onSubmitted: (_) => _ask(),
                           style: TextStyle(color: AppTheme.textDark),
                           decoration: InputDecoration(
-                            hintText: 'Ask anything...',
+                            hintText: tr('Ask anything...'),
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
@@ -303,7 +305,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                     crossAxisCount: 3,
                     mainAxisSpacing: 14,
                     crossAxisSpacing: 14,
-                    childAspectRatio: 0.88,
+                    childAspectRatio: MediaQuery.sizeOf(context).width < 360 ? 0.7 : 0.88, // taller tiles on narrow phones
                     children: [
                       for (var i = 0; i < tiles.length; i++)
                         FadeSlideIn.stagger(
@@ -332,7 +334,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                                         child: Icon(tiles[i].icon, color: Colors.white, size: 28),
                                       ),
                                       const SizedBox(height: 10),
-                                      Text(tiles[i].label, textAlign: TextAlign.center, maxLines: 2, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textDark, height: 1.2)),
+                                      Text(tr(tiles[i].label), textAlign: TextAlign.center, maxLines: 2, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textDark, height: 1.2)),
                                     ],
                                   ),
                                 ),
@@ -346,11 +348,11 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Recent Tasks', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                      Text(tr('Recent Tasks'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
                       GestureDetector(
                         onTap: () => ref.read(mainTabProvider.notifier).go(MainTab.history),
                         child: Row(children: [
-                          Text('See all', style: TextStyle(color: dark ? const Color(0xFFB9A6FF) : AppTheme.primaryBlue, fontWeight: FontWeight.w700)),
+                          Text(tr('See all'), style: TextStyle(color: dark ? const Color(0xFFB9A6FF) : AppTheme.primaryBlue, fontWeight: FontWeight.w700)),
                           Icon(Icons.chevron_right, size: 18, color: dark ? const Color(0xFFB9A6FF) : AppTheme.primaryBlue),
                         ]),
                       ),
@@ -361,10 +363,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                     decoration: BoxDecoration(color: AppTheme.surface.withOpacity(0.88), borderRadius: BorderRadius.circular(20), border: Border.all(color: AppTheme.border)),
                     child: historyState.when(
                       loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
-                      error: (e, s) => Padding(padding: const EdgeInsets.all(20), child: Center(child: Text('Could not load tasks', style: TextStyle(color: AppTheme.textLight)))),
+                      error: (e, s) => Padding(padding: const EdgeInsets.all(20), child: Center(child: Text(tr('Could not load tasks'), style: TextStyle(color: AppTheme.textLight)))),
                       data: (commands) {
                         if (commands.isEmpty) {
-                          return Padding(padding: const EdgeInsets.all(24), child: Center(child: Text('No recent tasks yet.', style: TextStyle(color: AppTheme.textLight))));
+                          return Padding(padding: const EdgeInsets.all(24), child: Center(child: Text(tr('No recent tasks yet.'), style: TextStyle(color: AppTheme.textLight))));
                         }
                         final recent = commands.take(3).toList();
                         return Column(children: [
@@ -395,10 +397,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                                 ? null
                                 : () {
                                     ref.read(historyViewModelProvider.notifier).sendCommand(deviceId, habit);
-                                    showStatusSnackBar(context, 'Sent to your PC.');
+                                    showStatusSnackBar(context, tr('Sent to your PC.'));
                                   },
                             style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
-                            child: const Text('Do it'),
+                            child: Text(tr('Do it')),
                           ),
                         ]),
                       );
@@ -437,7 +439,7 @@ class _TaskRow extends ConsumerWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(command.command, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark, height: 1.25)),
+              Text(tr(command.command), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark, height: 1.25)),
               const SizedBox(height: 2),
               Text('${look.label} · ${_ago(command.createdAt)}', style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
             ]),
@@ -449,12 +451,12 @@ class _TaskRow extends ConsumerWidget {
                 openTask(context, command);
               } else if (v == 'again' && deviceId != null) {
                 ref.read(historyViewModelProvider.notifier).sendCommand(deviceId!, command.command);
-                showStatusSnackBar(context, 'Sent to your PC.');
+                showStatusSnackBar(context, tr('Sent to your PC.'));
               }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'details', child: Text('View details')),
-              if (deviceId != null) const PopupMenuItem(value: 'again', child: Text('Run again')),
+              PopupMenuItem(value: 'details', child: Text(tr('View details'))),
+              if (deviceId != null) PopupMenuItem(value: 'again', child: Text(tr('Run again'))),
             ],
           ),
         ]),

@@ -7,6 +7,7 @@ import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show Gradient
 import 'package:neurodesk/features/profile/profile_local.dart';
 import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen;
+import 'package:neurodesk/core/i18n.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
@@ -59,10 +60,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
-      showStatusSnackBar(context, 'Profile saved.');
+      showStatusSnackBar(context, tr('Profile saved.'));
       Navigator.of(context).pop();
     } else {
-      showStatusSnackBar(context, 'Your picture and bio were saved, but the name could not be updated. Check your connection.', kind: StatusKind.failed);
+      showStatusSnackBar(context, tr('Your picture and bio were saved, but the name could not be updated. Check your connection.'), kind: StatusKind.failed);
     }
   }
 
@@ -71,7 +72,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final user = ref.watch(profileViewModelProvider).value;
     final dark = isDark(context);
     return SubScreen(
-      title: 'Edit Profile',
+      title: tr('Edit Profile'),
       child: Column(
         children: [
           Expanded(
@@ -130,7 +131,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   maxLength: 100,
                   textCapitalization: TextCapitalization.sentences,
                   style: TextStyle(color: AppTheme.textDark),
-                  decoration: InputDecoration(hintText: 'A line about you', fillColor: dark ? const Color(0xFF14123A) : Colors.white.withOpacity(0.9)),
+                  decoration: InputDecoration(hintText: tr('A line about you'), fillColor: dark ? const Color(0xFF14123A) : Colors.white.withOpacity(0.9)),
                 ),
                 const SizedBox(height: 8),
                 _label('Profile Image'),
@@ -152,12 +153,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
-            child: GradientButton(label: 'Save Changes', arrow: false, loading: _saving, onPressed: _save),
+            child: GradientButton(label: tr('Save Changes'), arrow: false, loading: _saving, onPressed: _save),
           ),
         ],
       ),
     );
   }
 
-  Widget _label(String t) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark)));
+  Widget _label(String t) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr(t), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark)));
 }
