@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.database.models import AIMemory, Command, Device, SystemInventory
+from app.database.models import AIMemory, Command, Device, SystemInventory, UserMemory
 from app.security.permission_service import category_for_plan, risk_for_plan
 from app.services import ai_service, learning_service
 
@@ -124,10 +124,20 @@ def build_context(db: Session, user_id: int, command: str = "") -> str:
         .all()
     )
 
+    # notes the user saved in Neuro Memory ("my project is in F:\Fyp", "use my Work profile for email")
+    notes = (
+        db.query(UserMemory)
+        .filter(UserMemory.user_id == user_id)
+        .order_by(UserMemory.id.desc())
+        .limit(10)
+        .all()
+    )
+
     lines = []
-    if memories:
+    if memories or notes:
         lines.append("Known facts about this user:")
         lines.extend(f"- {m.memory_content}" for m in reversed(memories))
+        lines.extend(f"- {(n.value or '')[:200]}" for n in reversed(notes) if n.value)
     if recent_commands:
         lines.append("Recent commands from this user (most recent last):")
         lines.extend(f"- {c.command}" for c in reversed(recent_commands))

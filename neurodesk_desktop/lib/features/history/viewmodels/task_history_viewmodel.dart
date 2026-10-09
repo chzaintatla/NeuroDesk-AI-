@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../chat/viewmodels/chat_viewmodel.dart' show parseServerTime;
 
 class CommandRecord {
   final int id;
@@ -14,7 +15,7 @@ class CommandRecord {
         id: json['id'] as int,
         command: json['command'] as String,
         status: json['status'] as String,
-        createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now(),
+        createdAt: parseServerTime(json['created_at'] as String?),
       );
 
   String get formattedTime {

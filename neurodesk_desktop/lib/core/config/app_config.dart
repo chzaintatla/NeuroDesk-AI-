@@ -6,6 +6,12 @@
 /// Defaults to the live NeuroDesk server. For a backend on this PC use
 /// --dart-define=BACKEND_URL=http://127.0.0.1:8001
 class AppConfig {
+  /// This build's version: keep in step with `version:` in pubspec.yaml (the installer uses the same number).
+  static const String appVersion = '1.0.0';
+
+  /// Where the project lives (source code, issues).
+  static const String projectUrl = 'https://github.com/chzaintatla/NeuroDesk-AI-';
+
   static const String backendUrl = String.fromEnvironment(
     'BACKEND_URL',
     defaultValue: 'https://neurodeskai-backend.onrender.com',

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../chat/viewmodels/chat_viewmodel.dart' show parseServerTime;
 
 class HabitRecord {
   final int id;
@@ -14,7 +15,7 @@ class HabitRecord {
         id: json['id'] as int? ?? 0,
         habit: json['habit'] as String,
         frequency: json['frequency'] as int? ?? 0,
-        lastUsed: DateTime.tryParse(json['last_used'] as String? ?? '') ?? DateTime.now(),
+        lastUsed: parseServerTime(json['last_used'] as String?),
       );
 }
 

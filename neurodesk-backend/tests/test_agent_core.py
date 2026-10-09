@@ -410,3 +410,9 @@ def test_file_from_the_pc_is_kept_on_the_result(client, auth, device, db, token,
     db.expire_all()
     meta = json.loads(db.query(Message).filter(Message.command_id == cmd["id"], Message.message_type == "result").first().meta)
     assert meta["file_id"] == "0123abcd-ef" and meta["file_name"] == "shot.png"
+
+
+def test_saved_notes_reach_the_planner(client, auth, db, user):
+    from app.agents.langchain_agent import build_context
+    client.post("/memory/store", json={"content": "My FYP project is in F:\\Fyp"}, headers=auth)
+    assert "F:\\Fyp" in build_context(db, user.id, "open my project")
