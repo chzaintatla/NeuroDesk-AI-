@@ -553,6 +553,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               _buildPermissionButtons(msg.taskOutput!)
             else if (msg.taskOutput!.contains('__file_id:'))
               _buildFileDownloadChip(msg.taskOutput!)
+            else if (_looksLikeMarkdown(msg.taskOutput!))
+              // summaries with numbered sources and links (email), formatted rather than shown as raw text
+              ChatMarkdown(msg.taskOutput!, color: AppTheme.textDark, copyLabel: tr('Copy'), copiedLabel: tr('Copied'))
             else
               Container(
                 width: double.infinity,
@@ -1107,3 +1110,5 @@ class _SelectionCardState extends State<SelectionCard> {
     );
   }
 }
+
+bool _looksLikeMarkdown(String text) => text.contains('**') || text.contains('](http') || RegExp(r'^\[\d+\] ', multiLine: true).hasMatch(text);

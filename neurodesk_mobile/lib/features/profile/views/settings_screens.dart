@@ -9,6 +9,7 @@ import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/profile/views/about_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart';
 import 'package:neurodesk/features/profile/views/defaults_screen.dart';
+import 'package:neurodesk/features/profile/views/email_accounts_screen.dart';
 
 /// App settings: the places that change how NeuroDesk behaves.
 class SettingsScreen extends ConsumerWidget {
@@ -21,6 +22,7 @@ class SettingsScreen extends ConsumerWidget {
       (Icons.tune_rounded, const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], 'Preferences', 'Theme and notifications', const PreferencesScreen()),
       (Icons.notifications_rounded, const [Color(0xFFFBBF24), Color(0xFFF59E0B)], 'Notification Preferences', 'Choose which alerts you get', const NotificationPrefsScreen()),
       (Icons.rule_rounded, const [Color(0xFF34D399), Color(0xFF059669)], 'Defaults', 'Browser, profiles, PC, screenshots', const DefaultsScreen()),
+      (Icons.mail_rounded, const [Color(0xFFF472B6), Color(0xFFDB2777)], 'Email accounts', 'Gmail open in your PC browsers', const EmailAccountsScreen()),
       (Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)], 'Language', supportedLanguages[i18nLang()] ?? 'English', const LanguageScreen()),
       (Icons.lock_rounded, const [Color(0xFF3B82F6), Color(0xFF2563EB)], 'Data & Privacy', 'What NeuroDesk may do, activity log', const DataPrivacyScreen()),
       (Icons.help_rounded, const [Color(0xFF60A5FA), Color(0xFF3B82F6)], 'Help & Support', 'Answers and diagnostics', const HelpScreen()),

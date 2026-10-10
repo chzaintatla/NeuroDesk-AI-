@@ -169,6 +169,17 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
           commandId: id,
           command: command,
         ));
+      } else if (((m['meta'] as Map?)?['options'] as List?)?.isNotEmpty == true && m['command_status'] == 'clarification_needed' && m['command_id'] is int) {
+        // a question still waiting for an answer (e.g. "Which email account?"): its buttons, as when it was asked
+        final options = ((m['meta'] as Map)['options'] as List).map((e) => e.toString()).toList();
+        out.add(ChatMessage(
+          text: content,
+          isUser: false,
+          timestamp: when,
+          isTask: true,
+          taskStatus: 'Clarify',
+          taskOutput: '__clarify:${jsonEncode({'commandId': m['command_id'], 'options': options, 'intent': 'saved'})}',
+        ));
       } else {
         out.add(ChatMessage(text: content, isUser: false, timestamp: when));
       }
@@ -367,7 +378,8 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       }
 
       // the same id on a retry: if the first try did reach the server, it is recognised and not run twice
-      final body = {'command': prompt, 'device_id': deviceId, 'source': 'mobile', 'conversation_id': ?conversationId, 'client_message_id': newClientMessageId()};
+      final body = {'command': prompt, 'device_id': deviceId, 'source': 'mobile', 'conversation_id': ?conversationId, 'client_message_id': newClientMessageId(),
+          'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes};
       Response response;
       try {
         response = await apiClient.post('/commands/send', body: body);

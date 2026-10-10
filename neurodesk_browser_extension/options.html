@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>NeuroDesk Browser Email</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; width: 340px; margin: 16px; color: #1f2937; }
+    h1 { font-size: 16px; margin: 0 0 8px; }
+    label { display: block; margin: 12px 0 4px; font-weight: 600; }
+    input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    button { margin-top: 14px; padding: 8px 14px; border: 0; border-radius: 6px; background: #4f46e5; color: #fff; cursor: pointer; }
+    #status { margin-top: 14px; padding: 8px; border-radius: 6px; background: #f1f5f9; }
+    .ok { color: #047857; } .bad { color: #b91c1c; }
+    p.note { color: #64748b; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>NeuroDesk Browser Email</h1>
+  <p class="note">Connects this browser profile to NeuroDesk on this PC, so NeuroDesk can read and reply to the Gmail
+    accounts open here when you ask it to. It never reads cookies or passwords, and it only works while NeuroDesk is
+    running on this PC.</p>
+  <label for="code">Pairing code (from the desktop app: Settings → Browser email)</label>
+  <input id="code" autocomplete="off" spellcheck="false">
+  <label for="label">Name for this profile (e.g. "Work", "Personal")</label>
+  <input id="label" maxlength="60">
+  <button id="save">Save and connect</button>
+  <div id="status">…</div>
+  <script src="options.js"></script>
+</body>
+</html>

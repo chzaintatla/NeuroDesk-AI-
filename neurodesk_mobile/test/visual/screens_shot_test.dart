@@ -32,6 +32,7 @@ import 'package:neurodesk/features/profile/views/settings_screens.dart';
 import 'package:neurodesk/features/profile/views/about_screen.dart';
 import 'package:neurodesk/features/profile/views/neuro_memory_screen.dart';
 import 'package:neurodesk/features/profile/views/defaults_screen.dart';
+import 'package:neurodesk/features/profile/views/email_accounts_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screens.dart';
 import 'package:neurodesk/core/i18n.dart' as i18n;
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -202,6 +203,7 @@ void main() {
     'about': () => const AboutScreen(),
     'neuro_memory': () => const NeuroMemoryScreen(),
     'defaults': () => const DefaultsScreen(),
+    'email_accounts': () => const EmailAccountsScreen(),
     'language': () => const LanguageScreen(),
     'privacy': () => const DataPrivacyScreen(),
     'help': () => const HelpScreen(),

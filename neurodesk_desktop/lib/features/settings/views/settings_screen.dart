@@ -16,6 +16,7 @@ import '../../../core/network/device_credential.dart';
 import '../../../core/network/websocket_service.dart';
 import '../../agent/services/agent_process_controller.dart';
 import '../../dashboard/views/dashboard_shell.dart' show confirmLogout;
+import 'browser_email_section.dart';
 
 const _sections = <(String, String, String)>[
   ('general', 'General', 'assets/images/settings.svg'),
@@ -23,6 +24,7 @@ const _sections = <(String, String, String)>[
   ('connection', 'Connection', 'assets/images/connection.svg'),
   ('permissions', 'Permissions', 'assets/images/security.svg'),
   ('defaults', 'Defaults', 'assets/images/automation.svg'),
+  ('email', 'Browser email', 'assets/images/connection.svg'),
   ('security', 'Security', 'assets/images/security.svg'),
   ('account', 'Account', 'assets/images/about.svg'),
   ('advanced', 'Advanced', 'assets/images/advanced.svg'),
@@ -65,6 +67,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       'connection' => const _ConnectionSection(),
       'permissions' => const _PermissionsSection(),
       'defaults' => const _DefaultsSection(),
+      'email' => const BrowserEmailSection(),
       'security' => const _SecuritySection(),
       'account' => const _AccountSection(),
       'advanced' => const _AdvancedSection(),

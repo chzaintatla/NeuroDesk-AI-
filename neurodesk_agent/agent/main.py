@@ -369,6 +369,70 @@ Register-ScheduledTask -TaskName "{req.name}" -Action $action -Trigger $trigger 
         return {"status": "error", "error": str(e)}
 
 
+# ─── Browser email (the NeuroDesk extension in Chrome / Edge profiles) ───────────────────────────
+from fastapi import WebSocket, WebSocketDisconnect  # noqa: E402
+from agent.services.mail_bridge import bridge, origin_allowed, pair_code  # noqa: E402
+
+_MAIL_OPS = {"list_gmail_tabs", "search", "thread", "reply"}
+
+
+@app.websocket("/ext")
+async def extension_socket(ws: WebSocket):
+    """The extension's connection. Refused unless it comes from an extension (not a web page), to the loopback
+    address, with the pairing code shown in the desktop app. The first message is a hello describing the profile."""
+    host = (ws.headers.get("host") or "").rsplit(":", 1)[0].lower()
+    if host not in ("127.0.0.1", "localhost") or not origin_allowed(ws.headers.get("origin")):
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    try:
+        hello = json.loads(await ws.receive_text())
+    except (ValueError, WebSocketDisconnect):
+        await ws.close(code=1008)
+        return
+    if not isinstance(hello, dict) or hello.get("type") != "hello" or hello.get("pair_code") != pair_code():
+        await ws.send_text(json.dumps({"type": "pair_failed", "error": "Wrong pairing code. Copy it from the NeuroDesk desktop app."}))
+        await ws.close(code=1008)
+        return
+    conn = await bridge.attach(ws, hello)
+    await ws.send_text(json.dumps({"type": "paired", "install_id": conn.install_id}))
+    try:
+        while True:
+            bridge.on_message(conn, await ws.receive_text())
+    except WebSocketDisconnect:
+        pass
+    finally:
+        bridge.detach(conn)
+
+
+@app.get("/mail/pair-code")
+def mail_pair_code(renew: bool = False):
+    return {"code": pair_code(renew)}
+
+
+@app.get("/mail/sessions")
+async def mail_sessions():
+    """Connected profiles and their open Gmail tabs (for the setup screen and for discovery)."""
+    return await bridge.discover()
+
+
+class MailRequest(BaseModel):
+    op: str
+    install_id: Optional[str] = None
+    args: dict = {}
+
+
+@app.post("/mail/request")
+async def mail_request(req: MailRequest):
+    if req.op == "discover":
+        return await bridge.discover()
+    if req.op not in _MAIL_OPS or not req.install_id:
+        raise HTTPException(status_code=400, detail="Unknown mail operation")
+    if stop_control.is_stopped():
+        return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    return await bridge.request(req.install_id, req.op, req.args)
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("agent.main:app", host="127.0.0.1", port=8002, reload=False)

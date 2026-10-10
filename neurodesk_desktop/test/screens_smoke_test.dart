@@ -59,7 +59,7 @@ Widget _app(String location, {required bool dark, required String lang}) {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({'device_id': 1, 'access_token': 'test'}));
 
-  const settingsSections = ['general', 'agent', 'connection', 'permissions', 'defaults', 'security', 'account', 'advanced'];
+  const settingsSections = ['general', 'agent', 'connection', 'permissions', 'defaults', 'email', 'security', 'account', 'advanced'];
   final locations = [..._routes.keys.where((r) => r != '/settings'), for (final s in settingsSections) '/settings?section=$s'];
 
   for (final size in const [Size(1400, 900), Size(760, 900)]) {

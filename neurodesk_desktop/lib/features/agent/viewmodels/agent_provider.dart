@@ -194,6 +194,13 @@ class AgentNotifier extends Notifier<AgentState> {
     final agentType = plan['agent_type'] as String? ?? 'powershell';
     final target = plan['target'] as String? ?? '';
 
+    // Email in a browser profile: the Python agent asks the NeuroDesk extension in that profile, which works in
+    // the open Gmail tab. The JSON answer goes back to the server as the task's output.
+    if (agentType == 'browser_mail') {
+      await _runBrowserMail(commandId, plan);
+      return;
+    }
+
     final Map<String, dynamic> commandPayload;
     switch (agentType) {
       case 'media_action':
@@ -343,6 +350,20 @@ class AgentNotifier extends Notifier<AgentState> {
       taskId: commandId.toString(),
     ));
     return true;
+  }
+
+  Future<void> _runBrowserMail(int commandId, Map<String, dynamic> plan) async {
+    try {
+      final res = await http
+          .post(Uri.parse('$_pythonAgentUrl/mail/request'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'op': plan['op'], 'install_id': plan['install_id'], 'args': plan['args'] ?? {}}))
+          .timeout(const Duration(seconds: 150));
+      final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
+      await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
+    } catch (e) {
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running ($e).'}));
+    }
   }
 
   Future<void> _reportStatus(int commandId, String status, String output, {int exitCode = 0}) async {

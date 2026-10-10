@@ -66,3 +66,16 @@ Behaviour:
 | Mobile `flutter analyze` / `flutter test` | No issues / **237 passed** (same new tests) |
 
 Not run: a real network drop against the live server with both apps open (manual check).
+
+## Phase 6 — 2026-10-11 (email: browser sessions + optional Google sign-in)
+
+| Suite | Result |
+|---|---|
+| Backend `pytest` | **91 passed** — 14 browser-email (two profiles / three accounts → choice card with server ids; choice reused; single verified account used; unverified never auto-chosen; nothing connected → setup text; local-day query for UTC+5; sources kept with thread ids and links; partial retrieval reported; reply needs "send it"; ambiguous target asks; unconfirmed send reported; expired session pauses without switching; account changed in tab refused; switching; sessions API has no cookies; auto policy only within allowed recipients; email permission still asked; results pushed live), 8 Google-mode (encrypted tokens, day boundaries, pagination complete/partial, 429 retry, revoked → reconnect, reply threading + Sent check, not-configured, OAuth state cannot log in) |
+| Python agent `pytest` | **12 passed** — bridge refuses web-page origin and wrong code, handshake, discovery keeps only safe fields, missing profile → session_unavailable, unknown op rejected |
+| Extension | `node --check` on all scripts, manifest parses |
+| Desktop `flutter analyze` / `flutter test` | No issues / **150 passed** (incl. Browser email settings in light/dark/en/ur/2 sizes) |
+| Mobile `flutter analyze` / `flutter test` | No issues / **243 passed** (incl. Email accounts screen) |
+| Migration 0003 on a version-0002 database (run twice) | tables + column added, second run no-op |
+
+Not run: the extension against real Gmail in Chrome/Edge; Google OAuth against Google.

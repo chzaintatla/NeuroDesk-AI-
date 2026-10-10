@@ -41,6 +41,7 @@ Name: "autostart"; Description: "Start the NeuroDesk agent when Windows starts (
 [Files]
 Source: "..\neurodesk_desktop\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\neurodesk_agent\dist\NeuroDeskAgent\*"; DestDir: "{app}\agent"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\neurodesk_browser_extension\*"; DestDir: "{app}\browser_extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Registry]
 ; HKLM Run = starts for every user at logon, inside that user's session (not as a

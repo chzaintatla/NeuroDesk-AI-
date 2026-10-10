@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "NeuroDesk Browser Email",
+  "version": "1.0.0",
+  "description": "Lets NeuroDesk on this PC read and reply to Gmail open in this browser profile, only when you ask it to in NeuroDesk.",
+  "permissions": ["tabs", "storage", "scripting", "alarms"],
+  "host_permissions": ["https://mail.google.com/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "NeuroDesk", "default_popup": "options.html" },
+  "options_page": "options.html"
+}

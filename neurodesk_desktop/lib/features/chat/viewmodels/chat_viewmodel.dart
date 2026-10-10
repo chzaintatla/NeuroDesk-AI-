@@ -352,7 +352,8 @@ class ChatViewModel extends Notifier<ChatState> {
         _remember(convId);
       }
       // the same id on a retry: if the first try did reach the server, it is recognised and not run twice
-      final body = {'command': text, 'device_id': deviceId, 'source': 'desktop', 'conversation_id': convId, 'client_message_id': newClientMessageId()};
+      final body = {'command': text, 'device_id': deviceId, 'source': 'desktop', 'conversation_id': convId, 'client_message_id': newClientMessageId(),
+          'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes};
       http.Response res;
       try {
         res = await apiClient.post('/commands/send', body: body).timeout(const Duration(seconds: 90));
