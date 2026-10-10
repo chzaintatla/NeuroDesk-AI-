@@ -29,3 +29,16 @@
 | Desktop `flutter build windows --debug` | Built (verifies the minimum-window-size native change) |
 
 Not run: the new Enter/Stop composer behaviour by hand in the real Windows app; the Stop button relies on the existing `POST /commands/{id}/cancel`, which marks the task cancelled and tells chat, but whether an already-running PC step is interrupted depends on the agent (covered by Emergency Stop).
+
+## Phase 3 — 2026-10-11
+
+| Suite | Result |
+|---|---|
+| Backend `pytest` | **62 passed** (4 new: migrations applied at version 0002; resent message returns the same task and saves one message; same id in another chat is separate; running task marked interrupted on PC disconnect) |
+| Migration on an old-style database (columns removed, upgrade run twice) | Columns added, second run a no-op |
+| Desktop `flutter analyze` / `flutter test` | No issues / **140 passed** |
+| Mobile `flutter analyze` / `flutter test` | No issues / **234 passed** (incl. new 30-day group case) |
+
+Design notes:
+- Duplicate protection: apps send `client_message_id`; the server looks for that user message in the same chat. Found with its task → that task is returned; found but still planning → 409, and the app waits for the socket result. Both apps retry once, with the same id, only on network errors/timeouts. There is no DB unique constraint, so two requests arriving within milliseconds could still both run; acceptable for a single user's retries.
+- Interrupted tasks are not re-run on reconnect (avoids doing something twice). If the PC later reports the result, it replaces "interrupted".

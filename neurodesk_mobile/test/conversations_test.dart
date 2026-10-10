@@ -196,6 +196,7 @@ void main() {
     expect(groupOf(DateTime(2026, 10, 7, 9), now: now), 'Today');
     expect(groupOf(DateTime(2026, 10, 6, 23), now: now), 'Yesterday');
     expect(groupOf(DateTime(2026, 10, 3), now: now), 'Previous 7 days');
+    expect(groupOf(DateTime(2026, 9, 20), now: now), 'Previous 30 days');
     expect(groupOf(DateTime(2026, 9, 1), now: now), 'Earlier');
     expect(groupOf(null, now: now), 'Earlier');
   });

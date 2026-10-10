@@ -749,4 +749,7 @@ const Map<String, String> urdu = {
   '⚠️ No desktop paired. Go to Dashboard → pair your desktop first.': '⚠️ کوئی ڈیسک ٹاپ نہیں جڑا۔ ڈیش بورڈ پر جا کر پہلے اپنا ڈیسک ٹاپ جوڑیں۔',
   'Copy': 'کاپی کریں',
   'Stop the running task': 'چلتا ہوا کام روکیں',
+  'Previous 30 days': 'پچھلے 30 دن',
+  'Interrupted': 'رک گیا',
+  'This message is already being handled': 'یہ پیغام پہلے ہی سنبھالا جا رہا ہے',
 };

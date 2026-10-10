@@ -402,4 +402,6 @@ const Map<String, String> urdu = {
   'Stop the running task': 'چلتا ہوا کام روکیں',
   'Enter to send · Shift+Enter for a new line': 'بھیجنے کے لیے Enter · نئی لائن کے لیے Shift+Enter',
   'Could not stop the task: {e}': 'کام نہیں روکا جا سکا: {e}',
+  'Previous 30 Days': 'پچھلے 30 دن',
+  'Interrupted': 'رک گیا',
 };

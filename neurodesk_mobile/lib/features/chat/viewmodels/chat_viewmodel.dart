@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
@@ -49,6 +50,8 @@ class ChatMessage {
 /// Server status ("completed") -> the label shown on a task card ("Completed").
 String taskStatusLabel(String status) {
   switch (status.toLowerCase()) {
+    case 'interrupted':
+      return 'Interrupted';
     case 'completed':
       return 'Completed';
     case 'failed':
@@ -363,10 +366,17 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
         return;
       }
 
-      final response = await apiClient.post(
-        '/commands/send',
-        body: {'command': prompt, 'device_id': deviceId, 'source': 'mobile', 'conversation_id': ?conversationId},
-      );
+      // the same id on a retry: if the first try did reach the server, it is recognised and not run twice
+      final body = {'command': prompt, 'device_id': deviceId, 'source': 'mobile', 'conversation_id': ?conversationId, 'client_message_id': newClientMessageId()};
+      Response response;
+      try {
+        response = await apiClient.post('/commands/send', body: body);
+      } on DioException catch (e) {
+        final network = e.type == DioExceptionType.connectionError || e.type == DioExceptionType.receiveTimeout ||
+            e.type == DioExceptionType.sendTimeout || e.type == DioExceptionType.connectionTimeout;
+        if (!network) rethrow;
+        response = await apiClient.post('/commands/send', body: body);
+      }
 
       final commandId = response.data['id'] as int?;
       final serverStatus = (response.data['status'] as String? ?? 'pending').toLowerCase();
@@ -377,6 +387,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       }
     } on DioException catch (e) {
       _removeMessage(placeholder);
+      if (e.response?.statusCode == 409) return; // the first try is still being handled; its result arrives over the socket
       addMessage(ChatMessage(
         text: 'Failed to send: ${e.response?.data?['detail'] ?? e.message}',
         isUser: false,
@@ -800,3 +811,6 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 final chatViewModelProvider = NotifierProvider<ChatViewModel, List<ChatMessage>>(
   ChatViewModel.new,
 );
+
+/// A fresh id for one sent message; the server uses it to recognise a resend of the same message.
+String newClientMessageId() => '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 32).toRadixString(36)}';

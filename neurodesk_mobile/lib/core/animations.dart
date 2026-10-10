@@ -496,6 +496,7 @@ StatusKind statusKindOf(String? status) {
     case 'error':
     case 'cancelled':
     case 'canceled':
+    case 'interrupted':
     case 'denied':
       return StatusKind.failed;
     default:

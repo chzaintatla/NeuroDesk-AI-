@@ -44,8 +44,8 @@ Detailed list with severity, root cause, fix and status in `feature-gap-analysis
 |---|---|---|
 | A1 | Critical (**Fixed Phase 2**: values passed as single-quoted literals via `agent/tools/_ps.py`, non-web URLs refused, tests in `neurodesk_agent/tests`) | Python agent tools build PowerShell strings by f-string interpolation of `target` (`agent/tools/application_tool.py:19-48`, `browser_tool.py:20-48`). A name containing `"` or `;` can inject commands. Backend registry validates most inputs, but the agent must not trust it. |
 | A2 | High | No Gmail read access at all; "read/summarise yesterday's email" cannot work. Agent `email_tool.summarize_recent` is a stub returning a note. |
-| A3 | High | Schema changes rely on `create_all()` plus a hand-rolled `ALTER TABLE ADD COLUMN` list (`app/database/migrate.py`); no versioned migrations (Alembic). |
-| A4 | High | No idempotency key on message submission (`POST /conversations/{id}/messages`); a retry after a network drop can create a second task. |
+| A3 | High (**Fixed Phase 3**: Alembic under `app/database/alembic`, run at startup) | Schema changes rely on `create_all()` plus a hand-rolled `ALTER TABLE ADD COLUMN` list (`app/database/migrate.py`); no versioned migrations (Alembic). |
+| A4 | High (**Fixed Phase 3**: `client_message_id`) | No idempotency key on message submission (`POST /conversations/{id}/messages`); a retry after a network drop can create a second task. |
 | A5 | High | Mobile Tools screens (`compose`, quick actions, habits run) send `/commands/send` without a conversation, so their tasks never appear in chat history. |
 | A6 | Medium | WebSocket envelope has no schema version or conversation ID; event names differ from the target set (`task.result` vs `task.completed`, `permission.request` vs `permission.requested`). |
 | A7 | Medium | No Claude / Antigravity application adapter; only generic `open_app`. |

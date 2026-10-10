@@ -159,6 +159,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ? 'Yesterday'
           : days < 7
           ? 'Previous 7 Days'
+          : days < 30
+          ? 'Previous 30 Days'
           : 'Older';
       groups.putIfAbsent(g, () => []).add(c);
     }

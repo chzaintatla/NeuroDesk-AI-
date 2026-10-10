@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
@@ -139,6 +142,8 @@ DateTime parseServerTime(String? s) {
 
 String taskStatusLabel(String status) {
   switch (status.toLowerCase()) {
+    case 'interrupted':
+      return 'Interrupted';
     case 'completed':
       return 'Completed';
     case 'failed':
@@ -164,7 +169,12 @@ String taskStatusLabel(String status) {
   }
 }
 
-const _finished = {'completed', 'failed', 'cancelled', 'denied'};
+/// A fresh id for one sent message; the server uses it to recognise a resend of the same message.
+String newClientMessageId() => '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 32).toRadixString(36)}';
+
+const _lastKey = 'last_conversation_id';
+
+const _finished ={'completed', 'failed', 'cancelled', 'denied'};
 
 /// The desktop chat: the same saved conversations as the phone (they are shared), the open one's messages,
 /// and live updates from the server (task progress, results, files, questions, new titles).
@@ -179,8 +189,20 @@ class ChatViewModel extends Notifier<ChatState> {
       _wsSub?.cancel();
       _listRefresh?.cancel();
     });
-    Future.microtask(loadConversations);
+    Future.microtask(_start);
     return const ChatState(loadingList: true);
+  }
+
+  /// First load: the list, then the chat the user had open when the app last closed.
+  Future<void> _start() async {
+    await loadConversations();
+    final last = (await SharedPreferences.getInstance()).getInt(_lastKey);
+    if (last != null && state.activeId == null && state.conversations.any((c) => c.id == last)) await open(last);
+  }
+
+  Future<void> _remember(int? id) async {
+    final p = await SharedPreferences.getInstance();
+    id == null ? await p.remove(_lastKey) : await p.setInt(_lastKey, id);
   }
 
   // ---------------------------------------------------------------- conversations
@@ -218,11 +240,13 @@ class ChatViewModel extends Notifier<ChatState> {
   /// A fresh, empty chat. The conversation itself is created on the server with its first message.
   void newChat() {
     state = state.copyWith(clearActive: true, activeTitle: 'New conversation', messages: const [], clearError: true);
+    _remember(null);
   }
 
   Future<void> open(int id) async {
     final title = [...state.conversations, ...?state.searchResults].where((c) => c.id == id).map((c) => c.title).firstOrNull ?? 'Conversation';
     state = state.copyWith(activeId: id, activeTitle: title, messages: const [], loadingMessages: true, clearError: true);
+    _remember(id);
     try {
       final res = await apiClient.get('/conversations/$id/messages?limit=100').timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
@@ -325,9 +349,18 @@ class ChatViewModel extends Notifier<ChatState> {
         if (c.statusCode != 201 && c.statusCode != 200) throw _detail(c.body) ?? 'could not start a conversation';
         convId = (jsonDecode(c.body) as Map)['id'] as int;
         state = state.copyWith(activeId: convId);
+        _remember(convId);
       }
-      final res = await apiClient.post('/commands/send', body: {'command': text, 'device_id': deviceId, 'source': 'desktop', 'conversation_id': convId})
-          .timeout(const Duration(seconds: 90));
+      // the same id on a retry: if the first try did reach the server, it is recognised and not run twice
+      final body = {'command': text, 'device_id': deviceId, 'source': 'desktop', 'conversation_id': convId, 'client_message_id': newClientMessageId()};
+      http.Response res;
+      try {
+        res = await apiClient.post('/commands/send', body: body).timeout(const Duration(seconds: 90));
+      } on Object catch (e) {
+        if (e is! TimeoutException && e is! http.ClientException && e is! SocketException) rethrow;
+        res = await apiClient.post('/commands/send', body: body).timeout(const Duration(seconds: 90));
+      }
+      if (res.statusCode == 409) return; // the first try is still being handled; its result arrives over the socket
       if (res.statusCode != 200) throw _detail(res.body) ?? 'HTTP ${res.statusCode}';
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final commandId = data['id'] as int?;

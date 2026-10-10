@@ -32,7 +32,7 @@ class Conversation {
       Conversation(id: id, title: title ?? this.title, preview: preview, lastMessageAt: lastMessageAt, isArchived: isArchived ?? this.isArchived, match: match);
 }
 
-/// "Today", "Yesterday", "Previous 7 days", "Earlier": the headings of the history list.
+/// "Today", "Yesterday", "Previous 7 days", "Previous 30 days", "Earlier": the headings of the history list.
 String groupOf(DateTime? when, {DateTime? now}) {
   if (when == null) return 'Earlier';
   final n = now ?? DateTime.now();
@@ -42,6 +42,7 @@ String groupOf(DateTime? when, {DateTime? now}) {
   if (diff <= 0) return 'Today';
   if (diff == 1) return 'Yesterday';
   if (diff < 7) return 'Previous 7 days';
+  if (diff < 30) return 'Previous 30 days';
   return 'Earlier';
 }
 
