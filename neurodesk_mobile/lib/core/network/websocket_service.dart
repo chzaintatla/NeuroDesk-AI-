@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/network/network_config.dart';
+import 'package:neurodesk/core/network/ws_resilience.dart';
 
 class WebSocketService {
   WebSocketChannel? _channel;
@@ -20,6 +22,8 @@ class WebSocketService {
   Timer? _reconnectTimer;
   bool _wantConnected = false;
   bool _hasConnectedBefore = false;
+  final _seen = SeenEvents();
+  final _backoff = Backoff();
 
   Future<void> connect(int deviceId) async {
     _wantConnected = true;
@@ -49,10 +53,15 @@ class WebSocketService {
 
       _channel!.stream.listen(
         (message) {
-          debugPrint('WS Received: $message');
-          _messageController.add(message.toString());
-          // In a real app we'd parse JSON and trigger specific providers, 
-          // here we just broadcast and can refresh anything listening.
+          _backoff.reset(); // the server answered: the next drop starts again from a short wait
+          final text = message.toString();
+          String? id;
+          try {
+            id = (jsonDecode(text) as Map)['message_id'] as String?;
+          } catch (_) {}
+          if (!_seen.firstTime(id)) return; // already handled (delivered twice)
+          debugPrint('WS Received: $text');
+          _messageController.add(text);
         },
         onDone: () {
           debugPrint('WebSocket connection closed');
@@ -75,7 +84,7 @@ class WebSocketService {
   void _scheduleReconnect() {
     if (!_wantConnected || _deviceId == null) return;
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(const Duration(seconds: 4), () {
+    _reconnectTimer = Timer(_backoff.next(), () {
       if (_wantConnected && !_isConnected && _deviceId != null) connect(_deviceId!);
     });
   }

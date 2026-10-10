@@ -8,6 +8,7 @@ import 'device_credential.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/app_config.dart';
+import 'ws_resilience.dart';
 
 class DesktopWebSocketService {
   WebSocketChannel? _channel;
@@ -24,6 +25,9 @@ class DesktopWebSocketService {
   /// 'offline' | 'connecting' | 'online' (the server has answered on this connection), for the UI.
   final status = ValueNotifier<String>('offline');
   int? _deviceId;
+  final _seen = SeenEvents();
+  final _backoff = Backoff();
+  bool _hasConnectedBefore = false;
 
   void connect(int deviceId) {
     if (_isConnected && _deviceId == deviceId) return;
@@ -53,13 +57,20 @@ class DesktopWebSocketService {
       _channel = IOWebSocketChannel.connect(uri, pingInterval: const Duration(seconds: 20));
       _isConnected = true;
       _startPresence();
+      if (_hasConnectedBefore) {
+        // events may have been missed while offline: listeners refetch the saved state from the server
+        _messageController.add({'type': 'ws.reconnected'});
+      }
+      _hasConnectedBefore = true;
       debugPrint('[DesktopWS] Connected to device $deviceId');
 
       _channel!.stream.listen(
         (raw) {
           try {
             status.value = 'online';
+            _backoff.reset(); // the server answered: the next drop starts again from a short wait
             final msg = jsonDecode(raw.toString()) as Map<String, dynamic>;
+            if (!_seen.firstTime(msg['message_id'] as String?)) return; // already handled (delivered twice)
             debugPrint('[DesktopWS] Received: $msg');
             _messageController.add(msg);
           } catch (_) {
@@ -93,7 +104,7 @@ class DesktopWebSocketService {
 
   void _scheduleReconnect() {
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(const Duration(seconds: 5), () {
+    _reconnectTimer = Timer(_backoff.next(), () {
       if (_deviceId != null && !_isConnected) {
         debugPrint('[DesktopWS] Reconnecting...');
         _doConnect(_deviceId!);

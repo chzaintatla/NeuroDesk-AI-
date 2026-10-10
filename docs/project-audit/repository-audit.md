@@ -47,7 +47,7 @@ Detailed list with severity, root cause, fix and status in `feature-gap-analysis
 | A3 | High (**Fixed Phase 3**: Alembic under `app/database/alembic`, run at startup) | Schema changes rely on `create_all()` plus a hand-rolled `ALTER TABLE ADD COLUMN` list (`app/database/migrate.py`); no versioned migrations (Alembic). |
 | A4 | High (**Fixed Phase 3**: `client_message_id`) | No idempotency key on message submission (`POST /conversations/{id}/messages`); a retry after a network drop can create a second task. |
 | A5 | High (**Fixed Phase 4**) | Mobile Tools screens (`compose`, quick actions, habits run) send `/commands/send` without a conversation, so their tasks never appear in chat history. |
-| A6 | Medium | WebSocket envelope has no schema version or conversation ID; event names differ from the target set (`task.result` vs `task.completed`, `permission.request` vs `permission.requested`). |
+| A6 | Medium (**Fixed Phase 5**: `v`, `event_id`, `event`, `conversation_id`) | WebSocket envelope has no schema version or conversation ID; event names differ from the target set (`task.result` vs `task.completed`, `permission.request` vs `permission.requested`). |
 | A7 | Medium | No Claude / Antigravity application adapter; only generic `open_app`. |
 | A8 | Medium (**Fixed Phase 4**: 15 min expiry) | Permission requests have no expiry column. |
 | A9 | Low | Integer primary keys (not UUIDs) for conversations/messages; acceptable, but client-generated IDs are needed for dedupe (covered by A4). |

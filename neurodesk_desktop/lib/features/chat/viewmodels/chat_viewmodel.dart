@@ -446,6 +446,12 @@ class ChatViewModel extends Notifier<ChatState> {
     final type = msg['type'] as String? ?? msg['event'] as String? ?? '';
     final p = (msg['payload'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
     switch (type) {
+      case 'ws.reconnected':
+        // back online: the server's saved chat is the truth (results may have arrived while we were away)
+        loadConversations();
+        final active = state.activeId;
+        if (active != null && !state.sending) open(active);
+        return;
       case 'task.result':
       case 'command_result':
         final id = p['command_id'];

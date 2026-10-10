@@ -53,3 +53,12 @@ Types: see `app/websocket/protocol.py` `MESSAGE_TYPES`. Missing vs target spec: 
 | ExecutionVerifier | per-tool result checks in orchestrator | no independent verification step |
 | ArtifactService | `api/files.py`, `screen.py` | screenshots not stored with retention policy |
 | NotificationService | `notify_service.py` | — |
+
+## WebSocket envelope v1 (Phase 5)
+
+```json
+{"v": 1, "message_id": "msg_…", "event_id": "msg_…", "type": "chat.message", "event": "message.created",
+ "task_id": "123", "conversation_id": 7, "timestamp": "…Z", "payload": {…}}
+```
+`type` keeps the original names the shipped apps use; `event` is the contract name (`message.created`, `task.completed` / `task.failed` / `task.cancelled` by result status, `permission.requested`, `permission.resolved`, `desktop.state`, `agent.log`, `task.created`, `task.awaiting_input`, `connection.status`; others unchanged). Clients drop an event whose id they already handled (last 500), reconnect with backoff 2 s → 60 s with jitter, and on reconnect refetch the open conversation and history from the server (the database is the source of truth; socket delivery is never relied on for persistence).
+Not implemented: token-by-token `message.delta` streaming (replies are produced whole by the planner).

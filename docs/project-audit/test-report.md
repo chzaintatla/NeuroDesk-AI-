@@ -56,3 +56,13 @@ Behaviour:
 - Desktop: Actions and Habits do the same and open /chat.
 - Not changed on purpose: background reads that feed a screen (file browser listing, running apps list, desktop-state sheet) and app open/close buttons on the Apps screen still run inline, so they don't fill the chat with housekeeping.
 - Approval requests expire after 15 minutes; the task is cancelled and the chat says why. Tasks still "running" after 2 hours are marked failed.
+
+## Phase 5 — 2026-10-11
+
+| Suite | Result |
+|---|---|
+| Backend `pytest` | **69 passed** (3 new: envelope fields, status → event mapping, unique ids) |
+| Desktop `flutter analyze` / `flutter test` | No issues / **142 passed** (new: dedupe and backoff) |
+| Mobile `flutter analyze` / `flutter test` | No issues / **237 passed** (same new tests) |
+
+Not run: a real network drop against the live server with both apps open (manual check).
