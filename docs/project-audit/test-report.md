@@ -79,3 +79,12 @@ Not run: a real network drop against the live server with both apps open (manual
 | Migration 0003 on a version-0002 database (run twice) | tables + column added, second run no-op |
 
 Not run: the extension against real Gmail in Chrome/Edge; Google OAuth against Google.
+
+## Phase 7 — 2026-10-11 (Antigravity, Claude, Claude Code)
+
+| Suite | Result |
+|---|---|
+| Backend `pytest` | **107 passed** (16 new: open app; unverified open reported; open folder by path → project remembered → prompt uses it; folder by name asks when several / continues when one; "this folder" from PC state; unknown folder asks; Antigravity prompt honest about progress + "what changed?"; Claude Code result, changed files, denied tools, continue resumes session; not installed reported; permission question answered; external permission allow/deny (no re-run), expiry, refused for finished task; progress recorded; coding prompt with "messages" not taken as email) |
+| Python agent `pytest` | **20 passed** (8 new: folder checks; Antigravity prompt as one argument, no shell; Claude desktop cannot open folders without CLI; changed-files detection; Claude Code run with a fake CLI streams progress and returns result/session/cost/files; MCP protocol + deny on failure; MCP server over stdio; approval relay) |
+| Desktop `flutter analyze` / `flutter test` | No issues / **150 passed** |
+| Read-only detection on this PC | Antigravity + CLI found, Claude desktop found, Claude Code not installed |

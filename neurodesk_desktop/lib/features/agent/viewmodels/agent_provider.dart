@@ -200,6 +200,12 @@ class AgentNotifier extends Notifier<AgentState> {
       await _runBrowserMail(commandId, plan);
       return;
     }
+    // AI coding apps (Antigravity, Claude, Claude Code): the Python agent uses their own command lines. For a
+    // Claude Code run it also reports progress and asks the user for permissions on the server while it works.
+    if (agentType == 'dev_app') {
+      await _runDevApp(commandId, plan);
+      return;
+    }
 
     final Map<String, dynamic> commandPayload;
     switch (agentType) {
@@ -359,6 +365,24 @@ class AgentNotifier extends Notifier<AgentState> {
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({'op': plan['op'], 'install_id': plan['install_id'], 'args': plan['args'] ?? {}}))
           .timeout(const Duration(seconds: 150));
+      final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
+      await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
+    } catch (e) {
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running ($e).'}));
+    }
+  }
+
+  Future<void> _runDevApp(int commandId, Map<String, dynamic> plan) async {
+    try {
+      final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
+      final res = await http
+          .post(Uri.parse('$_pythonAgentUrl/dev/run'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'op': plan['op'], 'app': plan['app'], 'folder': plan['folder'], 'name': plan['name'], 'prompt': plan['prompt'],
+                'since': plan['since'], 'resume': plan['resume'], 'command_id': commandId, 'backend_url': _baseUrl, 'token': token,
+              }))
+          .timeout(const Duration(minutes: 35));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {

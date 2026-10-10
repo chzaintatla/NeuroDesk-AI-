@@ -24,6 +24,12 @@ async def expire_requests(db, now: datetime) -> list:
         req.status = "expired"
         req.resolved_at = now
         command = db.query(Command).filter(Command.id == req.command_id).first()
+        if command is not None and req.category == "external":
+            # an app's own prompt (Claude Code): the app sees "expired" and goes on without that action
+            if command.status == "awaiting_permission":
+                command.status = "running"
+            db.commit()
+            continue
         if command is not None and command.status == "awaiting_permission":
             command.status = "cancelled"
         db.commit()

@@ -12,7 +12,7 @@ from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents import tool_planner
 from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation, stop_device
 from app.security import permission_service
-from app.services import context_service, conversation_service, email_chat, device_state_service, direct_tools, orchestrator, selection_service, step_service
+from app.services import context_service, conversation_service, dev_chat, email_chat, device_state_service, direct_tools, orchestrator, selection_service, step_service
 from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
@@ -127,7 +127,12 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
     if STOP_WORDS.match(text):
         return await _stop_from_chat(db, user, device_id, text, conv)
 
-    # Email (read / summarise / reply through the connected Gmail account) is done on the server, not the PC
+    # First (a coding prompt may mention email words). Antigravity / Claude / Claude Code: their own command lines on the PC (app/services/dev_chat.py)
+    coded = await dev_chat.handle(db, user, device_id, text, conv, source or "mobile")
+    if coded is not None:
+        return coded
+
+    # Email: the Gmail accounts open in the user's browsers (or Google sign-in); see app/services/email_chat.py
     emailed = await email_chat.handle(db, user, device_id, text, conv, source or "mobile")
     if emailed is not None:
         return emailed
@@ -382,7 +387,7 @@ async def update_command_status(
         await finish_in_conversation(db, command, update.status, update.output)
 
     shown_output = update.output
-    if '"agent_type": "browser_mail"' in (command.execution_plan or ""):
+    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or ""):
         # raw email data from the browser: the chat gets the summary / draft built from it, not the JSON
         try:
             parsed = json.loads(update.output or "{}")
@@ -471,3 +476,69 @@ def delete_command(id: int, db: Session = Depends(get_db), current_user: User = 
     db.delete(command)
     db.commit()
     return {"message": "Command deleted"}
+
+
+# ---------------------------------------------------------------- live progress and app permission prompts
+
+class ProgressIn(BaseModel):
+    text: str
+
+
+def _own_running(db: Session, id: int, actor: tuple) -> Command:
+    current_user, own_device = actor
+    command = db.query(Command).filter(Command.id == id, Command.user_id == current_user.id).first()
+    if command is not None and own_device is not None and command.device_id != own_device:
+        command = None  # a PC may only report on its own tasks
+    if command is None:
+        raise HTTPException(status_code=404, detail="Command not found")
+    return command
+
+
+@router.post("/{id}/progress")
+async def report_progress(id: int, body: ProgressIn, db: Session = Depends(get_db), actor: tuple = Depends(get_user_or_device_owner)):
+    """A step inside a long task (e.g. "Claude Code: Edit src/login.tsx"), shown live on both apps and kept in the
+    task's history."""
+    command = _own_running(db, id, actor)
+    text = body.text.strip()[:300]
+    if text:
+        await emit_event(db, command, "progress", text)
+        await manager.send_to_device(build_message("task.progress", {"command_id": id, "status": command.status, "progress": text,
+                                                                     "conversation_id": command.conversation_id}, task_id=str(id)), command.device_id)
+    return {"ok": True}
+
+
+class ExternalPermissionIn(BaseModel):
+    app: str
+    action: str
+    detail: str = ""
+
+
+@router.post("/{id}/external-permission")
+async def external_permission(id: int, body: ExternalPermissionIn, db: Session = Depends(get_db), actor: tuple = Depends(get_user_or_device_owner)):
+    """An app NeuroDesk is driving (Claude Code) asks for permission mid-task. The user answers on the phone or the
+    desktop (Allow / Deny), within 15 minutes; the app waits and polls GET /permissions/requests/{id}. Allowing
+    lets that one action through; it never re-runs the task. Windows (UAC) and other system prompts cannot be
+    answered this way."""
+    from app.database.models import PermissionRequest
+
+    command = _own_running(db, id, actor)
+    if command.status not in ("running", "awaiting_permission"):
+        raise HTTPException(status_code=409, detail=f"The task is {command.status}")
+    app_name, action = body.app.strip()[:40], body.action.strip()[:80]
+    request = PermissionRequest(user_id=command.user_id, command_id=command.id, category="external", risk_level="dangerous",
+                                reason=f"{app_name} wants to use {action}: {body.detail.strip()[:400]}", status="pending",
+                                expires_at=datetime.utcnow() + permission_service.REQUEST_TTL)
+    db.add(request)
+    command.status = "awaiting_permission"
+    db.commit()
+    db.refresh(request)
+    permission_service.log_audit(db, command.user_id, "external_permission_asked", result="asked", category="external",
+                                 command_id=command.id, device_id=command.device_id, detail=request.reason[:300])
+    await emit_event(db, command, "permission_requested", f"{app_name} asks to use {action}")
+    await notify(db, command.user_id, "Approval needed", f"{app_name} wants to use {action}.", kind="permission",
+                 device_id=command.device_id, command_id=command.id)
+    await manager.send_to_device(build_message("permission.request", {
+        "command_id": command.id, "request_id": request.id, "command_text": request.reason, "category": "external",
+        "risk_level": "dangerous", "app": app_name, "action": action, "conversation_id": command.conversation_id,
+    }, task_id=str(command.id)), command.device_id)
+    return {"request_id": request.id, "expires_at": request.expires_at.isoformat() + "Z"}

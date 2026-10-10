@@ -433,6 +433,116 @@ async def mail_request(req: MailRequest):
     return await bridge.request(req.install_id, req.op, req.args)
 
 
+# ─── AI coding apps (Antigravity, Claude, Claude Code) ───────────────────────────────────────────
+import sys as _sys  # noqa: E402
+import threading as _threading  # noqa: E402
+import time as _time  # noqa: E402
+import uuid as _uuid  # noqa: E402
+from agent.tools import dev_apps  # noqa: E402
+
+_dev_runs: dict = {}  # run_id -> {backend, token, command_id}
+_DEV_OPS = {"detect", "open_app", "open_folder", "find_folders", "prompt", "changes"}
+
+
+class DevRequest(BaseModel):
+    op: str
+    app: Optional[str] = None
+    folder: Optional[str] = None
+    name: Optional[str] = None
+    prompt: Optional[str] = None
+    since: Optional[float] = None
+    resume: Optional[str] = None
+    command_id: Optional[int] = None
+    backend_url: Optional[str] = None  # where to report progress and ask for approvals (the desktop app passes these)
+    token: Optional[str] = None
+
+
+def _backend(run: dict, method: str, path: str, body: Optional[dict] = None, timeout: int = 15):
+    if not run.get("backend") or not run.get("token") or not run.get("command_id"):
+        return None
+    try:
+        return requests.request(method, f"{run['backend']}{path}", json=body, timeout=timeout,
+                                headers={"Authorization": f"Bearer {run['token']}"})
+    except requests.RequestException:
+        return None
+
+
+def _mcp_command() -> list:
+    if getattr(_sys, "frozen", False):  # the installed agent: the same executable runs the MCP server
+        return [_sys.executable, "--mcp-approve"]
+    return [_sys.executable, "-m", "agent.mcp_approve"]
+
+
+@app.post("/dev/run")
+def dev_run(req: DevRequest):
+    """One step with an AI coding app. Long for `prompt` with Claude Code (it waits for the result)."""
+    if req.op not in _DEV_OPS:
+        raise HTTPException(status_code=400, detail="Unknown operation")
+    if stop_control.is_stopped() and req.op in ("open_app", "open_folder", "prompt"):
+        return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    if req.op == "detect":
+        return {"ok": True, "apps": dev_apps.detect()}
+    if req.op == "open_app":
+        return dev_apps.open_app(req.app or "")
+    if req.op == "open_folder":
+        return dev_apps.open_folder(req.app or "", req.folder or "")
+    if req.op == "find_folders":
+        return {"ok": True, "folders": dev_apps.find_folders(req.name or "")}
+    if req.op == "changes":
+        return dev_apps.project_changes(req.folder or "", req.since or 0)
+    if not (req.prompt or "").strip():
+        return {"ok": False, "code": "error", "error": "The prompt is empty."}
+    if req.app == "antigravity":
+        return dev_apps.antigravity_prompt(req.folder or "", req.prompt)
+    if req.app in ("claude_code", "claude_desktop"):
+        run_id = _uuid.uuid4().hex
+        run = {"backend": (req.backend_url or "").rstrip("/"), "token": req.token, "command_id": req.command_id}
+        _dev_runs[run_id] = run
+
+        def progress(text: str):
+            _backend(run, "POST", f"/commands/{run['command_id']}/progress", {"text": text[:300]}, timeout=5)
+
+        try:
+            return dev_apps.claude_code_run(req.folder or "", req.prompt, run_id, req.resume, progress, _mcp_command())
+        finally:
+            _dev_runs.pop(run_id, None)
+    return {"ok": False, "code": "unsupported", "error": "That app cannot take prompts from NeuroDesk."}
+
+
+class ApprovalAsk(BaseModel):
+    run_id: str
+    tool_name: str
+    input: dict = {}
+
+
+@app.post("/dev/approval")
+def dev_approval(ask: ApprovalAsk):
+    """Claude Code wants to use a tool that needs permission: ask the user through the server and wait (up to
+    15 minutes, the server's limit). No answer, an error, or an unknown run all mean deny."""
+    run = _dev_runs.get(ask.run_id)
+    if run is None:
+        return {"allow": False, "message": "This run is not known to NeuroDesk."}
+    detail = json.dumps(ask.input)[:600]
+    r = _backend(run, "POST", f"/commands/{run['command_id']}/external-permission",
+                 {"app": "Claude Code", "action": ask.tool_name[:80], "detail": detail})
+    if r is None or r.status_code != 200:
+        return {"allow": False, "message": "The approval request could not reach the user."}
+    request_id = r.json().get("request_id")
+    end = _time.time() + 16 * 60
+    while _time.time() < end:
+        if stop_control.is_stopped():
+            return {"allow": False, "message": "Emergency Stop is on."}
+        s = _backend(run, "GET", f"/permissions/requests/{request_id}")
+        if s is not None and s.status_code == 200:
+            status = s.json().get("status")
+            if status in ("allowed_once", "allowed_session", "always_allowed"):
+                return {"allow": True}
+            if status in ("denied", "expired"):
+                return {"allow": False, "message": f"The user {'denied' if status == 'denied' else 'did not answer'} this."}
+        _time.sleep(2)
+    return {"allow": False, "message": "No answer in time."}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("agent.main:app", host="127.0.0.1", port=8002, reload=False)

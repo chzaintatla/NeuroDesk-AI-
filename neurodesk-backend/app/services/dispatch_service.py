@@ -215,11 +215,13 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
 
 async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:
     """A task ended: put the outcome in its chat, update what we know about the PC, and tell the apps."""
-    from app.services import email_chat, orchestrator, step_service  # here: orchestrator imports this module
+    from app.services import dev_chat, email_chat, orchestrator, step_service  # here: orchestrator imports this module
 
     try:
         if await email_chat.on_result(db, command, status, output):
             return  # a browser-email step: its result is turned into a summary / draft / sent report there
+        if await dev_chat.on_result(db, command, status, output):
+            return  # a coding-app step (Antigravity / Claude Code): reported in plain words there
     except Exception:
         log.exception("browser email result for task %s failed", command.id)
     try:

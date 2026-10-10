@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, get_current_user
+from app.api.deps import get_db, get_current_user, get_user_or_device_owner
 from app.database.models import User, Permission, PermissionRequest, Command, AuditLog
 from app.schemas.permission_schema import (
     PermissionOut, PermissionUpdate, PermissionRequestOut, PermissionDecision, AuditLogOut,
@@ -58,6 +58,19 @@ def get_pending_requests(db: Session = Depends(get_db), current_user: User = Dep
     )
 
 
+@router.get("/requests/{request_id}")
+def get_request(request_id: int, db: Session = Depends(get_db), actor: tuple = Depends(get_user_or_device_owner)):
+    """One request's state (what an app waiting on the user's answer polls). Past its expiry, "expired"."""
+    current_user, _ = actor
+    request = db.query(PermissionRequest).filter(PermissionRequest.id == request_id, PermissionRequest.user_id == current_user.id).first()
+    if not request:
+        raise HTTPException(status_code=404, detail="Permission request not found")
+    status = request.status
+    if status == "pending" and request.expires_at is not None and request.expires_at < datetime.utcnow():
+        status = "expired"
+    return {"id": request.id, "status": status, "command_id": request.command_id}
+
+
 @router.post("/requests/{request_id}/respond")
 async def respond_to_request(
     request_id: int,
@@ -84,6 +97,23 @@ async def respond_to_request(
     command = db.query(Command).filter(Command.id == request.command_id).first()
     if not command:
         raise HTTPException(status_code=404, detail="Command not found")
+
+    if request.category == "external":
+        # a prompt from an app NeuroDesk is driving (Claude Code): the answer is passed to the app, which is still
+        # running and asking; the task itself is not sent again
+        allowed = decision.decision in ("allow_once", "allow_session", "always_allow")
+        request.status = "allowed_once" if allowed else "denied"
+        request.resolved_at = datetime.utcnow()
+        if command.status == "awaiting_permission":
+            command.status = "running"
+        db.commit()
+        await emit_event(db, command, "permission_granted" if allowed else "permission_denied",
+                         "You allowed it" if allowed else "You denied it")
+        permission_service.log_audit(db, current_user.id, "external_permission_" + ("allowed" if allowed else "denied"),
+                                     result="allowed" if allowed else "denied", category="external", command_id=command.id)
+        await manager.send_to_device(build_message("permission.resolved", {"command_id": command.id, "request_id": request.id,
+                                                                           "decision": request.status}, task_id=str(command.id)), command.device_id)
+        return {"message": "Allowed" if allowed else "Denied", "status": request.status}
 
     if decision.decision == "deny":
         request.status = "denied"
