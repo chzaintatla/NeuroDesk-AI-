@@ -1,4 +1,6 @@
 import os
+import re
+import time
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
@@ -14,6 +16,25 @@ os.makedirs(FILES_DIR, exist_ok=True)
 
 # In-memory registry: file_id -> {path, original_name, user_id}
 _file_registry: dict[str, dict] = {}
+MAX_BYTES = 100 * 1024 * 1024
+RETENTION_SECONDS = 7 * 24 * 3600  # files and screenshots from tasks are deleted after a week
+
+
+def purge_old(now: float = None) -> int:
+    """Deletes stored files older than the retention period (called by the background sweep)."""
+    now = now or time.time()
+    removed = 0
+    for name in os.listdir(FILES_DIR):
+        path = os.path.join(FILES_DIR, name)
+        try:
+            if os.path.isfile(path) and now - os.path.getmtime(path) > RETENTION_SECONDS:
+                os.remove(path)
+                removed += 1
+        except OSError:
+            continue
+    for file_id in [k for k, v in _file_registry.items() if not os.path.exists(v["path"])]:
+        _file_registry.pop(file_id, None)
+    return removed
 
 
 @router.post("/upload")
@@ -25,24 +46,28 @@ async def upload_file(
 ):
     """Desktop uploads a found file; returns a file_id for the phone to download."""
     file_id = str(uuid.uuid4())
-    ext = os.path.splitext(file.filename or "")[1]
+    ext = os.path.splitext(os.path.basename(file.filename or ""))[1]
+    ext = ext if re.fullmatch(r"\.[A-Za-z0-9]{1,10}", ext or "") else ""  # never a path, only a plain extension
     dest_path = os.path.join(FILES_DIR, f"{file_id}{ext}")
 
-    contents = await file.read()
-    if len(contents) > 100 * 1024 * 1024:  # 100 MB cap
-        raise HTTPException(status_code=413, detail="File too large (max 100 MB)")
-
-    with open(dest_path, "wb") as f:
-        f.write(contents)
+    size = 0
+    with open(dest_path, "wb") as f:  # streamed to disk with a running cap, never held whole in memory
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_BYTES:
+                f.close()
+                os.remove(dest_path)
+                raise HTTPException(status_code=413, detail="File too large (max 100 MB)")
+            f.write(chunk)
 
     _file_registry[file_id] = {
         "path": dest_path,
-        "original_name": file.filename or "file",
+        "original_name": os.path.basename(file.filename or "file")[:200] or "file",
         "user_id": current_user.id,
         "command_id": command_id,
     }
 
-    return {"file_id": file_id, "name": file.filename, "size": len(contents)}
+    return {"file_id": file_id, "name": os.path.basename(file.filename or "file"), "size": size}
 
 
 @router.get("/{file_id}")

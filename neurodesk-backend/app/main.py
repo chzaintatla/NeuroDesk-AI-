@@ -16,12 +16,16 @@ from app.services.dispatch_service import redeliver_pending
 from app.services import dispatch_service, sweeper
 from app.services import conversation_service, device_state_service, presence_service
 
+from app.core import log_redaction
+log_redaction.install()  # no tokens or passwords in the server logs (the WebSocket URL carries ?token=)
+
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)  # older additive columns, kept for databases from before versioned migrations
 migrations.upgrade(engine)  # versioned changes: app/database/alembic/versions
 
 @asynccontextmanager
 async def lifespan(_app):
+    log_redaction.install()  # again: Uvicorn sets up its log handlers after importing the app
     task = asyncio.create_task(schedules.scheduler_loop())  # runs due schedules in the background
     sweeper_task = asyncio.create_task(sweeper.sweeper_loop())  # expires old approval questions, times out stuck tasks
     try:

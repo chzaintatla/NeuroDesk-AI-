@@ -88,3 +88,13 @@ Not run: the extension against real Gmail in Chrome/Edge; Google OAuth against G
 | Python agent `pytest` | **20 passed** (8 new: folder checks; Antigravity prompt as one argument, no shell; Claude desktop cannot open folders without CLI; changed-files detection; Claude Code run with a fake CLI streams progress and returns result/session/cost/files; MCP protocol + deny on failure; MCP server over stdio; approval relay) |
 | Desktop `flutter analyze` / `flutter test` | No issues / **150 passed** |
 | Read-only detection on this PC | Antigravity + CLI found, Claude desktop found, Claude Code not installed |
+
+## Phase 8 — 2026-10-11 (security and final verification)
+
+| Suite | Result |
+|---|---|
+| Backend `pytest` | **115 passed** (8 new: every route needs sign-in except the public list; 20 cross-user probes on conversations, messages, commands, devices, permission requests, email session choice all refused and nothing changed; policy for another user's account refused; log redaction of tokens, bearer headers, passwords, JWTs incl. Uvicorn WebSocket lines; upload name cannot choose the path; files owner-only and expire; WebSocket refuses a bad token) |
+| Python agent `pytest` | **20 passed** |
+| Desktop `flutter analyze` / `flutter test` | No issues / **150 passed** |
+| Mobile `flutter analyze` / `flutter test` | No issues / **243 passed** |
+| Secrets scan of both repos | none committed (only placeholders in `.env.example` / README) |
