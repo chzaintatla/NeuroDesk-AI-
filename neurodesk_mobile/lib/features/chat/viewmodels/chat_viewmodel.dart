@@ -286,7 +286,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       } catch (_) {/* not saved this time; the answer still comes */}
       final response = await apiClient.post(
         '/chat/groq',
-        body: {'input': prompt, if (conversationId != null) 'conversation_id': conversationId},
+        body: {'input': prompt, 'conversation_id': ?conversationId},
       );
       state = state.sublist(0, state.length - 1);
       final outputText = (response.data['output_text'] as String?) ?? response.data.toString();
@@ -365,7 +365,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
       final response = await apiClient.post(
         '/commands/send',
-        body: {'command': prompt, 'device_id': deviceId, 'source': 'mobile', if (conversationId != null) 'conversation_id': conversationId},
+        body: {'command': prompt, 'device_id': deviceId, 'source': 'mobile', 'conversation_id': ?conversationId},
       );
 
       final commandId = response.data['id'] as int?;
@@ -430,7 +430,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
         'device_id': deviceId,
         'action': action,
         'params': params,
-        if (conversationId != null) 'conversation_id': conversationId,
+        'conversation_id': ?conversationId,
         if (conversationId != null && prompt != null && (savePrompt || (flow != null && flow['step'] == 'list'))) 'prompt': prompt, // the user's own words, saved with the chat
       });
       final commandId = res.data['command_id'] as int;

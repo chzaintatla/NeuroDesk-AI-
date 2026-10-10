@@ -61,7 +61,7 @@ void main() {
   testWidgets('status icon animates between states', (t) async {
     final kind = ValueNotifier(StatusKind.loading);
     await t.pumpWidget(MaterialApp(
-      home: Scaffold(body: ValueListenableBuilder(valueListenable: kind, builder: (_, k, __) => AnimatedStatusIcon(kind: k))),
+      home: Scaffold(body: ValueListenableBuilder(valueListenable: kind, builder: (_, k, _) => AnimatedStatusIcon(kind: k))),
     ));
     for (final k in [StatusKind.success, StatusKind.failed, StatusKind.loading]) {
       kind.value = k;

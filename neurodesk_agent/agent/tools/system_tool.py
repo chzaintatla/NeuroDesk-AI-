@@ -143,11 +143,11 @@ def execute_command(cmd: str, shell: str = "powershell", timeout: int = 60) -> d
 
 
 def shutdown(delay_seconds: int = 5) -> dict:
-    return execute_command(f"shutdown /s /t {delay_seconds}", shell="cmd")
+    return execute_command(f"shutdown /s /t {max(0, int(delay_seconds))}", shell="cmd")
 
 
 def restart(delay_seconds: int = 5) -> dict:
-    return execute_command(f"shutdown /r /t {delay_seconds}", shell="cmd")
+    return execute_command(f"shutdown /r /t {max(0, int(delay_seconds))}", shell="cmd")
 
 
 def cancel_shutdown() -> dict:

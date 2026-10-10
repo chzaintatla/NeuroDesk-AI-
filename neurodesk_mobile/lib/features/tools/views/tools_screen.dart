@@ -185,7 +185,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: _chips.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
                     itemBuilder: (context, i) {
                       final selected = _filter == _chips[i].$1;
                       return GestureDetector(
@@ -198,7 +198,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                             gradient: selected ? AppTheme.brandGradient : null,
                             color: selected ? null : (dark ? const Color(0xFF17153B) : const Color(0xFFEEEAFB)),
                             borderRadius: BorderRadius.circular(14),
-                            boxShadow: selected ? [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
+                            boxShadow: selected ? [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
                           ),
                           child: Text(tr(_chips[i].$2), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: selected ? Colors.white : AppTheme.textLight)),
                         ),
@@ -211,7 +211,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                     padding: const EdgeInsets.only(top: 14),
                     child: Container(
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: Colors.red.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
+                      decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
                       child: Row(children: [
                         const Icon(Icons.cloud_off, color: Colors.red, size: 20),
                         const SizedBox(width: 10),
@@ -325,7 +325,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
               if (p['type'] == 'choice')
                 DropdownButtonFormField<String>(
                   isExpanded: true,
-                  value: choices[p['name']],
+                  initialValue: choices[p['name']],
                   decoration: InputDecoration(labelText: p['label'] as String),
                   items: [for (final o in (p['options'] as List)) DropdownMenuItem(value: o as String, child: Text(_choiceLabel(o)))],
                   onChanged: (v) => setLocal(() => choices[p['name'] as String] = v!),
@@ -491,7 +491,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                   : ListView.separated(
                       padding: const EdgeInsets.all(16),
                       itemCount: _habits.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, i) {
                         final h = _habits[i];
                         return FadeSlideIn.stagger(

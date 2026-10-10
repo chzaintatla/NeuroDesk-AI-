@@ -226,7 +226,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                 label: Text(tr(_dayNames[d])),
                 selected: _days.contains(d),
                 showCheckmark: false,
-                selectedColor: AppTheme.primaryBlue.withOpacity(0.2),
+                selectedColor: AppTheme.primaryBlue.withValues(alpha: 0.2),
                 onSelected: (v) => setState(() => v ? _days.add(d) : _days.remove(d)),
               ),
           ]),
@@ -251,7 +251,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
       decoration: InputDecoration(
         hintText: hint,
         errorText: error,
-        fillColor: dark ? const Color(0xFF14123A) : Colors.white.withOpacity(0.85),
+        fillColor: dark ? const Color(0xFF14123A) : Colors.white.withValues(alpha: 0.85),
       ),
     );
   }
@@ -265,7 +265,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
           duration: kAnimFast,
           height: 54,
           decoration: BoxDecoration(
-            color: selected ? AppTheme.primaryBlue.withOpacity(0.1) : AppTheme.surface.withOpacity(0.7),
+            color: selected ? AppTheme.primaryBlue.withValues(alpha: 0.1) : AppTheme.surface.withValues(alpha: 0.7),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: selected ? AppTheme.primaryBlue : AppTheme.border, width: selected ? 2 : 1),
           ),
@@ -287,7 +287,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         padding: const EdgeInsets.symmetric(vertical: 11),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? AppTheme.primaryBlue.withOpacity(0.14) : AppTheme.fill,
+          color: selected ? AppTheme.primaryBlue.withValues(alpha: 0.14) : AppTheme.fill,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: selected ? AppTheme.primaryBlue : Colors.transparent),
         ),
@@ -302,7 +302,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        decoration: BoxDecoration(color: AppTheme.surface.withOpacity(0.85), borderRadius: BorderRadius.circular(12), border: Border.all(color: AppTheme.border)),
+        decoration: BoxDecoration(color: AppTheme.surface.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(12), border: Border.all(color: AppTheme.border)),
         child: Row(children: [
           Icon(icon, size: 20, color: accentOf(context)),
           const SizedBox(width: 10),

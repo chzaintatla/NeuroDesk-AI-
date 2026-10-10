@@ -346,7 +346,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                             const SizedBox(height: 24),
                             SuccessBurst(failed: !ok),
                             const SizedBox(height: 6),
-                            FadeSlideIn(delay: const Duration(milliseconds: 200), child: Text(tr(ok ? 'Task Completed!' : 'Task ${label}'), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                            FadeSlideIn(delay: const Duration(milliseconds: 200), child: Text(tr(ok ? 'Task Completed!' : 'Task $label'), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
                             const SizedBox(height: 8),
                             Text(ok ? 'Your task has been executed successfully.' : (output.isEmpty ? 'Your task did not finish.' : output.split('\n').first), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.4, color: AppTheme.textLight)),
                             const SizedBox(height: 22),

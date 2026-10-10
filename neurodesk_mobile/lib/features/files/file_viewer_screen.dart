@@ -112,7 +112,7 @@ class FileViewerScreen extends StatelessWidget {
       case FileKind.pdf:
         return PdfViewer.file(path, params: const PdfViewerParams(backgroundColor: Color(0xFFE5E7EB)));
       case FileKind.image:
-        return InteractiveViewer(maxScale: 6, child: Center(child: Image.file(File(path), errorBuilder: (_, __, ___) => const _Notice('This image could not be displayed.'))));
+        return InteractiveViewer(maxScale: 6, child: Center(child: Image.file(File(path), errorBuilder: (_, _, _) => const _Notice('This image could not be displayed.'))));
       case FileKind.text:
         return _Loader<String>(load: () async => File(path).readAsString(), builder: (t) => _TextBody(t));
       case FileKind.docx:

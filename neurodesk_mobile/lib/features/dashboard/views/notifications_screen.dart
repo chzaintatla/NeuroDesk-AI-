@@ -94,7 +94,7 @@ class NotificationsScreen extends ConsumerWidget {
                             children: [
                               Container(
                                 padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(color: look.color.withOpacity(0.12), shape: BoxShape.circle),
+                                decoration: BoxDecoration(color: look.color.withValues(alpha: 0.12), shape: BoxShape.circle),
                                 child: Icon(look.icon, color: look.color, size: 22),
                               ),
                               const SizedBox(width: 12),
@@ -152,7 +152,7 @@ class _SkeletonState extends State<_Skeleton> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _c,
-      builder: (_, __) => ListView(
+      builder: (_, _) => ListView(
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [

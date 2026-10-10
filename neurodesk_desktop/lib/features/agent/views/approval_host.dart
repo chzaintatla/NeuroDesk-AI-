@@ -54,7 +54,7 @@ class _ApprovalHostState extends ConsumerState<ApprovalHost> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<List<PermissionAsk>>(approvalQueueProvider, (_, __) => WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShow()));
+    ref.listen<List<PermissionAsk>>(approvalQueueProvider, (_, _) => WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShow()));
     return widget.child;
   }
 }

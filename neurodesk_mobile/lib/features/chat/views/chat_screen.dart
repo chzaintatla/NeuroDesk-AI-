@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:neurodesk/core/widgets/chat_markdown.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
@@ -228,7 +229,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   width: double.infinity,
                   margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(color: Colors.orange.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
                   child: Text(tr('Chat only: nothing will run on your PC. Use the menu to switch back.'), style: TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
               Expanded(
@@ -317,7 +318,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (mounted && !ok) showStatusSnackBar(context, tr('Could not rename it. Check your connection.'), kind: StatusKind.failed);
       }
     }
-    if (v == 'delete' && active.activeId != null) {
+    if (v == 'delete' && active.activeId != null && mounted) {
       final sure = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -365,7 +366,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 color: dark ? const Color(0xFF17153B) : Colors.white,
                 borderRadius: const BorderRadius.only(topLeft: Radius.circular(6), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(20)),
                 border: Border.all(color: borderColor ?? AppTheme.border),
-                boxShadow: dark ? null : [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.07), blurRadius: 14, offset: const Offset(0, 5))],
+                boxShadow: dark ? null : [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.07), blurRadius: 14, offset: const Offset(0, 5))],
               ),
               child: child,
             ),
@@ -415,7 +416,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppTheme.primaryBlue.withOpacity(0.4))),
+          decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.4))),
           child: Text(tr(label), style: TextStyle(color: accentOf(context), fontSize: 13, fontWeight: FontWeight.w600)),
         ),
       ),
@@ -431,7 +432,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         decoration: BoxDecoration(
           gradient: AppTheme.brandGradient,
           borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(6)),
-          boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 5))],
+          boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.3), blurRadius: 12, offset: const Offset(0, 5))],
         ),
         child: Text(tr(msg.text), style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.4)),
       ),
@@ -446,7 +447,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               const SizedBox(width: 10),
               Flexible(child: Text(tr('Thinking...'), style: TextStyle(color: AppTheme.textLight, fontStyle: FontStyle.italic))),
             ])
-          : Text(tr(msg.text), style: TextStyle(color: AppTheme.textDark, fontSize: 16, height: 1.45)),
+          : ChatMarkdown(tr(msg.text), color: AppTheme.textDark, copyLabel: tr('Copy'), copiedLabel: tr('Copied')),
     );
   }
 
@@ -512,7 +513,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final canOpen = id != null && (running || done || failed);
 
     return _assistantRow(
-      borderColor: (failed || status == 'Permission Required') ? color.withOpacity(0.5) : null,
+      borderColor: (failed || status == 'Permission Required') ? color.withValues(alpha: 0.5) : null,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -884,7 +885,7 @@ class ChatInputBarState extends State<ChatInputBar> {
                 color: dark ? const Color(0xFF17153B) : Colors.white,
                 borderRadius: BorderRadius.circular(28),
                 border: Border.all(color: focused ? accent : AppTheme.border, width: focused ? 1.6 : 1),
-                boxShadow: dark ? null : [BoxShadow(color: accent.withOpacity(focused ? 0.18 : 0.07), blurRadius: 16, offset: const Offset(0, 5))],
+                boxShadow: dark ? null : [BoxShadow(color: accent.withValues(alpha: focused ? 0.18 : 0.07), blurRadius: 16, offset: const Offset(0, 5))],
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -935,7 +936,7 @@ class ChatInputBarState extends State<ChatInputBar> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: _listening ? const LinearGradient(colors: [Color(0xFFFB7185), Color(0xFFE11D48)]) : AppTheme.brandGradient,
-                  boxShadow: [BoxShadow(color: (_listening ? Colors.red : accent).withOpacity(0.4), blurRadius: 14, offset: const Offset(0, 5))],
+                  boxShadow: [BoxShadow(color: (_listening ? Colors.red : accent).withValues(alpha: 0.4), blurRadius: 14, offset: const Offset(0, 5))],
                 ),
                 child: Center(
                   child: AnimatedSwitcher(
@@ -1004,7 +1005,7 @@ class _ReceivedFileTileState extends ConsumerState<_ReceivedFileTile> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: AppTheme.primaryBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
                     child: Icon(iconForFile(widget.fileName), color: AppTheme.primaryBlue),
                   ),
                   const SizedBox(width: 12),

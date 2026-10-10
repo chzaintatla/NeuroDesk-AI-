@@ -82,7 +82,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
               Row(children: [
                 Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: AppTheme.primaryBlue.withOpacity(0.12), borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
                   child: const Icon(Icons.desktop_windows, color: AppTheme.primaryBlue, size: 28),
                 ),
                 const SizedBox(width: 14),
@@ -190,7 +190,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                     children: [
                       Builder(
                         builder: (context) => Container(
-                          decoration: BoxDecoration(color: AppTheme.surface.withOpacity(0.85), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
+                          decoration: BoxDecoration(color: AppTheme.surface.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
                           child: IconButton(tooltip: tr('Menu'), icon: const Icon(Icons.menu_rounded, size: 26), onPressed: () => Scaffold.of(context).openDrawer()),
                         ),
                       ),
@@ -199,7 +199,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                         clipBehavior: Clip.none,
                         children: [
                           Container(
-                            decoration: BoxDecoration(color: AppTheme.surface.withOpacity(0.85), shape: BoxShape.circle, border: Border.all(color: AppTheme.border)),
+                            decoration: BoxDecoration(color: AppTheme.surface.withValues(alpha: 0.85), shape: BoxShape.circle, border: Border.all(color: AppTheme.border)),
                             child: IconButton(
                               icon: const Icon(Icons.notifications_none_rounded, size: 26),
                               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
@@ -241,7 +241,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                               onTap: () => _openDesktopSheet(context, deviceId, pc, deviceName, deviceOs),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(color: pc.color.withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
+                                decoration: BoxDecoration(color: pc.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                                   Icon(Icons.circle, size: 9, color: pc.color),
                                   const SizedBox(width: 6),
@@ -260,10 +260,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   Container(
                     padding: const EdgeInsets.fromLTRB(18, 6, 8, 6),
                     decoration: BoxDecoration(
-                      color: AppTheme.surface.withOpacity(0.9),
+                      color: AppTheme.surface.withValues(alpha: 0.9),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: AppTheme.border),
-                      boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.12), blurRadius: 20, offset: const Offset(0, 8))],
+                      boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.12), blurRadius: 20, offset: const Offset(0, 8))],
                     ),
                     child: Row(children: [
                       Icon(Icons.search, color: AppTheme.textLight),
@@ -312,7 +312,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                           index: i,
                           child: PressScale(
                             child: Material(
-                              color: AppTheme.surface.withOpacity(dark ? 0.82 : 0.78),
+                              color: AppTheme.surface.withValues(alpha: dark ? 0.82 : 0.78),
                               borderRadius: BorderRadius.circular(20),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(20),
@@ -329,7 +329,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                                         decoration: BoxDecoration(
                                           gradient: LinearGradient(colors: tiles[i].colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
                                           borderRadius: BorderRadius.circular(16),
-                                          boxShadow: [BoxShadow(color: tiles[i].colors.last.withOpacity(0.4), blurRadius: 12, offset: const Offset(0, 5))],
+                                          boxShadow: [BoxShadow(color: tiles[i].colors.last.withValues(alpha: 0.4), blurRadius: 12, offset: const Offset(0, 5))],
                                         ),
                                         child: Icon(tiles[i].icon, color: Colors.white, size: 28),
                                       ),
@@ -360,7 +360,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   ),
                   const SizedBox(height: 12),
                   Container(
-                    decoration: BoxDecoration(color: AppTheme.surface.withOpacity(0.88), borderRadius: BorderRadius.circular(20), border: Border.all(color: AppTheme.border)),
+                    decoration: BoxDecoration(color: AppTheme.surface.withValues(alpha: 0.88), borderRadius: BorderRadius.circular(20), border: Border.all(color: AppTheme.border)),
                     child: historyState.when(
                       loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
                       error: (e, s) => Padding(padding: const EdgeInsets.all(20), child: Center(child: Text(tr('Could not load tasks'), style: TextStyle(color: AppTheme.textLight)))),
@@ -381,12 +381,12 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                   const SizedBox(height: 22),
                   habitSuggestion.when(
                     loading: () => const SizedBox.shrink(),
-                    error: (_, __) => const SizedBox.shrink(),
+                    error: (_, _) => const SizedBox.shrink(),
                     data: (habit) {
                       if (habit == null) return const SizedBox.shrink();
                       return Container(
                         padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(color: AppTheme.primaryBlue.withOpacity(dark ? 0.2 : 0.1), borderRadius: BorderRadius.circular(18)),
+                        decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: dark ? 0.2 : 0.1), borderRadius: BorderRadius.circular(18)),
                         child: Row(children: [
                           const Icon(Icons.psychology, color: AppTheme.primaryBlue, size: 30),
                           const SizedBox(width: 12),
@@ -433,7 +433,7 @@ class _TaskRow extends ConsumerWidget {
           Container(
             width: 44,
             height: 44,
-            decoration: BoxDecoration(color: look.color.withOpacity(0.16), borderRadius: BorderRadius.circular(13)),
+            decoration: BoxDecoration(color: look.color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(13)),
             child: Icon(look.icon, color: look.color, size: 24),
           ),
           const SizedBox(width: 14),

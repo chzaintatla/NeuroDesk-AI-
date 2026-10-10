@@ -185,7 +185,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
                       : ListView.separated(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                           itemCount: _items.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          separatorBuilder: (_, _) => const SizedBox(height: 10),
                           itemBuilder: (context, i) => FadeSlideIn.stagger(index: i, child: _card(_items[i])),
                         ),
                 ),

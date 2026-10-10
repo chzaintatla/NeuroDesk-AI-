@@ -111,7 +111,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     _nameError = null;
                   }),
                   style: TextStyle(color: AppTheme.textDark),
-                  decoration: InputDecoration(errorText: _nameError, fillColor: dark ? const Color(0xFF14123A) : Colors.white.withOpacity(0.9)),
+                  decoration: InputDecoration(errorText: _nameError, fillColor: dark ? const Color(0xFF14123A) : Colors.white.withValues(alpha: 0.9)),
                 ),
                 const SizedBox(height: 16),
                 _label('Email'),
@@ -131,7 +131,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   maxLength: 100,
                   textCapitalization: TextCapitalization.sentences,
                   style: TextStyle(color: AppTheme.textDark),
-                  decoration: InputDecoration(hintText: tr('A line about you'), fillColor: dark ? const Color(0xFF14123A) : Colors.white.withOpacity(0.9)),
+                  decoration: InputDecoration(hintText: tr('A line about you'), fillColor: dark ? const Color(0xFF14123A) : Colors.white.withValues(alpha: 0.9)),
                 ),
                 const SizedBox(height: 8),
                 _label('Profile Image'),
@@ -143,7 +143,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     child: Container(
                       width: 46,
                       height: 46,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: AppTheme.primaryBlue.withOpacity(0.14)),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: AppTheme.primaryBlue.withValues(alpha: 0.14)),
                       child: Icon(Icons.add, color: accentOf(context)),
                     ),
                   ),

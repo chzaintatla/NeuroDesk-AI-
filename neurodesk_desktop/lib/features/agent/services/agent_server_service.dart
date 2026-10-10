@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -191,24 +192,24 @@ Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void 
 
   /// Build a PowerShell snippet that sends a media virtual-key event.
   String _buildMediaScript(String action) {
-    const int VK_MEDIA_PLAY_PAUSE = 0xB3;
-    const int VK_MEDIA_NEXT_TRACK = 0xB0;
-    const int VK_MEDIA_PREV_TRACK = 0xB1;
-    const int VK_MEDIA_STOP = 0xB2;
-    const int VK_VOLUME_UP = 0xAF;
-    const int VK_VOLUME_DOWN = 0xAE;
-    const int VK_VOLUME_MUTE = 0xAD;
+    const int vkMediaPlayPause = 0xB3;
+    const int vkMediaNextTrack = 0xB0;
+    const int vkMediaPrevTrack = 0xB1;
+    const int vkMediaStop = 0xB2;
+    const int vkVolumeUp = 0xAF;
+    const int vkVolumeDown = 0xAE;
+    const int vkVolumeMute = 0xAD;
 
     final int vk;
     switch (action) {
-      case 'play_pause': vk = VK_MEDIA_PLAY_PAUSE; break;
-      case 'next': vk = VK_MEDIA_NEXT_TRACK; break;
-      case 'prev': vk = VK_MEDIA_PREV_TRACK; break;
-      case 'stop': vk = VK_MEDIA_STOP; break;
-      case 'volume_up': vk = VK_VOLUME_UP; break;
-      case 'volume_down': vk = VK_VOLUME_DOWN; break;
-      case 'mute': vk = VK_VOLUME_MUTE; break;
-      default: vk = VK_MEDIA_PLAY_PAUSE;
+      case 'play_pause': vk = vkMediaPlayPause; break;
+      case 'next': vk = vkMediaNextTrack; break;
+      case 'prev': vk = vkMediaPrevTrack; break;
+      case 'stop': vk = vkMediaStop; break;
+      case 'volume_up': vk = vkVolumeUp; break;
+      case 'volume_down': vk = vkVolumeDown; break;
+      case 'mute': vk = vkVolumeMute; break;
+      default: vk = vkMediaPlayPause;
     }
 
     return '''
@@ -339,7 +340,7 @@ if (\$found) { Write-Output \$found } else { Write-Output "NOT_FOUND" }
   }
 
   void _log(String message) {
-    print('[AgentServer] $message');
+    debugPrint('[AgentServer] $message');
     _logsController.add(message);
   }
   

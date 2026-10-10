@@ -42,7 +42,7 @@ Detailed list with severity, root cause, fix and status in `feature-gap-analysis
 
 | ID | Severity | Finding |
 |---|---|---|
-| A1 | Critical | Python agent tools build PowerShell strings by f-string interpolation of `target` (`agent/tools/application_tool.py:19-48`, `browser_tool.py:20-48`). A name containing `"` or `;` can inject commands. Backend registry validates most inputs, but the agent must not trust it. |
+| A1 | Critical (**Fixed Phase 2**: values passed as single-quoted literals via `agent/tools/_ps.py`, non-web URLs refused, tests in `neurodesk_agent/tests`) | Python agent tools build PowerShell strings by f-string interpolation of `target` (`agent/tools/application_tool.py:19-48`, `browser_tool.py:20-48`). A name containing `"` or `;` can inject commands. Backend registry validates most inputs, but the agent must not trust it. |
 | A2 | High | No Gmail read access at all; "read/summarise yesterday's email" cannot work. Agent `email_tool.summarize_recent` is a stub returning a note. |
 | A3 | High | Schema changes rely on `create_all()` plus a hand-rolled `ALTER TABLE ADD COLUMN` list (`app/database/migrate.py`); no versioned migrations (Alembic). |
 | A4 | High | No idempotency key on message submission (`POST /conversations/{id}/messages`); a retry after a network drop can create a second task. |

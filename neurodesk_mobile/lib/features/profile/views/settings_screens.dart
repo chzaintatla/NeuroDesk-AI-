@@ -109,7 +109,7 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
             Container(
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: Colors.orange.withOpacity(0.12), borderRadius: BorderRadius.circular(16)),
+              decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(16)),
               child: Row(children: [
                 const Icon(Icons.notifications_off_outlined, color: Colors.orange),
                 const SizedBox(width: 12),

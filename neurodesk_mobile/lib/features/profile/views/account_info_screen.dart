@@ -136,7 +136,7 @@ class AccountInfoScreen extends ConsumerWidget {
                         rows[i].value,
                       ]),
                     ),
-                    if (i != rows.length - 1) Divider(height: 1, color: AppTheme.border.withOpacity(0.6)),
+                    if (i != rows.length - 1) Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.6)),
                   ],
                 ]),
               ),

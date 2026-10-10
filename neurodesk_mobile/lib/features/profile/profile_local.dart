@@ -147,9 +147,9 @@ class AvatarView extends ConsumerWidget {
     final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
     Widget inner;
     if (lp.photoPath != null) {
-      inner = ClipOval(child: Image.file(File(lp.photoPath!), width: size, height: size, fit: BoxFit.cover, key: ValueKey(lp.photoPath), errorBuilder: (_, __, ___) => _initial(initial)));
+      inner = ClipOval(child: Image.file(File(lp.photoPath!), width: size, height: size, fit: BoxFit.cover, key: ValueKey(lp.photoPath), errorBuilder: (_, _, _) => _initial(initial)));
     } else if (lp.remoteUrl != null) {
-      inner = ClipOval(child: Image.network(lp.remoteUrl!, width: size, height: size, fit: BoxFit.cover, key: ValueKey(lp.remoteUrl), errorBuilder: (_, __, ___) => _initial(initial)));
+      inner = ClipOval(child: Image.network(lp.remoteUrl!, width: size, height: size, fit: BoxFit.cover, key: ValueKey(lp.remoteUrl), errorBuilder: (_, _, _) => _initial(initial)));
     } else if (lp.preset >= 0 && lp.preset < avatarPresets.length) {
       final p = avatarPresets[lp.preset];
       inner = Container(
@@ -166,7 +166,7 @@ class AvatarView extends ConsumerWidget {
     if (!ring) return inner;
     return Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppTheme.primaryBlue.withOpacity(0.6), width: 2.5)),
+      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.6), width: 2.5)),
       child: inner,
     );
   }
@@ -288,7 +288,7 @@ class AvatarPresetRow extends ConsumerWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: avatarPresets.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (context, i) {
           final p = avatarPresets[i];
           return GestureDetector(

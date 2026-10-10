@@ -26,7 +26,7 @@ class AboutScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          Center(child: Image.asset('assets/images/app_logo.png', height: 72, errorBuilder: (_, __, ___) => Icon(Icons.memory, size: 72, color: accentOf(context)))),
+          Center(child: Image.asset('assets/images/app_logo.png', height: 72, errorBuilder: (_, _, _) => Icon(Icons.memory, size: 72, color: accentOf(context)))),
           const SizedBox(height: 12),
           Center(child: Text(tr('NeuroDesk AI'), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
           Center(child: Text(tr('Think. Command. Done.'), style: TextStyle(color: AppTheme.textLight))),

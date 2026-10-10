@@ -92,7 +92,7 @@ class _NotesState extends State<_Notes> {
     try {
       await apiClient.post('/memory/store', body: {'content': text});
       _text.clear();
-      FocusScope.of(context).unfocus();
+      if (mounted) FocusScope.of(context).unfocus();
       await _load();
     } catch (e) {
       if (mounted) showStatusSnackBar(context, errorMessageOf(e), kind: StatusKind.failed);

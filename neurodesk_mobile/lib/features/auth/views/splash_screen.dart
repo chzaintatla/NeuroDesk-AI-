@@ -69,6 +69,7 @@ class _SplashScreenState extends State<SplashScreen> {
       }
     }
 
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => destination),
     );
@@ -94,7 +95,7 @@ class _SplashScreenState extends State<SplashScreen> {
               children: [
                 SizedBox(height: MediaQuery.of(context).size.height * 0.1),
                 ScaleIn(
-                  child: Image.asset('assets/images/applogo.png', height: 84, errorBuilder: (_, __, ___) => const Icon(Icons.psychology, size: 80, color: Colors.white)),
+                  child: Image.asset('assets/images/applogo.png', height: 84, errorBuilder: (_, _, _) => const Icon(Icons.psychology, size: 80, color: Colors.white)),
                 ),
                 const SizedBox(height: 8),
                 FadeSlideIn(
@@ -117,7 +118,7 @@ class _SplashScreenState extends State<SplashScreen> {
                   tween: Tween(begin: 0, end: 1),
                   duration: const Duration(milliseconds: 2200),
                   curve: Curves.easeInOut,
-                  builder: (_, v, __) => Container(
+                  builder: (_, v, _) => Container(
                     width: MediaQuery.of(context).size.width * 0.78,
                     height: 5,
                     alignment: Alignment.centerLeft,

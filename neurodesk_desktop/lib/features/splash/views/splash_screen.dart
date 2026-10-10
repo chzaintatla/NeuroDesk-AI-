@@ -47,6 +47,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
     if (isFirstOpen) {
       await prefs.setBool('first_open', false);
+      if (!mounted) return;
       context.go('/onboarding');
     } else if (hasToken) {
       context.go('/dashboard');

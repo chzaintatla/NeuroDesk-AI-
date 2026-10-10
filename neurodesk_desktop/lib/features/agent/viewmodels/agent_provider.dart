@@ -272,8 +272,8 @@ class AgentNotifier extends Notifier<AgentState> {
         'command_id': commandId,
         'status': status,
         'output': output,
-        if (fileId != null) 'file_id': fileId,
-        if (fileName != null) 'file_name': fileName,
+        'file_id': ?fileId,
+        'file_name': ?fileName,
       },
       taskId: commandId.toString(),
     ));

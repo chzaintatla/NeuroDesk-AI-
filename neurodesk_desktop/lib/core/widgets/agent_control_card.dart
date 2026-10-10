@@ -67,7 +67,7 @@ class AgentControlCard extends ConsumerWidget {
           SizedBox(height: compact ? 0 : 10),
           Row(children: [
             Expanded(child: Text(tr('Start with Windows'), style: TextStyle(color: p.label, fontSize: 13.5))),
-            Transform.scale(scale: compact ? 0.8 : 1, child: Switch(value: s.autostart, activeColor: kPurple, onChanged: c.setAutostart)),
+            Transform.scale(scale: compact ? 0.8 : 1, child: Switch(value: s.autostart, activeThumbColor: kPurple, onChanged: c.setAutostart)),
           ]),
           if (s.message != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(s.message!, style: const TextStyle(color: Color(0xFFEF4444), fontSize: 12.5))),
         ],

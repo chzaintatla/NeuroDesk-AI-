@@ -87,7 +87,7 @@ class AppTheme {
         height: 68,
         backgroundColor: dark ? const Color(0xFF100E2E) : Colors.white,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: primaryBlue.withOpacity(dark ? 0.25 : 0.12),
+        indicatorColor: primaryBlue.withValues(alpha: dark ? 0.25 : 0.12),
         labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
               fontSize: 12,
               fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
@@ -105,7 +105,7 @@ class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: primaryBlue,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: primaryBlue.withOpacity(0.4),
+          disabledBackgroundColor: primaryBlue.withValues(alpha: 0.4),
           disabledForegroundColor: Colors.white70,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -115,7 +115,7 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: dark ? const Color(0xFFD7CCFF) : primaryBlue,
-          side: BorderSide(color: dark ? const Color(0xFF4A44A0) : primaryBlue.withOpacity(0.5)),
+          side: BorderSide(color: dark ? const Color(0xFF4A44A0) : primaryBlue.withValues(alpha: 0.5)),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),

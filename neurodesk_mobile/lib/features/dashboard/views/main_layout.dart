@@ -63,12 +63,12 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    final _currentIndex = ref.watch(mainTabProvider);
-    ref.listen(mainTabProvider, (_, __) => _tabFade.forward(from: 0));
+    final currentIndex = ref.watch(mainTabProvider);
+    ref.listen(mainTabProvider, (_, _) => _tabFade.forward(from: 0));
     return DoubleBackExitWrapper(
       child: Scaffold(
         drawer: const AppDrawer(),
-        drawerEnableOpenDragGesture: _currentIndex == 0, // swiping from the edge is for Home only
+        drawerEnableOpenDragGesture: currentIndex == 0, // swiping from the edge is for Home only
         // IndexedStack keeps every tab alive: the chat tab must keep listening for
         // results from the desktop while another tab is showing.
         body: FadeTransition(
@@ -76,12 +76,12 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
           child: SlideTransition(
             position: Tween<Offset>(begin: const Offset(0, 0.03), end: Offset.zero)
                 .animate(CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic)),
-            child: IndexedStack(index: _currentIndex, children: _screens),
+            child: IndexedStack(index: currentIndex, children: _screens),
           ),
         ),
         // Quick way into Chat from Home; it slides away on the other tabs.
         floatingActionButton: AnimatedScale(
-          scale: _currentIndex == 0 ? 1 : 0,
+          scale: currentIndex == 0 ? 1 : 0,
           duration: kAnimFast,
           curve: Curves.easeOutBack,
           child: FloatingActionButton(
@@ -89,12 +89,12 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
             tooltip: tr('Chat'),
             backgroundColor: AppTheme.primaryBlue,
             foregroundColor: Colors.white,
-            onPressed: _currentIndex == 0 ? () => ref.read(mainTabProvider.notifier).go(MainTab.chat) : null,
+            onPressed: currentIndex == 0 ? () => ref.read(mainTabProvider.notifier).go(MainTab.chat) : null,
             child: const Icon(Icons.chat_bubble),
           ),
         ),
         bottomNavigationBar: NavigationBar(
-          selectedIndex: _currentIndex,
+          selectedIndex: currentIndex,
           animationDuration: kAnimMedium,
           onDestinationSelected: (index) => ref.read(mainTabProvider.notifier).goIndex(index),
           destinations: [

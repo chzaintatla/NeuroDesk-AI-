@@ -163,7 +163,7 @@ class ProfileScreen extends ConsumerWidget {
                           AnimatedContainer(
                             duration: kAnimFast,
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(color: pc.color.withOpacity(dark ? 0.2 : 0.12), borderRadius: BorderRadius.circular(20)),
+                            decoration: BoxDecoration(color: pc.color.withValues(alpha: dark ? 0.2 : 0.12), borderRadius: BorderRadius.circular(20)),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               Icon(pc.icon, size: 17, color: pc.color),
                               const SizedBox(width: 6),
@@ -204,7 +204,7 @@ class ProfileScreen extends ConsumerWidget {
                         ]),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: Colors.red, side: BorderSide(color: Colors.red.withOpacity(0.7))),
+                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: Colors.red, side: BorderSide(color: Colors.red.withValues(alpha: 0.7))),
                           onPressed: devices.isEmpty ? null : () => confirmEmergencyStop(context, devices.first.id),
                           icon: const Icon(Icons.stop_circle_outlined, size: 20),
                           label: Text(tr('Emergency Stop'), style: TextStyle(fontWeight: FontWeight.w700)),
@@ -235,7 +235,7 @@ class ProfileScreen extends ConsumerWidget {
                               ]),
                             ),
                           ),
-                          if (i != rows.length - 1) Divider(height: 1, indent: 72, color: AppTheme.border.withOpacity(0.6)),
+                          if (i != rows.length - 1) Divider(height: 1, indent: 72, color: AppTheme.border.withValues(alpha: 0.6)),
                         ],
                       ],
                     ),
@@ -250,7 +250,7 @@ class ProfileScreen extends ConsumerWidget {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: dark ? const Color(0xFF3A0F28) : const Color(0xFFFEE2E8),
                       foregroundColor: dark ? const Color(0xFFFF6B8E) : const Color(0xFFE11D48),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: dark ? const Color(0xFFFF4D79).withOpacity(0.5) : const Color(0xFFFCA5B5))),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: dark ? const Color(0xFFFF4D79).withValues(alpha: 0.5) : const Color(0xFFFCA5B5))),
                     ),
                     label: Text(tr('Sign Out'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                   ),

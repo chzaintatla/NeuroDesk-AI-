@@ -136,7 +136,7 @@ class SubscriptionScreen extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(24), boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 22, offset: const Offset(0, 10))]),
+            decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(24), boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 22, offset: const Offset(0, 10))]),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('Your plan'), style: TextStyle(color: Colors.white70, fontSize: 14)),
               const SizedBox(height: 4),
@@ -353,7 +353,7 @@ class _ActivityLogScreenState extends State<ActivityLogScreen> {
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
             itemCount: rows.length,
-            separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.border.withOpacity(0.6)),
+            separatorBuilder: (_, _) => Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.6)),
             itemBuilder: (_, i) {
               final r = rows[i];
               final when = DateTime.tryParse('${r['created_at']}Z')?.toLocal();
@@ -488,8 +488,9 @@ class HelpScreen extends StatelessWidget {
   ];
 
   Future<void> _diagnostics(BuildContext context) async {
+    final platform = Theme.of(context).platform.name;
     final url = await getServerUrl();
-    final text = 'NeuroDesk AI mobile\nServer: $url\nTime: ${DateTime.now().toIso8601String()}\nPlatform: ${Theme.of(context).platform.name}';
+    final text = 'NeuroDesk AI mobile\nServer: $url\nTime: ${DateTime.now().toIso8601String()}\nPlatform: $platform';
     await Clipboard.setData(ClipboardData(text: text));
     if (context.mounted) showStatusSnackBar(context, tr('Diagnostics copied. Paste them when you report a problem.'));
   }

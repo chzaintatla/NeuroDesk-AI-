@@ -149,7 +149,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Material(
-          color: active ? AppTheme.primaryBlue.withOpacity(dark ? 0.28 : 0.12) : Colors.transparent,
+          color: active ? AppTheme.primaryBlue.withValues(alpha: dark ? 0.28 : 0.12) : Colors.transparent,
           borderRadius: BorderRadius.circular(14),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),

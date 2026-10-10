@@ -282,7 +282,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                     decoration: BoxDecoration(
                       gradient: AppTheme.brandGradient,
                       borderRadius: BorderRadius.circular(18),
-                      boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(dark ? 0.5 : 0.35), blurRadius: 18, offset: const Offset(0, 8))],
+                      boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: dark ? 0.5 : 0.35), blurRadius: 18, offset: const Offset(0, 8))],
                     ),
                     child: Material(
                       color: Colors.transparent,
@@ -340,14 +340,14 @@ class _ScanLineState extends State<_ScanLine> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _c,
-      builder: (_, __) => Align(
+      builder: (_, _) => Align(
         alignment: Alignment(0, -1 + 2 * Curves.easeInOut.transform(_c.value)),
         child: Container(
           height: 3,
           margin: const EdgeInsets.symmetric(horizontal: 18),
           decoration: BoxDecoration(
             gradient: const LinearGradient(colors: [Color(0x006D4AFF), Color(0xFF8B5CF6), Color(0x006D4AFF)]),
-            boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.6), blurRadius: 10)],
+            boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.6), blurRadius: 10)],
           ),
         ),
       ),

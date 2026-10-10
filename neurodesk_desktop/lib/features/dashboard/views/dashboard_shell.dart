@@ -91,7 +91,7 @@ class _TopBar extends ConsumerWidget {
           const Spacer(),
           ValueListenableBuilder<String>(
             valueListenable: ws.status,
-            builder: (_, s, __) {
+            builder: (_, s, _) {
               final (label, color) = switch (s) {
                 'online' => (tr('Connected'), AppTheme.successGreen),
                 'connecting' => (tr('Connecting…'), AppTheme.warningYellow),

@@ -46,9 +46,9 @@ class RobotAvatar extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: isDark(context) ? const Color(0xFF1E1B4B) : const Color(0xFFEDE9FE),
-        border: Border.all(color: AppTheme.primaryBlue.withOpacity(0.35)),
+        border: Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.35)),
       ),
-      child: ClipOval(child: Image.asset('assets/images/Robot.png', fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(Icons.smart_toy, size: size * 0.6, color: AppTheme.primaryBlue))),
+      child: ClipOval(child: Image.asset('assets/images/Robot.png', fit: BoxFit.contain, errorBuilder: (_, _, _) => Icon(Icons.smart_toy, size: size * 0.6, color: AppTheme.primaryBlue))),
     );
   }
 }
@@ -97,11 +97,11 @@ class _RobotRingState extends State<RobotRing> with SingleTickerProviderStateMix
           Container(
             width: widget.size * 0.9,
             height: widget.size * 0.9,
-            decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(dark ? 0.4 : 0.22), blurRadius: 40, spreadRadius: 4)]),
+            decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: dark ? 0.4 : 0.22), blurRadius: 40, spreadRadius: 4)]),
           ),
           AnimatedBuilder(
             animation: _c,
-            builder: (_, __) => CustomPaint(
+            builder: (_, _) => CustomPaint(
               size: Size.square(widget.size),
               painter: _RingPainter(turn: _c.value, track: dark ? const Color(0xFF2A2760) : const Color(0xFFE4DDFB)),
             ),
@@ -164,7 +164,7 @@ class FilterPills<T> extends StatelessWidget {
                   decoration: BoxDecoration(
                     gradient: o.$1 == selected ? AppTheme.brandGradient : null,
                     borderRadius: BorderRadius.circular(12),
-                    boxShadow: o.$1 == selected ? [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
+                    boxShadow: o.$1 == selected ? [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))] : null,
                   ),
                   child: Text(tr(o.$2), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: o.$1 == selected ? Colors.white : AppTheme.textLight)),
                 ),
@@ -197,7 +197,7 @@ class SoftCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: AppTheme.border),
-            boxShadow: dark ? null : [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.06), blurRadius: 16, offset: const Offset(0, 6))],
+            boxShadow: dark ? null : [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 6))],
           ),
           child: child,
         ),
@@ -235,7 +235,7 @@ class GradientIcon extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(size * 0.3),
-        boxShadow: [BoxShadow(color: colors.last.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))],
+        boxShadow: [BoxShadow(color: colors.last.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
       ),
       child: Icon(icon, color: Colors.white, size: size * 0.55),
     );

@@ -127,7 +127,7 @@ class DashboardScreen extends ConsumerWidget {
                     _card(tr('This PC'), [
                       ValueListenableBuilder<String>(
                         valueListenable: ws.status,
-                        builder: (_, s, __) => _row(tr('Server connection'), s == 'online' ? tr('Connected') : s == 'connecting' ? tr('Connecting…') : tr('Offline')),
+                        builder: (_, s, _) => _row(tr('Server connection'), s == 'online' ? tr('Connected') : s == 'connecting' ? tr('Connecting…') : tr('Offline')),
                       ),
                       _row(tr('Active app'), stats.activeApp ?? tr('Not known yet')),
                       _row(tr('Tasks in progress'), '${stats.runningNow}'),

@@ -305,7 +305,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 18),
                       itemCount: crumbs.length,
-                      separatorBuilder: (_, __) => Icon(Icons.chevron_right, size: 18, color: AppTheme.textLight),
+                      separatorBuilder: (_, _) => Icon(Icons.chevron_right, size: 18, color: AppTheme.textLight),
                       itemBuilder: (_, i) => TextButton(
                         onPressed: i == crumbs.length - 1 || _loading
                             ? null
@@ -346,7 +346,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
                                   child: ListView.separated(
                                     padding: const EdgeInsets.fromLTRB(16, 4, 12, 24),
                                     itemCount: list.length,
-                                    separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.border.withOpacity(0.5)),
+                                    separatorBuilder: (_, _) => Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.5)),
                                     itemBuilder: (_, i) => _tile(list[i], i),
                                   ),
                                 ),

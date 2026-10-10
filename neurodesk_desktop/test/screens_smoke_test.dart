@@ -38,8 +38,8 @@ Widget _app(String location, {required bool dark, required String lang}) {
   i18n.lang = lang;
   final router = GoRouter(initialLocation: location, routes: [
     ShellRoute(
-      builder: (_, __, child) => DashboardShell(child: child),
-      routes: [for (final e in _routes.entries) GoRoute(path: e.key, builder: (_, __) => e.value())],
+      builder: (_, _, child) => DashboardShell(child: child),
+      routes: [for (final e in _routes.entries) GoRoute(path: e.key, builder: (_, _) => e.value())],
     ),
   ]);
   return ProviderScope(

@@ -120,7 +120,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                               decoration: BoxDecoration(
                                 gradient: AppTheme.brandGradient,
                                 borderRadius: BorderRadius.circular(26),
-                                boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.4), blurRadius: 24, offset: const Offset(0, 10))],
+                                boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.4), blurRadius: 24, offset: const Offset(0, 10))],
                               ),
                               child: const Icon(Icons.mark_email_read_rounded, color: Colors.white, size: 48),
                             ),
@@ -151,7 +151,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                       height: 58,
                                       alignment: Alignment.center,
                                       decoration: BoxDecoration(
-                                        color: dark ? const Color(0xFF16143A) : Colors.white.withOpacity(0.9),
+                                        color: dark ? const Color(0xFF16143A) : Colors.white.withValues(alpha: 0.9),
                                         borderRadius: BorderRadius.circular(14),
                                         border: Border.all(color: i == code.length.clamp(0, 5) ? AppTheme.primaryBlue : AppTheme.border, width: i == code.length.clamp(0, 5) ? 2 : 1.2),
                                       ),
@@ -187,7 +187,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: dark ? const Color(0xFF16143A) : Colors.white.withOpacity(0.75),
+                          color: dark ? const Color(0xFF16143A) : Colors.white.withValues(alpha: 0.75),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: AppTheme.border),
                         ),
@@ -195,7 +195,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                           children: [
                             Container(
                               padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(color: AppTheme.primaryBlue.withOpacity(0.14), borderRadius: BorderRadius.circular(12)),
+                              decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
                               child: Icon(Icons.access_time_filled_rounded, color: accent),
                             ),
                             const SizedBox(width: 12),

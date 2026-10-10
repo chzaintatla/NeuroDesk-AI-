@@ -32,7 +32,7 @@ class _SuccessBurstState extends State<SuccessBurst> with SingleTickerProviderSt
         alignment: Alignment.center,
         children: [
           if (!widget.failed)
-            AnimatedBuilder(animation: _c, builder: (_, __) => CustomPaint(size: Size(area, widget.size * 1.8), painter: ConfettiPainter(_c.value))),
+            AnimatedBuilder(animation: _c, builder: (_, _) => CustomPaint(size: Size(area, widget.size * 1.8), painter: ConfettiPainter(_c.value))),
           ScaleIn(
             child: Container(
               width: widget.size,
@@ -40,7 +40,7 @@ class _SuccessBurstState extends State<SuccessBurst> with SingleTickerProviderSt
               decoration: BoxDecoration(
                 gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
                 borderRadius: BorderRadius.circular(widget.size * 0.28),
-                boxShadow: [BoxShadow(color: colors.last.withOpacity(0.45), blurRadius: 30, offset: const Offset(0, 12))],
+                boxShadow: [BoxShadow(color: colors.last.withValues(alpha: 0.45), blurRadius: 30, offset: const Offset(0, 12))],
               ),
               child: Icon(widget.failed ? Icons.close_rounded : Icons.check_rounded, color: Colors.white, size: widget.size * 0.62),
             ),
@@ -66,7 +66,7 @@ class ConfettiPainter extends CustomPainter {
       final angle = rnd.nextDouble() * math.pi * 2;
       final dist = size.height * 0.4 + rnd.nextDouble() * size.height * 0.28;
       final p = c + Offset(math.cos(angle), math.sin(angle)) * dist * eased + Offset(0, 14 * t * t);
-      final paint = Paint()..color = _colors[i % _colors.length].withOpacity((1 - t * 0.35).clamp(0, 1));
+      final paint = Paint()..color = _colors[i % _colors.length].withValues(alpha: (1 - t * 0.35).clamp(0, 1));
       canvas.save();
       canvas.translate(p.dx, p.dy);
       canvas.rotate(angle + t * 3);

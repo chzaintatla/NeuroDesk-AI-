@@ -199,7 +199,7 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
               : ListView.separated(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   itemCount: shown.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
+                  separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
                   itemBuilder: (context, i) {
                     final name = shown[i];
                     final busy = _openingName == name;
@@ -233,7 +233,7 @@ class _AppsScreenState extends State<AppsScreen> with SingleTickerProviderStateM
           : ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 8),
               itemCount: _running.length,
-              separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
+              separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
               itemBuilder: (context, i) {
                 final app = _running[i];
                 final closing = _closingPid == app.pid;

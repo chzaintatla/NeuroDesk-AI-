@@ -340,7 +340,7 @@ class _ConnectionSectionState extends ConsumerState<_ConnectionSection> {
       _title('Connection'),
       ValueListenableBuilder<String>(
         valueListenable: ws.status,
-        builder: (_, s, __) => _info('Server connection', tr(s == 'online' ? 'Connected' : s == 'connecting' ? 'Connecting…' : 'Offline')),
+        builder: (_, s, _) => _info('Server connection', tr(s == 'online' ? 'Connected' : s == 'connecting' ? 'Connecting…' : 'Offline')),
       ),
       _info('Server', AppConfig.backendUrl),
       _info('This PC', _thisId == null ? tr('Not registered') : '#$_thisId · ${Platform.localHostname}'),

@@ -747,4 +747,6 @@ const Map<String, String> urdu = {
   'Automate': 'خودکار بنائیں',
   'Could not do that. Check your connection.': 'یہ نہیں ہو سکا۔ اپنا کنکشن چیک کریں۔',
   '⚠️ No desktop paired. Go to Dashboard → pair your desktop first.': '⚠️ کوئی ڈیسک ٹاپ نہیں جڑا۔ ڈیش بورڈ پر جا کر پہلے اپنا ڈیسک ٹاپ جوڑیں۔',
+  'Copy': 'کاپی کریں',
+  'Stop the running task': 'چلتا ہوا کام روکیں',
 };

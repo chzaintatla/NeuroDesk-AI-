@@ -397,4 +397,9 @@ const Map<String, String> urdu = {
   'Search apps…': 'ایپس تلاش کریں…',
   'Close / Kill': 'بند کریں',
   'Close Process': 'پروسیس بند کریں',
+  'Copy': 'کاپی کریں',
+  'Copied': 'کاپی ہو گیا',
+  'Stop the running task': 'چلتا ہوا کام روکیں',
+  'Enter to send · Shift+Enter for a new line': 'بھیجنے کے لیے Enter · نئی لائن کے لیے Shift+Enter',
+  'Could not stop the task: {e}': 'کام نہیں روکا جا سکا: {e}',
 };

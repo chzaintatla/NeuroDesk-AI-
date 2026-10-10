@@ -35,7 +35,7 @@ class AuthBackground extends StatelessWidget {
               child: Container(
                 width: 320,
                 height: 320,
-                decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [const Color(0xFF6D4AFF).withOpacity(0.35), Colors.transparent])),
+                decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [const Color(0xFF6D4AFF).withValues(alpha: 0.35), Colors.transparent])),
               ),
             ),
           child,
@@ -55,7 +55,7 @@ class BrandHeader extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Image.asset('assets/images/applogo.png', height: logoHeight, errorBuilder: (_, __, ___) => Icon(Icons.psychology, size: logoHeight, color: AppTheme.primaryBlue)),
+        Image.asset('assets/images/applogo.png', height: logoHeight, errorBuilder: (_, _, _) => Icon(Icons.psychology, size: logoHeight, color: AppTheme.primaryBlue)),
         const SizedBox(height: 4),
         Text.rich(TextSpan(children: [
           TextSpan(text: 'NeuroDesk ', style: TextStyle(color: AppTheme.textDark)),
@@ -106,7 +106,7 @@ class GradientButton extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: AppTheme.brandGradient,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 18, offset: const Offset(0, 8))],
+            boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 8))],
           ),
           child: Material(
             color: Colors.transparent,
@@ -185,7 +185,7 @@ class AuthField extends StatelessWidget {
             hintText: hint,
             prefixIcon: Icon(icon, color: dark ? const Color(0xFFB9A6FF) : const Color(0xFF6B7280)),
             suffixIcon: suffix,
-            fillColor: dark ? const Color(0xFF16143A) : Colors.white.withOpacity(0.9),
+            fillColor: dark ? const Color(0xFF16143A) : Colors.white.withValues(alpha: 0.9),
           ),
         ),
       ],

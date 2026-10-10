@@ -88,7 +88,7 @@ Future<String> showApprovalSheet(BuildContext context, {required String task, re
             Row(children: [
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: riskColor(risk).withOpacity(0.12), shape: BoxShape.circle),
+                decoration: BoxDecoration(color: riskColor(risk).withValues(alpha: 0.12), shape: BoxShape.circle),
                 child: Icon(Icons.shield_outlined, color: riskColor(risk), size: 26),
               ),
               const SizedBox(width: 14),
@@ -129,7 +129,7 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 5),

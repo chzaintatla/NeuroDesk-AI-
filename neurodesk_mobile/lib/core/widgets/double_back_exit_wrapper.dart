@@ -18,7 +18,7 @@ class _DoubleBackExitWrapperState extends State<DoubleBackExitWrapper> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
 
         // If the Navigator can pop (i.e. there are pushed routes), let it pop.

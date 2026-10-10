@@ -16,3 +16,16 @@
 - End-to-end against the live Render server with a real paired PC (manual).
 - Android device / APK build (stopped by the user earlier).
 - Gmail, Claude, Antigravity workflows — not implemented yet.
+
+## Phase 2 — 2026-10-11
+
+| Suite | Result |
+|---|---|
+| Python agent `pytest tests` (new) | **6 passed** — quoting, injection attempts, non-web URLs, unknown browser |
+| Desktop `flutter analyze` | No issues found |
+| Mobile `flutter analyze` | No issues found |
+| Desktop `flutter test` | **140 passed** (139 screens + new Markdown/code-copy test) |
+| Mobile `flutter test` (whole suite) | **234 passed** |
+| Desktop `flutter build windows --debug` | Built (verifies the minimum-window-size native change) |
+
+Not run: the new Enter/Stop composer behaviour by hand in the real Windows app; the Stop button relies on the existing `POST /commands/{id}/cancel`, which marks the task cancelled and tells chat, but whether an already-running PC step is interrupted depends on the agent (covered by Emergency Stop).

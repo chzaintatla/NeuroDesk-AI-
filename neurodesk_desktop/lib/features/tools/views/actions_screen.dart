@@ -142,7 +142,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
               for (final p in params) ...[
                 if (p['type'] == 'choice')
                   DropdownButtonFormField<String>(
-                    value: choices[p['name']],
+                    initialValue: choices[p['name']],
                     decoration: InputDecoration(labelText: p['label'] as String, border: const OutlineInputBorder()),
                     items: [for (final o in (p['options'] as List)) DropdownMenuItem(value: o as String, child: Text(o[0].toUpperCase() + o.substring(1)))],
                     onChanged: (v) => setLocal(() => choices[p['name'] as String] = v!),

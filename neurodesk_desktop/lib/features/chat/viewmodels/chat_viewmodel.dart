@@ -342,6 +342,28 @@ class ChatViewModel extends Notifier<ChatState> {
     }
   }
 
+  /// The task in this chat that is still running, if any (the composer's Stop button cancels it).
+  ChatMessage? get runningTask {
+    for (final m in state.messages.reversed) {
+      if (m.isTask && m.commandId != null && !_finished.contains((m.taskStatus ?? 'pending').toLowerCase())) return m;
+    }
+    return null;
+  }
+
+  /// Asks the server to stop a task. The card turns "cancelled" when the server confirms it.
+  Future<void> cancelTask(int commandId) async {
+    try {
+      final res = await apiClient.post('/commands/$commandId/cancel', body: {});
+      if (res.statusCode != 200) throw _detail(res.body) ?? 'HTTP ${res.statusCode}';
+      if ((jsonDecode(res.body) as Map)['message'] != 'Command cancelled') return; // it had already finished
+      state = state.copyWith(messages: [
+        for (final m in state.messages) m.commandId == commandId && m.isTask ? m.copyWith(taskStatus: 'cancelled') : m,
+      ]);
+    } catch (e) {
+      state = state.copyWith(error: 'Could not stop the task: $e');
+    }
+  }
+
   void _ensureCard(int commandId, String text, String status) {
     if (state.messages.any((m) => m.isTask && m.commandId == commandId)) return;
     state = state.copyWith(messages: [

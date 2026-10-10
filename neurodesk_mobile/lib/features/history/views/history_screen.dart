@@ -156,7 +156,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
                         itemCount: items.length,
-                        separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.border.withOpacity(0.6)),
+                        separatorBuilder: (_, _) => Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.6)),
                         itemBuilder: (context, i) => FadeSlideIn.stagger(key: ValueKey(items[i].id), index: i, offset: const Offset(0, 14), child: _HistoryRow(item: items[i])),
                       );
                     },

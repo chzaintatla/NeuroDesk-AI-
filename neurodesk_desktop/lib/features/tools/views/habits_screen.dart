@@ -115,7 +115,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                           )
                         : ListView.separated(
                             itemCount: _habits.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            separatorBuilder: (_, _) => const SizedBox(height: 10),
                             itemBuilder: (context, i) {
                               final h = _habits[i];
                               return FadeSlideIn.stagger(

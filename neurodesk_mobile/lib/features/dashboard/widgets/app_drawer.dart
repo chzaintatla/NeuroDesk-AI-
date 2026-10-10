@@ -64,14 +64,14 @@ class AppDrawer extends ConsumerWidget {
                 Positioned(
                   right: 18,
                   top: 6,
-                  child: Image.asset('assets/images/Robot.png', height: 88, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                  child: Image.asset('assets/images/Robot.png', height: 88, errorBuilder: (_, _, _) => const SizedBox.shrink()),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 18, 16, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Image.asset('assets/images/applogo.png', height: 46, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                      Image.asset('assets/images/applogo.png', height: 46, errorBuilder: (_, _, _) => const SizedBox.shrink()),
                       const SizedBox(height: 2),
                       Text.rich(
                         TextSpan(children: [
@@ -113,7 +113,7 @@ class AppDrawer extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Material(
-                        color: i.selected ? AppTheme.primaryBlue.withOpacity(dark ? 0.28 : 0.12) : Colors.transparent,
+                        color: i.selected ? AppTheme.primaryBlue.withValues(alpha: dark ? 0.28 : 0.12) : Colors.transparent,
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),

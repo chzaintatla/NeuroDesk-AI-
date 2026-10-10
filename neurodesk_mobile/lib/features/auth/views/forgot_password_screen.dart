@@ -164,7 +164,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       child: Container(
                         width: 88,
                         height: 88,
-                        decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(26), boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withOpacity(0.35), blurRadius: 22, offset: const Offset(0, 10))]),
+                        decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(26), boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 22, offset: const Offset(0, 10))]),
                         child: Icon(icons[_step], size: 44, color: Colors.white),
                       ),
                     ),

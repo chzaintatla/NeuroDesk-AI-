@@ -151,7 +151,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       ),
       child: ListView.separated(
         itemCount: filtered.length,
-        separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.borderGrey),
+        separatorBuilder: (_, _) => Divider(height: 1, color: AppTheme.borderGrey),
         itemBuilder: (context, i) {
           final app = filtered[i];
           return FadeSlideIn.stagger(index: i, offset: const Offset(20, 0), child: HoverLift(lift: 1, child: ListTile(
@@ -194,7 +194,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       ),
       child: ListView.separated(
         itemCount: filtered.length,
-        separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.borderGrey),
+        separatorBuilder: (_, _) => Divider(height: 1, color: AppTheme.borderGrey),
         itemBuilder: (context, i) {
           final proc = filtered[i];
           return FadeSlideIn.stagger(index: i, offset: const Offset(20, 0), child: HoverLift(lift: 1, child: ListTile(
@@ -202,7 +202,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: AppTheme.primaryBlue.withOpacity(0.1),
+                color: AppTheme.primaryBlue.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Icon(Icons.memory, color: AppTheme.primaryBlue, size: 20),

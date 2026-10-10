@@ -99,7 +99,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             AnimatedSwitcher(
                               duration: kAnimFast,
                               transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                              child: Icon(r.$2 ? Icons.check_circle : Icons.check, key: ValueKey(r.$2), size: 18, color: r.$2 ? AppTheme.successGreen : AppTheme.textLight.withOpacity(0.6)),
+                              child: Icon(r.$2 ? Icons.check_circle : Icons.check, key: ValueKey(r.$2), size: 18, color: r.$2 ? AppTheme.successGreen : AppTheme.textLight.withValues(alpha: 0.6)),
                             ),
                             const SizedBox(width: 8),
                             Expanded(child: Text(tr(r.$1), style: TextStyle(fontSize: 13.5, color: r.$2 ? AppTheme.textDark : AppTheme.textLight))),

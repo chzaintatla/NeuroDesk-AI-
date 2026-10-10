@@ -1,30 +1,24 @@
-import subprocess
+import re
+import urllib.parse
+from pathlib import Path
 
-
-def _powershell(script: str) -> dict:
-    result = subprocess.run(
-        ["powershell", "-NonInteractive", "-Command", script],
-        capture_output=True, text=True, timeout=30
-    )
-    return {
-        "stdout": result.stdout.strip(),
-        "stderr": result.stderr.strip(),
-        "exit_code": result.returncode,
-        "status": "success" if result.returncode == 0 else "error",
-    }
+from agent.tools._ps import q, is_web_url, run as _powershell
 
 
 def open_website(url: str) -> dict:
-    if not url.startswith("http"):
+    if re.match(r"^[a-z][a-z0-9+.-]*:(?!\d)", url, re.I) and not url.lower().startswith(("http://", "https://")):
+        return {"status": "error", "error": f"Not a web address: {url}"}  # file:, ms-settings:, C:\...
+    if not url.lower().startswith(("http://", "https://")):
         url = "https://" + url
-    return _powershell(f'Start-Process "{url}"')
+    # only web addresses: Start-Process on anything else (a path, file:, an .exe) would run it
+    if not is_web_url(url):
+        return {"status": "error", "error": f"Not a web address: {url}"}
+    return _powershell(f"Start-Process {q(url)}")
 
 
 def google_search(query: str) -> dict:
-    import urllib.parse
-    encoded = urllib.parse.quote_plus(query)
-    url = f"https://www.google.com/search?q={encoded}"
-    return _powershell(f'Start-Process "{url}"')
+    url = "https://www.google.com/search?q=" + urllib.parse.quote_plus(query)
+    return _powershell(f"Start-Process {q(url)}")
 
 
 def open_browser(browser: str = "chrome") -> dict:
@@ -34,15 +28,16 @@ def open_browser(browser: str = "chrome") -> dict:
         "edge": "msedge.exe",
         "brave": "brave.exe",
     }
-    exe = browsers.get(browser.lower(), f"{browser}.exe")
-    return _powershell(f'Start-Process "{exe}"')
+    exe = browsers.get(browser.lower())
+    if not exe:
+        return {"status": "error", "error": f"Unknown browser: {browser}"}
+    return _powershell(f"Start-Process {q(exe)}")
 
 
 def download_file(url: str, dest: str = None) -> dict:
-    import os
-    from pathlib import Path
+    if not is_web_url(url):
+        return {"status": "error", "error": f"Not a web address: {url}"}
     if not dest:
-        filename = url.split("/")[-1] or "download"
-        dest = str(Path.home() / "Downloads" / filename)
-    dest_escaped = dest.replace("\\", "\\\\")
-    return _powershell(f'Invoke-WebRequest -Uri "{url}" -OutFile "{dest_escaped}"')
+        filename = urllib.parse.unquote(url.split("?")[0].rstrip("/").split("/")[-1]) or "download"
+        dest = str(Path.home() / "Downloads" / Path(filename).name)
+    return _powershell(f"Invoke-WebRequest -Uri {q(url)} -OutFile {q(dest)}", timeout=300)
