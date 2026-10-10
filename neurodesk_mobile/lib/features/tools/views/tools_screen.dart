@@ -5,7 +5,6 @@ import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
 import 'package:neurodesk/features/files/pc_files_screen.dart';
-import 'package:neurodesk/features/tools/services/device_actions.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -14,6 +13,7 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/tools/views/apps_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/features/chat/run_in_chat.dart';
 
 /// Everything the desktop app offers in its sidebar, on the phone: System, Browser, Email, Files
 /// (from the server catalog, so both apps always match) and Smart Habits.
@@ -299,12 +299,13 @@ class _ActionsScreenState extends State<ActionsScreen> {
       return;
     }
     setState(() => _runningId = action['id'] as String);
-    // wait for the real outcome (asking for approval right here if needed), then say what happened
-    final outcome = await runActionAndWait(context, action['id'] as String, values);
+    // run it in the chat: the request, its progress, any approval and the result are saved there
+    final details = values.entries.where((e) => e.value.trim().isNotEmpty).map((e) => e.value.trim()).join(' · ');
+    final prompt = details.isEmpty ? action['label'] as String : '${action['label']}: $details';
+    final error = await runActionInChat(context, deviceId: deviceId, action: action['id'] as String, params: values, prompt: prompt);
     if (!mounted) return;
     setState(() => _runningId = null);
-    final text = outcome.ok ? (outcome.message.isEmpty ? 'Done: ${action['label']}' : outcome.message) : outcome.message;
-    showStatusSnackBar(context, text, kind: outcome.ok ? StatusKind.success : StatusKind.failed);
+    if (error != null) showStatusSnackBar(context, error, kind: StatusKind.failed);
   }
 
   Future<Map<String, String>?> _askForValues(Map<String, dynamic> action, List<Map<String, dynamic>> params) {
@@ -458,8 +459,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
     }
     setState(() => _runningIndex = i);
     try {
-      await apiClient.post('/commands/send', body: {'command': _habits[i]['habit'], 'device_id': deviceId});
-      if (mounted) showStatusSnackBar(context, tr('Sent to your PC. Track it in Chat or History.'));
+      await runCommandInChat(context, _habits[i]['habit'] as String);
     } catch (e) {
       if (mounted) showStatusSnackBar(context, _errorOf(e, 'Could not run that habit'), kind: StatusKind.failed);
     } finally {

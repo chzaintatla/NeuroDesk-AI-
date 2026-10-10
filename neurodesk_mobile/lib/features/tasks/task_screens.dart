@@ -10,6 +10,7 @@ import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show GradientButton;
 import 'package:neurodesk/features/tools/services/device_actions.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/features/chat/run_in_chat.dart';
 
 /// "1 min 24 sec", "5 sec".
 String formatDuration(Duration d) {
@@ -30,23 +31,15 @@ DateTime? _parseUtc(Object? v) {
   return DateTime.tryParse(v.endsWith('Z') || RegExp(r'[+-]\d\d:?\d\d$').hasMatch(v) ? v : '${v}Z')?.toLocal();
 }
 
-/// Sends [command] to the PC again and opens the progress screen for the new task.
-Future<void> runTaskAgain(BuildContext context, String command, {bool replace = false}) async {
+/// Sends [command] to the PC again, in the open chat (or a new one), and shows it running there.
+Future<void> runTaskAgain(BuildContext context, String command) async {
   final deviceId = await pairedDeviceId();
   if (!context.mounted) return;
   if (deviceId == null) {
     showStatusSnackBar(context, tr('Pair your PC first.'), kind: StatusKind.failed);
     return;
   }
-  try {
-    final res = await apiClient.post('/commands/send', body: {'command': command, 'device_id': deviceId, 'source': 'mobile'});
-    final id = res.data['id'] as int?;
-    if (!context.mounted || id == null) return;
-    final route = MaterialPageRoute(builder: (_) => ExecutionScreen(commandId: id, command: command));
-    replace ? Navigator.of(context).pushReplacement(route) : Navigator.of(context).push(route);
-  } catch (e) {
-    if (context.mounted) showStatusSnackBar(context, errorMessageOf(e), kind: StatusKind.failed);
-  }
+  await runCommandInChat(context, command);
 }
 
 // ======================================================================= Executing
@@ -415,7 +408,7 @@ class _TaskResultScreenState extends State<TaskResultScreen> {
                       width: double.infinity,
                       height: 54,
                       child: OutlinedButton(
-                        onPressed: _cmd == null ? null : () => runTaskAgain(context, _cmd!, replace: true),
+                        onPressed: _cmd == null ? null : () => runTaskAgain(context, _cmd!),
                         style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
                         child: Text(tr('Run Again'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                       ),

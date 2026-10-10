@@ -42,3 +42,17 @@ Not run: the new Enter/Stop composer behaviour by hand in the real Windows app; 
 Design notes:
 - Duplicate protection: apps send `client_message_id`; the server looks for that user message in the same chat. Found with its task → that task is returned; found but still planning → 409, and the app waits for the socket result. Both apps retry once, with the same id, only on network errors/timeouts. There is no DB unique constraint, so two requests arriving within milliseconds could still both run; acceptable for a single user's retries.
 - Interrupted tasks are not re-run on reconnect (avoids doing something twice). If the PC later reports the result, it replaces "interrupted".
+
+## Phase 4 — 2026-10-11
+
+| Suite | Result |
+|---|---|
+| Backend `pytest` | **66 passed** (4 new: expired approval refused with 410 and hidden from pending; live one still listed; sweep expires request and cancels its task; sweep times out a task running > 2 h) |
+| Desktop `flutter analyze` / `flutter test` | No issues / **140 passed** |
+| Mobile `flutter analyze` / `flutter test` | No issues / **235 passed** (new: Compose Email from Tools is sent with the chat id and prompt, Chat tab opens) |
+
+Behaviour:
+- Mobile: Tools action forms (incl. Compose Email), Habits, History "Run again", task "Run again" and Custom Tasks now run in the open chat (or a new one) and switch to Chat. "Run in background" still saves into the chat but stays on the screen.
+- Desktop: Actions and Habits do the same and open /chat.
+- Not changed on purpose: background reads that feed a screen (file browser listing, running apps list, desktop-state sheet) and app open/close buttons on the Apps screen still run inline, so they don't fill the chat with housekeeping.
+- Approval requests expire after 15 minutes; the task is cancelled and the chat says why. Tasks still "running" after 2 hours are marked failed.

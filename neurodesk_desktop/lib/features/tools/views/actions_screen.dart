@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../chat/viewmodels/chat_viewmodel.dart';
 import '../../../core/animations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme.dart';
@@ -102,26 +105,16 @@ class _ActionsScreenState extends State<ActionsScreen> {
 
     setState(() => _runningId = action['id'] as String);
     try {
-      final res = await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action['id'], 'params': values});
+      // run it in the chat: the request, its progress, any approval and the result are saved there
+      final details = values.values.map((v) => v.trim()).where((v) => v.isNotEmpty).join(' · ');
+      final prompt = details.isEmpty ? action['label'] as String : '${action['label']}: $details';
+      final error = await ProviderScope.containerOf(context, listen: false).read(chatViewModelProvider.notifier).runActionInChat(deviceId, action['id'] as String, values, prompt);
       if (!mounted) return;
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      if (res.statusCode == 200) {
-        final status = body['status'] as String? ?? 'pending';
-        showStatusSnackBar(
-          context,
-          status == 'awaiting_permission'
-              ? '"${body['label']}" is waiting for your approval.'
-              : status == 'denied'
-                  ? '"${body['label']}" was blocked by your permission settings.'
-                  : 'Sent: ${body['label']}. Track it in Task History.',
-          kind: status == 'denied' ? StatusKind.failed : StatusKind.success,
-        );
+      if (error != null) {
+        showStatusSnackBar(context, error, kind: StatusKind.failed);
       } else {
-        final detail = body['detail'];
-        showStatusSnackBar(context, detail is String ? detail : 'Could not run that action', kind: StatusKind.failed);
+        context.go('/chat');
       }
-    } catch (_) {
-      if (mounted) showStatusSnackBar(context, 'Could not reach the server. Try again.', kind: StatusKind.failed);
     } finally {
       if (mounted) setState(() => _runningId = null);
     }

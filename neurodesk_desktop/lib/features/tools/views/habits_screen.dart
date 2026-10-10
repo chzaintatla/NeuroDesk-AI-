@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../chat/viewmodels/chat_viewmodel.dart';
 import '../../../core/animations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme.dart';
@@ -57,16 +60,11 @@ class _HabitsScreenState extends State<HabitsScreen> {
     }
     setState(() => _runningIndex = index);
     try {
-      final res = await apiClient.post('/commands/send', body: {'command': _habits[index]['habit'], 'device_id': deviceId, 'source': 'desktop'});
-      if (!mounted) return;
-      if (res.statusCode == 200) {
-        showStatusSnackBar(context, 'Sent. Track it in Task History.');
-      } else {
-        final detail = (jsonDecode(res.body) as Map)['detail'];
-        showStatusSnackBar(context, detail is String ? detail : 'Could not run that habit', kind: StatusKind.failed);
-      }
-    } catch (_) {
-      if (mounted) showStatusSnackBar(context, 'Could not reach the server. Try again.', kind: StatusKind.failed);
+      // sent from the open chat (or a new one), so it is saved there and followed live
+      final chat = ProviderScope.containerOf(context, listen: false).read(chatViewModelProvider.notifier);
+      final habit = _habits[index]['habit'] as String;
+      context.go('/chat');
+      await chat.sendCommand(habit);
     } finally {
       if (mounted) setState(() => _runningIndex = null);
     }

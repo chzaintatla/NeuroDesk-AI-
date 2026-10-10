@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:neurodesk/features/chat/conversations.dart';
+import 'package:neurodesk/features/chat/run_in_chat.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show GradientButton;
-import 'package:neurodesk/features/tasks/task_screens.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
 import 'package:neurodesk/core/i18n.dart';
 
@@ -104,14 +106,15 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         showStatusSnackBar(context, _recurring ? 'Scheduled. It will run by itself.' : 'Scheduled for ${DateFormat('d MMM').format(_date)} at ${_time.format(context)}.');
         Navigator.of(context).pop();
       } else {
-        final res = await apiClient.post('/commands/send', body: {'command': _commandText, 'device_id': deviceId, 'source': 'mobile'});
-        final id = res.data['id'] as int?;
-        if (!mounted) return;
-        if (_background || id == null) {
+        if (_background) {
+          // still saved in the open chat (or a new one), just without taking the user there
+          final conversationId = await ProviderScope.containerOf(context, listen: false).read(conversationControllerProvider.notifier).ensureActive();
+          await apiClient.post('/commands/send', body: {'command': _commandText, 'device_id': deviceId, 'source': 'mobile', 'conversation_id': conversationId});
+          if (!mounted) return;
           showStatusSnackBar(context, tr('Running in the background. You will get a notification when it finishes.'));
           Navigator.of(context).pop();
         } else {
-          Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ExecutionScreen(commandId: id, command: _commandText)));
+          await runCommandInChat(context, _commandText);
         }
       }
     } catch (e) {

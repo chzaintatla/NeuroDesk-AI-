@@ -375,6 +375,33 @@ class ChatViewModel extends Notifier<ChatState> {
     }
   }
 
+  /// The open chat's id, creating the chat if none is open (tool actions join the open chat).
+  Future<int> ensureActive() async {
+    final id = state.activeId;
+    if (id != null) return id;
+    final c = await apiClient.post('/conversations', body: {});
+    if (c.statusCode != 201 && c.statusCode != 200) throw _detail(c.body) ?? 'could not start a conversation';
+    final newId = (jsonDecode(c.body) as Map)['id'] as int;
+    state = state.copyWith(activeId: newId);
+    _remember(newId);
+    return newId;
+  }
+
+  /// A tool action (from the Actions screens) run as part of the open chat: the server saves the request and
+  /// its task card there, and the chat then follows it live. Returns an error to show, or null.
+  Future<String?> runActionInChat(int deviceId, String action, Map<String, String> params, String prompt) async {
+    try {
+      final convId = await ensureActive();
+      final res = await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action, 'params': params, 'conversation_id': convId, 'prompt': prompt});
+      if (res.statusCode != 200) return _detail(res.body) ?? 'Could not run that action';
+      await open(convId);
+      _scheduleListRefresh();
+      return null;
+    } catch (e) {
+      return 'Could not reach the server. Try again.';
+    }
+  }
+
   /// The task in this chat that is still running, if any (the composer's Stop button cancels it).
   ChatMessage? get runningTask {
     for (final m in state.messages.reversed) {
