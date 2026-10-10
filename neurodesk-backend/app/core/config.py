@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     # Encrypts stored Gmail tokens. If unset, a key is derived from SECRET_KEY.
     TOKEN_ENCRYPTION_KEY: Optional[str] = None
 
+    # Where chat attachments are stored. On Render, point this at a persistent disk; the default folder is wiped
+    # whenever the service is redeployed (attachments then show as "no longer on the server").
+    FILES_DIR: Optional[str] = None
+    ATTACHMENT_MAX_MB: int = 100
+    ATTACHMENT_RETENTION_DAYS: int = 30
+
     class Config:
         env_file = ".env"
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neurodesk/core/network/api_client.dart';
@@ -10,21 +11,78 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'apps_schedules_test.dart' show FakeServer;
 
 void main() {
-  test('the PC listing is parsed: places, drives, folders and files', () {
-    final e = PcEntry.parse([
-      r'place|Downloads|C:\Users\HP\Downloads||',
-      r'drive|New Volume (F:)|F:\|198797078528|241172475904',
-      r'folder|Fyp|F:\Fyp||2026-10-06 19:47',
-      r'file|README.md|F:\Fyp\README.md|5301|2026-09-15 15:32',
-      'At line:1 char:5',
-      '',
-    ].join('\n'));
-    expect(e.map((x) => x.kind), ['place', 'drive', 'folder', 'file']);
-    expect(e[1].size, 198797078528);
-    expect(e[1].total, 241172475904);
-    expect(e[3].size, 5301);
-    expect(e[3].isDir, false);
-    expect(e[2].isDir, true);
+  testWidgets('File Management: real drives, open a drive, select, and send a file into the chat', (tester) async {
+    SharedPreferences.setMockInitialValues({'paired_device_id': 1, 'access_token': 't'});
+    final server = FakeServer();
+    var next = 1;
+    final answers = <int, Map<String, dynamic>>{};
+    final ops = <Map<String, dynamic>>[];
+    Map<String, dynamic> reply(Map<String, dynamic> body) {
+      switch (body['op']) {
+        case 'list_drives':
+          return {'ok': true, 'drives': [
+            {'letter': 'C:', 'path': r'C:\', 'label': '', 'available': true, 'total': 500e9, 'free': 100e9, 'type': 'fixed'},
+            {'letter': 'D:', 'path': r'D:\', 'label': 'Data', 'available': true, 'total': 1000e9, 'free': 600e9, 'type': 'fixed'},
+          ], 'places': [{'name': 'Documents', 'path': r'C:\Users\me\Documents'}]};
+        case 'list_directory':
+          return {'ok': true, 'path': r'D:\', 'items': [
+            {'name': 'Projects', 'path': r'D:\Projects', 'kind': 'folder'},
+            {'name': 'Resume.pdf', 'path': r'D:\Resume.pdf', 'kind': 'file', 'ext': '.pdf', 'size': 2048, 'modified': '2026-10-09T10:00:00'},
+          ]};
+        case 'send':
+          return {'ok': true, 'file_id': 'f', 'name': 'Resume.pdf', 'size': 2048};
+        default:
+          return {'ok': true};
+      }
+    }
+    server.routes['POST /files/op'] = (o) {
+      final body = Map<String, dynamic>.from(o.data as Map);
+      ops.add(body);
+      final id = next++;
+      answers[id] = reply(body);
+      return {'command_id': id, 'status': 'pending', 'conversation_id': body['conversation_id']};
+    };
+    for (var i = 1; i < 20; i++) {
+      server.routes['GET /commands/$i/result'] = (o) => {'status': 'completed', 'output': jsonEncode(answers[i] ?? {'ok': true})};
+    }
+    server.routes['POST /conversations'] = (o) => {'id': 42, 'title': 'New conversation', 'preview': '', 'is_archived': false};
+    server.routes['GET /conversations'] = (o) => [];
+    server.routes['GET /conversations/42'] = (o) => {'id': 42, 'title': 'x', 'preview': '', 'is_archived': false};
+    server.routes['GET /conversations/42/messages?limit=50'] = (o) => {'messages': [], 'has_more': false};
+    ApiClient().useAdapterForTesting(server);
+
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: Builder(builder: (c) => TextButton(
+      onPressed: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const PcFilesScreen())), child: const Text('go'))))));
+    await tester.tap(find.text('go'));
+    Future<void> settle() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 120)));
+        await tester.pump(const Duration(milliseconds: 700));
+      }
+    }
+    await settle();
+    expect(find.text('Data (D:)'), findsOneWidget);
+    expect(find.text('Local Disk (C:)'), findsOneWidget);
+    expect(find.text('Documents'), findsOneWidget);
+
+    await tester.tap(find.text('Data (D:)'));
+    await settle();
+    expect(ops.last['op'], 'list_directory');
+    expect(find.text('Resume.pdf'), findsOneWidget);
+
+    await tester.longPress(find.text('Resume.pdf'));
+    await tester.pump();
+    expect(find.text('1 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Actions').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Send in chat'), findsOneWidget);
+    expect(find.text('Send as ZIP'), findsNothing);
+    await tester.tap(find.text('Send in chat'));
+    await settle();
+    final send = ops.firstWhere((o) => o['op'] == 'send');
+    expect(send['args']['path'], r'D:\Resume.pdf');
+    expect(send['conversation_id'], 42); // into the open chat (made here), which the app then shows
+    expect(find.byType(PcFilesScreen), findsNothing);
   });
 
   test('sizes read naturally', () {

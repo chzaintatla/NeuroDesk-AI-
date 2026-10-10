@@ -119,6 +119,55 @@ def _plan(tool: str, action: str, target: str, script: str, **extra) -> dict:
     return plan
 
 
+# ------------------------------------------------------------------ files: the PC agent's FileManagerService
+
+_FOP_ACTION = {"list_drives": "list", "list_directory": "list", "details": "read", "search": "search", "search_folders": "search",
+               "open": "open", "create_folder": "create", "copy": "copy", "move": "move", "rename": "rename", "delete": "delete",
+               "zip": "create", "verify_zip": "read", "extract": "create", "send": "read"}
+_PLACES = {"downloads": "~\\Downloads", "documents": "~\\Documents", "desktop": "~\\Desktop", "pictures": "~\\Pictures",
+           "music": "~\\Music", "videos": "~\\Videos", "main": "~", "all": "~"}
+
+
+def _fop(op: str, mapper: Callable[[dict, dict], dict], label: Callable[[dict], str]):
+    """A file tool carried out by the agent's FileManagerService (which checks every path again on the PC)."""
+    def build(args: dict, ctx: dict):
+        a = mapper(args, ctx)
+        text = label(a)
+        kind = {"list_directory": "view", "send": "send", "list_drives": "drives"}.get(op, "results" if op.startswith("search") else "change")
+        plan = {"agent_type": "file_op", "tool": "file", "action": _FOP_ACTION[op], "op": op, "args": a, "target": text,
+                "purpose": {"kind": kind, "op": op}}
+        if op == "delete":
+            plan["requires_confirmation"] = True
+        return text, plan
+    return build
+
+
+def _leaf(p: str) -> str:
+    return p.rstrip("\\").rsplit("\\", 1)[-1] or p
+
+
+def _not_root_or_system(path: str) -> str:
+    if re.fullmatch(r"[A-Za-z]:\\?", path) or re.fullmatch(r"[A-Za-z]:\\(Windows|Program Files( \(x86\))?|Users)\\?", path, re.I):
+        raise ToolError("BLOCKED", "NeuroDesk will not change a drive or a system folder.")
+    return path
+
+
+def _need_abs(a: dict, c: dict) -> str:
+    return abs_path(_need(a, "path", "folder"), c)
+
+
+def _parent(path: str) -> str:
+    parent = path.rstrip("\\").rsplit("\\", 1)[0]
+    return parent + "\\" if len(parent) == 2 else parent
+
+
+def _search_root(a: dict, c: dict) -> str:
+    root = _s(a, "root")
+    if root:
+        return abs_path(root, c)
+    return _PLACES.get((_s(a, "folder") or "main").lower(), "~")
+
+
 # ------------------------------------------------------------------ builders that are not quick actions
 
 def _folder_create(args, ctx):
@@ -437,28 +486,51 @@ _T = [
          _quick("claude_open", lambda a, c: {**({"target": _s(a, "folder") or _where(c)} if (_s(a, "folder") or _where(c)) else {}),
                                              **({"prompt": _s(a, "prompt", 4000)} if _s(a, "prompt") else {})})),
     # files and folders
-    Tool("file.open", "Open a file in its usual app, or a folder in File Explorer.", {"path": "*full path"}, "safe",
-         _quick("path_open", lambda a, c: {"path": abs_path(_need(a, "path", "file or folder"), c)})),
+    Tool("file.open", "Open a document in its usual app, or a folder in File Explorer (programs and scripts are never started).", {"path": "*full path"}, "safe",
+         _fop("open", lambda a, c: {"path": abs_path(_need(a, "path", "file or folder"), c)}, lambda a: f"Open {_leaf(a['path'])}")),
     Tool("folder.open", "Open a folder in File Explorer.", {"path": "*full path"}, "safe",
-         _quick("path_open", lambda a, c: {"path": abs_path(_need(a, "path", "folder"), c)})),
-    Tool("folder.list", "List what is inside a folder (or the PC's drives and main folders).", {"path": "full path"}, "safe",
-         _quick("dir_list", lambda a, c: {"path": abs_path(_s(a, "path"), c)} if _s(a, "path") else {})),
+         _fop("open", lambda a, c: {"path": abs_path(_need(a, "path", "folder"), c)}, lambda a: f"Open {_leaf(a['path'])} in File Explorer")),
+    Tool("folder.list", "List what is inside a folder, with sizes and dates (sort: name, type, size, modified). No path: the PC's drives.",
+         {"path": "full path", "sort": "name|type|size|modified"}, "safe",
+         lambda a, c: (_fop("list_directory", lambda a, c: {"path": abs_path(_s(a, "path"), c), "sort": (_s(a, "sort") or "name").lower()},
+                            lambda a: f"Open {_leaf(a['path'])}") if _s(a, "path") else
+                       _fop("list_drives", lambda a, c: {}, lambda a: "Show the PC's drives"))(a, c)),
+    Tool("file.list_drives", "List the PC's drives (with free space) and main folders.", {}, "safe",
+         _fop("list_drives", lambda a, c: {}, lambda a: "Show the PC's drives")),
+    Tool("file.details", "Size, dates and checksum of a file, or the size of a folder.", {"path": "*full path"}, "safe",
+         _fop("details", lambda a, c: {"path": abs_path(_need(a, "path", "file or folder"), c), "folder_size": True}, lambda a: f"Details of {_leaf(a['path'])}")),
     Tool("folder.create", "Create a new folder (relative names go inside the folder in use).", {"path": "*full path or a name"}, "sensitive", _folder_create),
     Tool("file.create", "Create a new file with optional text content (fails if it exists).", {"path": "*full path or a name", "content": "file text"}, "sensitive", _file_write(False)),
     Tool("file.write", "Replace the content of a file.", {"path": "*full path", "content": "*new file text"}, "dangerous", _file_write(True)),
     Tool("file.read", "Read the first lines of a text file.", {"path": "*full path"}, "sensitive", _file_read),
-    Tool("file.copy", "Copy a file or folder.", {"source": "*full path", "destination": "*full path"}, "sensitive", _file_transfer("copy")),
-    Tool("file.move", "Move a file or folder.", {"source": "*full path", "destination": "*full path"}, "sensitive", _file_transfer("move")),
-    Tool("file.rename", "Rename a file or folder.", {"source": "*full path", "new_name": "*new name"}, "sensitive", _file_transfer("rename")),
-    Tool("file.delete", "Delete a file or folder (to the Recycle Bin).", {"path": "*full path"}, "dangerous", _file_delete),
-    Tool("file.search", "Search the PC for a file by name.", {"query": "*file name", "folder": "downloads|documents|desktop|pictures|music|videos|main|all"}, "safe",
-         _quick("file_search", lambda a, c: {"query": _need(a, "query", "file"), "folder": (_s(a, "folder") or "main").lower()})),
-    Tool("file.send", "Send a file from the PC to the user's phone.", {"path": "*full path of the file"}, "sensitive",
-         _quick("file_send", lambda a, c: {"path": abs_path(_need(a, "path", "file"), c)})),
-    Tool("folder.find", "Search the PC for a folder by name.", {"query": "*folder name"}, "safe",
-         _quick("folder_search", lambda a, c: {"query": _need(a, "query", "folder")})),
-    Tool("folder.zip", "Zip a folder so it can be sent to the phone.", {"path": "*full path"}, "sensitive",
-         _quick("folder_zip", lambda a, c: {"path": abs_path(_need(a, "path", "folder"), c)})),
+    Tool("file.copy", "Copy a file or folder into another folder (never overwrites).", {"source": "*full path", "destination": "*full path of the folder to copy into"}, "sensitive",
+         _fop("copy", lambda a, c: {"source": abs_path(_need(a, "source", "file or folder"), c), "destination": abs_path(_need(a, "destination", "destination folder"), c)},
+              lambda a: f"Copy {_leaf(a['source'])} to {a['destination']}")),
+    Tool("file.move", "Move a file or folder into another folder (never overwrites).", {"source": "*full path", "destination": "*full path of the folder to move into"}, "sensitive",
+         _fop("move", lambda a, c: {"source": _not_root_or_system(abs_path(_need(a, "source", "file or folder"), c)), "destination": abs_path(_need(a, "destination", "destination folder"), c)},
+              lambda a: f"Move {_leaf(a['source'])} to {a['destination']}")),
+    Tool("file.rename", "Rename a file or folder.", {"source": "*full path", "new_name": "*new name"}, "sensitive",
+         _fop("rename", lambda a, c: {"path": _not_root_or_system(abs_path(_need(a, "source", "file or folder"), c)), "name": _need(a, "new_name", "new name", 200)},
+              lambda a: f"Rename {_leaf(a['path'])} to {a['name']}")),
+    Tool("file.delete", "Delete a file or folder (to the Recycle Bin, so it can be restored).", {"path": "*full path"}, "dangerous",
+         _fop("delete", lambda a, c: {"path": _not_root_or_system(abs_path(_need(a, "path", "file or folder to delete"), c))}, lambda a: f"Delete {a['path']} (to the Recycle Bin)")),
+    Tool("file.search", "Search for files by name words, type and/or modified date under one folder or drive (names only, never contents).",
+         {"query": "name words (may be empty)", "ext": "types, e.g. pdf or 'png jpg'", "modified": "today|yesterday|week|YYYY-MM-DD",
+          "root": "full path of the folder or drive to search", "folder": "downloads|documents|desktop|pictures|music|videos|main"}, "safe",
+         _fop("search", lambda a, c: {"root": _search_root(a, c), "name": _s(a, "query", 100), "ext": _s(a, "ext", 60), "modified": _s(a, "modified", 20), "max": 50},
+              lambda a: f"Find {a['name'] or 'files'}{' (' + a['ext'] + ')' if a['ext'] else ''} in {'your user folders' if a['root'].startswith('~') else a['root']}")),
+    Tool("file.send", "Send a file from the PC into this chat (a folder is zipped first, then sent).", {"path": "*full path of the file or folder"}, "sensitive",
+         _fop("send", lambda a, c: {"path": abs_path(_need(a, "path", "file"), c)}, lambda a: f"Send {_leaf(a['path'])} to the chat")),
+    Tool("folder.find", "Search for a folder by name under one folder or drive.", {"query": "*folder name", "root": "full path to search in (default: the user's folders)"}, "safe",
+         _fop("search_folders", lambda a, c: {"root": _search_root(a, c), "name": _need(a, "query", "folder", 100), "max": 20},
+              lambda a: f"Find the folder {a['name']}")),
+    Tool("folder.zip", "Make a ZIP of a folder next to it (checked after it is made; the folder is not changed).", {"path": "*full path", "name": "zip file name"}, "sensitive",
+         _fop("zip", lambda a, c: {"path": _need_abs(a, c), "destination": _parent(_need_abs(a, c)), **({"name": _s(a, "name", 200)} if _s(a, "name") else {})},
+              lambda a: f"Zip {_leaf(a['path'])}")),
+    Tool("archive.extract", "Extract a .zip into a new folder next to it (unsafe archives are refused).", {"path": "*full path of the .zip"}, "sensitive",
+         _fop("extract", lambda a, c: {"path": abs_path(_need(a, "path", "zip file"), c)}, lambda a: f"Extract {_leaf(a['path'])}")),
+    Tool("archive.verify", "Check that a .zip is complete and readable.", {"path": "*full path of the .zip"}, "safe",
+         _fop("verify_zip", lambda a, c: {"path": abs_path(_need(a, "path", "zip file"), c)}, lambda a: f"Check {_leaf(a['path'])}")),
     # terminal / projects
     Tool("project.run", "Run, build, install dependencies for, or test the project in a folder (the right command is detected: Flutter, Node, Python, Django, .NET).",
          {"kind": "*run|build|install|test", "folder": "project folder (defaults to the one in use)"}, "sensitive", _project),

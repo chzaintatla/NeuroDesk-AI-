@@ -12,7 +12,7 @@ from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents import tool_planner
 from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation, stop_device
 from app.security import permission_service
-from app.services import context_service, conversation_service, dev_chat, email_chat, device_state_service, direct_tools, orchestrator, selection_service, step_service
+from app.services import context_service, conversation_service, dev_chat, email_chat, file_chat, device_state_service, direct_tools, orchestrator, selection_service, step_service
 from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
@@ -136,6 +136,11 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
     emailed = await email_chat.handle(db, user, device_id, text, conv, source or "mobile")
     if emailed is not None:
         return emailed
+
+    # Files and folders on the PC: drives, folders, search, send to chat, ZIP, copy/move/rename/delete
+    filed = await file_chat.handle(db, user, device_id, text, conv, source or "mobile")
+    if filed is not None:
+        return filed
 
     # Requests with an exact, tested action (VS Code extensions, a site in the profile in use, system info...)
     # skip the AI: it is slower and less reliable at them. See app/services/direct_tools.py.
@@ -387,7 +392,7 @@ async def update_command_status(
         await finish_in_conversation(db, command, update.status, update.output)
 
     shown_output = update.output
-    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or ""):
+    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or "")             or '"agent_type": "file_op"' in (command.execution_plan or ""):
         # raw email data from the browser: the chat gets the summary / draft built from it, not the JSON
         try:
             parsed = json.loads(update.output or "{}")

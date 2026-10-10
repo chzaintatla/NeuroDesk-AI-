@@ -182,29 +182,8 @@ def interpret(text: str) -> dict:
             "run": {"action": "browser_profiles", "params": {"browser": key}},
         }
 
-    # ---- folder: "send me the Fyp folder", "zip my project folder", "give me folder invoices"
-    folder = _FOLDER_REQUEST.search(text)
-    if folder and not has_file_name:
-        name = next((g for g in folder.groups() if g), "").strip(" .,!?\"'")
-        name = re.sub(r"^(?:the|my|a|this|that)\s+", "", name, flags=re.I).strip()
-        if 2 <= len(name) <= 60 and name.lower() not in ("a", "the", "my", "this", "that", "whole", "entire"):
-            return {
-                "flow": "find_folder", "query": name,
-                "title": f"Looking for the folder \u201c{name}\u201d on your PC...",
-                "run": {"action": "folder_search", "params": {"query": name}},
-            }
-
-    # ---- file: "find zain cv.pdf in downloads", "send me my resume pdf"
-    if _FILE_VERB.search(text) and (has_file_name or _FILE_WORD.search(text)):
-        query = _file_query(text)
-        if query and len(query) >= 2:
-            folder = _folder_of(text)
-            where = {"main": "your main folders", "all": "your whole PC"}.get(folder, f"your {folder.capitalize()} folder")
-            return {
-                "flow": "find_file", "query": query, "folder": folder,
-                "title": f"Searching {where} for “{query}”...",
-                "run": {"action": "file_search", "params": {"query": query, "folder": folder}},
-            }
+    # Files and folders ("find my cv", "send me the Fyp folder") are no longer guided flows: they go to the chat
+    # like any request and are handled by app/services/file_chat.py with the PC agent's FileManagerService.
     return {"flow": None}
 
 

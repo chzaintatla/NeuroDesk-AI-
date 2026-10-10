@@ -56,7 +56,7 @@ async def sweep_once() -> None:
         await expire_requests(db, now)
         await time_out_tasks(db, now)
         from app.api.files import purge_old  # here: files is an API module
-        purge_old()
+        purge_old(db=db)
     finally:
         db.close()
 

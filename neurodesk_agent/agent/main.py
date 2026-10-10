@@ -543,6 +543,71 @@ def dev_approval(ask: ApprovalAsk):
     return {"allow": False, "message": "No answer in time."}
 
 
+# ─── File manager (agent/services/file_manager.py) ───────────────────────────────────────────────
+from agent.services import file_manager as _fm  # noqa: E402
+
+_FILE_OPS = {
+    "list_drives": lambda a, ctx: _fm.list_drives(),
+    "list_directory": lambda a, ctx: _fm.list_directory(a.get("path", ""), a.get("sort", "name"), bool(a.get("descending")), False, a.get("query", "")),
+    "details": lambda a, ctx: _fm.details(a.get("path", ""), bool(a.get("folder_size"))),
+    "search": lambda a, ctx: _fm.search(a.get("root", ""), a.get("name", ""), a.get("ext", ""), a.get("modified", ""),
+                                        int(a.get("max", 100)), cancelled=stop_control.is_stopped),
+    "search_folders": lambda a, ctx: _fm.search_folders(a.get("root", ""), a.get("name", ""), int(a.get("max", 30)), stop_control.is_stopped),
+    "create_folder": lambda a, ctx: _fm.create_folder(a.get("parent", ""), a.get("name", "")),
+    "copy": lambda a, ctx: _fm.copy(a.get("source", ""), a.get("destination", "")),
+    "move": lambda a, ctx: _fm.move(a.get("source", ""), a.get("destination", "")),
+    "rename": lambda a, ctx: _fm.rename(a.get("path", ""), a.get("name", "")),
+    "delete": lambda a, ctx: _fm.delete(a.get("path", "")),
+    "open": lambda a, ctx: _fm.open_path(a.get("path", "")),
+    "zip": lambda a, ctx: _fm.zip_folder(a.get("path", ""), a.get("destination"), a.get("name"), ctx["progress"], stop_control.is_stopped),
+    "verify_zip": lambda a, ctx: _fm.verify_zip(a.get("path", "")),
+    "extract": lambda a, ctx: _fm.extract_zip(a.get("path", ""), a.get("destination")),
+}
+
+
+class FileOpRequest(BaseModel):
+    op: str
+    args: dict = {}
+    command_id: Optional[int] = None
+    backend_url: Optional[str] = None  # for "send" (upload) and progress reports; passed by the desktop app
+    token: Optional[str] = None
+
+
+@app.post("/files/op")
+def files_op(req: FileOpRequest):
+    """One file operation. "send" = upload a file (or a freshly made ZIP of a folder) for the chat."""
+    run = {"backend": (req.backend_url or "").rstrip("/"), "token": req.token, "command_id": req.command_id}
+
+    def progress(text: str):
+        _backend(run, "POST", f"/commands/{req.command_id}/progress", {"text": text[:300]}, timeout=5)
+
+    if stop_control.is_stopped() and req.op not in ("list_drives", "list_directory", "details", "verify_zip"):
+        return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    try:
+        if req.op == "send":
+            if not run["backend"] or not run["token"]:
+                return {"ok": False, "code": "error", "error": "Sending needs the desktop app to be signed in."}
+            path = req.args.get("path", "")
+            made = None
+            if _fm.resolve(path).is_dir():
+                progress("Making a ZIP of the folder…")
+                made = _fm.zip_folder(path, None, req.args.get("name"), progress, stop_control.is_stopped)
+                path = made["zip"]
+            progress("Uploading…")
+            sent = _fm.upload(path, run["backend"], run["token"], req.command_id)
+            return {"ok": True, **sent, "zip": made}
+        handler = _FILE_OPS.get(req.op)
+        if handler is None:
+            raise HTTPException(status_code=400, detail="Unknown file operation")
+        return {"ok": True, **handler(req.args or {}, {"progress": progress})}
+    except _fm.FileError as exc:
+        return {"ok": False, "code": exc.code, "error": exc.message}
+    except PermissionError as exc:
+        return {"ok": False, "code": "denied", "error": f"Windows refused access: {exc.filename or ''}".strip()}
+    except OSError as exc:
+        return {"ok": False, "code": "error", "error": f"{exc.strerror or 'File error'}: {exc.filename or ''}".strip()}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("agent.main:app", host="127.0.0.1", port=8002, reload=False)

@@ -68,6 +68,7 @@ SAMPLES = {
     "file.copy": {"source": r"F:\a.txt", "destination": r"F:\b.txt"}, "file.move": {"source": r"F:\a.txt", "destination": r"F:\b.txt"},
     "file.rename": {"source": r"F:\a.txt", "new_name": "c.txt"}, "file.delete": {"path": r"F:\Fyp\old"},
     "file.search": {"query": "cv.pdf"}, "file.send": {"path": r"F:\a.txt"}, "folder.find": {"query": "fyp"}, "folder.zip": {"path": r"F:\Fyp"},
+    "file.list_drives": {}, "file.details": {"path": r"F:\Fyp"}, "archive.extract": {"path": r"F:\a.zip"}, "archive.verify": {"path": r"F:\a.zip"},
     "project.run": {"kind": "run", "folder": r"F:\Fyp\neurodesk-backend"}, "terminal.open": {"folder": r"F:\Fyp"},
     "terminal.execute": {"command": "git status"}, "browser.open": {"url": "youtube.com", "browser": "chrome", "profile": "Default"},
     "browser.search": {"query": "flutter", "site": "youtube", "browser": "edge", "profile": "Default"},
@@ -84,7 +85,7 @@ def test_every_tool_builds_a_plan():
     for name, args in SAMPLES.items():
         label, plan = registry.build(name, args)
         assert label and plan["registry_tool"] == name and plan["registry_risk"] in registry.RISK_ORDER
-        assert plan.get("powershell_command") or plan.get("agent_type") in ("media_action", "file_send", "file_fetch"), name
+        assert plan.get("powershell_command") or plan.get("agent_type") in ("media_action", "file_send", "file_fetch", "file_op"), name
 
 
 def test_values_never_become_code():

@@ -112,10 +112,14 @@ def test_upload_name_cannot_choose_the_path(client, auth):
     r = client.post("/files/upload", files={"file": ("..\\..\\evil.png/..\\x.exe", io.BytesIO(b"hello"), "application/octet-stream")}, headers=auth)
     assert r.status_code == 200
     fid = r.json()["file_id"]
-    from app.api.files import _file_registry, FILES_DIR
-    path = _file_registry[fid]["path"]
-    assert os.path.dirname(os.path.abspath(path)) == os.path.abspath(FILES_DIR)
-    assert os.path.basename(path).startswith(fid)
+    from app.api.files import FILES_DIR
+    from app.database.db import SessionLocal
+    from app.database.models import Attachment
+    s = SessionLocal()
+    stored = s.query(Attachment).get(fid).stored_name
+    s.close()
+    assert stored.startswith(fid) and os.sep not in stored and "/" not in stored and ".." not in stored
+    assert r.json()["name"] == "x.exe"  # only the last part of the name is kept
 
 
 def test_files_are_owner_only_and_expire(client, auth, other):

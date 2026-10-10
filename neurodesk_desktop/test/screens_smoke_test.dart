@@ -20,6 +20,7 @@ import 'package:neurodesk_desktop/features/schedules/views/schedules_screen.dart
 import 'package:neurodesk_desktop/features/settings/views/settings_screen.dart';
 import 'package:neurodesk_desktop/features/tools/views/actions_screen.dart';
 import 'package:neurodesk_desktop/features/tools/views/habits_screen.dart';
+import 'package:neurodesk_desktop/features/files/file_manager_screen.dart';
 
 final _routes = <String, Widget Function()>{
   '/dashboard': () => const DashboardScreen(),
@@ -29,6 +30,7 @@ final _routes = <String, Widget Function()>{
   '/memory': () => const MemoryScreen(),
   '/habits': () => const HabitsScreen(),
   '/system': () => const ActionsScreen(groupId: 'system'),
+  '/files': () => const FileManagerScreen(),
   '/settings': () => const SettingsScreen(),
   '/about': () => const AboutScreen(),
 };

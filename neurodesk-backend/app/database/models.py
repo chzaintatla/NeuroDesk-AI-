@@ -396,3 +396,19 @@ class BrowserEmailSession(Base):
     status = Column(String, default="available")  # available | unavailable
     last_error = Column(Text, nullable=True)
     last_seen_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Attachment(Base):
+    """A file in a chat (sent from the PC, a ZIP of a folder, a screenshot). The bytes live in FILES_DIR on the
+    server; this row says whose it is, which chat and task it belongs to, and its checksum, so it survives a server
+    restart and only its owner can download it."""
+    __tablename__ = "attachments"
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    conversation_id = Column(Integer, nullable=True, index=True)
+    command_id = Column(Integer, nullable=True, index=True)
+    name = Column(String)
+    size = Column(Integer)
+    sha256 = Column(String(64))
+    stored_name = Column(String)
+    created_at = Column(DateTime, default=datetime.utcnow)

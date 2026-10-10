@@ -206,6 +206,12 @@ class AgentNotifier extends Notifier<AgentState> {
       await _runDevApp(commandId, plan);
       return;
     }
+    // Files and folders: the Python agent's FileManagerService (it checks every path itself, and uploads files the
+    // user asked to send straight to the server with this sign-in).
+    if (agentType == 'file_op') {
+      await _runFileOp(commandId, plan);
+      return;
+    }
 
     final Map<String, dynamic> commandPayload;
     switch (agentType) {
@@ -383,6 +389,21 @@ class AgentNotifier extends Notifier<AgentState> {
                 'since': plan['since'], 'resume': plan['resume'], 'command_id': commandId, 'backend_url': _baseUrl, 'token': token,
               }))
           .timeout(const Duration(minutes: 35));
+      final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
+      await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
+    } catch (e) {
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running ($e).'}));
+    }
+  }
+
+  Future<void> _runFileOp(int commandId, Map<String, dynamic> plan) async {
+    try {
+      final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
+      final res = await http
+          .post(Uri.parse('$_pythonAgentUrl/files/op'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}, 'command_id': commandId, 'backend_url': _baseUrl, 'token': token}))
+          .timeout(const Duration(minutes: 20));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
