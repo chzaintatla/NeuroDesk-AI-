@@ -25,6 +25,8 @@ class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
     device_id: Optional[int] = None  # none: the default PC, the only one connected, or the user is asked
     source: Optional[str] = None
+    client_message_id: Optional[str] = Field(None, max_length=64)  # chosen by the app; a resend with the same id is not run again
+    tz_offset_minutes: Optional[int] = None  # the phone's / PC's offset from UTC, for "today" and "yesterday"
 
 
 def _owned(db: Session, user: User, conversation_id: int, include_deleted: bool = False):
@@ -101,7 +103,8 @@ async def send_message(conversation_id: int, body: MessageIn, user: User = Depen
     from app.api.commands import plan_and_dispatch  # imported here: commands also uses conversations
 
     _owned(db, user, conversation_id)
-    command = await plan_and_dispatch(db, user, body.device_id, body.content.strip(), body.source or "mobile", conversation_id)
+    command = await plan_and_dispatch(db, user, body.device_id, body.content.strip(), body.source or "mobile", conversation_id,
+                                      client_message_id=body.client_message_id, tz_offset_minutes=body.tz_offset_minutes)
     user_msg = db.query(Message).filter(Message.conversation_id == conversation_id, Message.role == "user").order_by(Message.id.desc()).first()
     reply = (
         db.query(Message).filter(Message.conversation_id == conversation_id, Message.command_id == command.id).order_by(Message.id.asc()).first()

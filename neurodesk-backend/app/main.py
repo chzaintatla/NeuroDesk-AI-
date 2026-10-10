@@ -4,26 +4,31 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
+from app.api import email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
+from app.database import migrations
 from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 from app.services.dispatch_service import redeliver_pending
+from app.services import dispatch_service, sweeper
 from app.services import conversation_service, device_state_service, presence_service
 
 Base.metadata.create_all(bind=engine)
-add_missing_columns(engine)
+add_missing_columns(engine)  # older additive columns, kept for databases from before versioned migrations
+migrations.upgrade(engine)  # versioned changes: app/database/alembic/versions
 
 @asynccontextmanager
 async def lifespan(_app):
     task = asyncio.create_task(schedules.scheduler_loop())  # runs due schedules in the background
+    sweeper_task = asyncio.create_task(sweeper.sweeper_loop())  # expires old approval questions, times out stuck tasks
     try:
         yield
     finally:
         task.cancel()
+        sweeper_task.cancel()
 
 
 app = FastAPI(title="NeuroDesk AI", version="1.0.0", lifespan=lifespan)
@@ -59,6 +64,7 @@ app.include_router(flows.router)
 app.include_router(pairing.router)
 app.include_router(avatar.router)
 app.include_router(preferences.router)
+app.include_router(email_accounts.router)
 
 
 def _authenticate_ws(token: Optional[str], device_id: int, device_token: Optional[str] = None) -> bool:
@@ -176,6 +182,8 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
             db = SessionLocal()
             try:
                 await presence_service.disconnected(db, device_id)
+                if not manager.has_desktop(device_id):
+                    await dispatch_service.mark_interrupted(db, device_id)
             except Exception:
                 pass
             finally:

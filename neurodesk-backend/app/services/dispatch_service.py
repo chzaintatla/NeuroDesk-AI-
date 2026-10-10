@@ -215,8 +215,13 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
 
 async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:
     """A task ended: put the outcome in its chat, update what we know about the PC, and tell the apps."""
-    from app.services import orchestrator, step_service  # here: orchestrator imports this module
+    from app.services import email_chat, orchestrator, step_service  # here: orchestrator imports this module
 
+    try:
+        if await email_chat.on_result(db, command, status, output):
+            return  # a browser-email step: its result is turned into a summary / draft / sent report there
+    except Exception:
+        log.exception("browser email result for task %s failed", command.id)
     try:
         step_service.update(db, command, status, orchestrator.tool_result(command, status, output))
     except Exception:
@@ -283,3 +288,21 @@ async def stop_device(db: Session, device_id: int) -> list:
     ids = [c.id for c in cancelled]
     await manager.send_to_device(build_message("agent.stop", {"reason": "user_requested", "cancelled_command_ids": ids}), device_id)
     return ids
+
+
+async def mark_interrupted(db: Session, device_id: int) -> list:
+    """The PC's connection dropped: tasks it was running are shown as interrupted (not silently "running"
+    forever). They are not re-run on reconnect, so nothing happens twice; if the PC still finishes one and
+    reports it, that report replaces this status as usual."""
+
+    running = db.query(Command).filter(Command.device_id == device_id, Command.status == "running").all()
+    for command in running:
+        command.status = "interrupted"
+        db.commit()
+        await emit_event(db, command, "interrupted", "The PC disconnected while this was running")
+        card = (db.query(conversation_service.Message)
+                .filter(conversation_service.Message.command_id == command.id)
+                .order_by(conversation_service.Message.id.asc()).first())
+        if card is not None:
+            await conversation_service.push_message(db, command.user_id, card, "interrupted")
+    return [c.id for c in running]

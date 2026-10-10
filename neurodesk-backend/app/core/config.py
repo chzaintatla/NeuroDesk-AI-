@@ -33,6 +33,14 @@ class Settings(BaseSettings):
     DESKTOP_LATEST_VERSION: str = "1.0.0"
     DESKTOP_DOWNLOAD_URL: Optional[str] = None
 
+    # Gmail (official API, OAuth 2.0). Create an OAuth client (type "Web application") in Google Cloud and add
+    # GOOGLE_REDIRECT_URI as an authorised redirect URI. Without these, Gmail features say they are not set up.
+    GOOGLE_CLIENT_ID: Optional[str] = None
+    GOOGLE_CLIENT_SECRET: Optional[str] = None
+    GOOGLE_REDIRECT_URI: str = "https://neurodeskai-backend.onrender.com/gmail/oauth/callback"
+    # Encrypts stored Gmail tokens. If unset, a key is derived from SECRET_KEY.
+    TOKEN_ENCRYPTION_KEY: Optional[str] = None
+
     class Config:
         env_file = ".env"
 

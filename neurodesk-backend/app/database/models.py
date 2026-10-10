@@ -68,6 +68,7 @@ class Conversation(Base):
     last_message_at = Column(DateTime, default=datetime.utcnow)
     is_archived = Column(Integer, default=0)
     is_deleted = Column(Integer, default=0)
+    email_session_id = Column(Integer, nullable=True)  # the browser Gmail account chosen in this chat, reused until switched
 
 
 class Message(Base):
@@ -79,6 +80,7 @@ class Message(Base):
     message_type = Column(String, default="text")  # text | task | result | status | error
     command_id = Column(Integer, ForeignKey("commands.id"), nullable=True, index=True)
     meta = Column(Text, nullable=True)  # JSON
+    client_message_id = Column(String(64), nullable=True, index=True)  # set by the app, so a resend is recognised
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -246,6 +248,7 @@ class PermissionRequest(Base):
     status = Column(String, default="pending")  # pending | allowed_once | always_allowed | denied
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True)  # an approval not given by then is no longer valid
 
 
 class SystemInventory(Base):
@@ -343,3 +346,53 @@ class PairingRequest(Base):
     expires_at = Column(DateTime)
     claimed_at = Column(DateTime, nullable=True)
     approved_at = Column(DateTime, nullable=True)
+
+
+class EmailAccount(Base):
+    """A Gmail account the user connected through Google's own sign-in (OAuth). NeuroDesk never sees the
+    password; it keeps only the tokens Google gave it, encrypted."""
+    __tablename__ = "email_accounts"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    provider = Column(String, default="gmail")
+    email = Column(String)
+    refresh_token_enc = Column(Text)
+    access_token_enc = Column(Text, nullable=True)
+    access_expires_at = Column(DateTime, nullable=True)
+    scopes = Column(Text, nullable=True)
+    connected_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailSendPolicy(Base):
+    """How replies may be sent from one account. "confirm" (default): every reply is shown first and sent only
+    when the user says so. "auto": replies to the listed recipients go out without asking, up to a daily limit,
+    until the policy expires or is switched off."""
+    __tablename__ = "email_send_policies"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    account_id = Column(Integer, ForeignKey("email_accounts.id"), nullable=True, index=True)  # a Google-connected account
+    browser_session_id = Column(Integer, nullable=True, index=True)  # or a Gmail account open in a browser profile
+    mode = Column(String, default="confirm")  # confirm | auto
+    allowed_recipients = Column(Text, default="")  # comma-separated addresses or @domains
+    max_per_day = Column(Integer, default=10)
+    expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class BrowserEmailSession(Base):
+    """A Gmail account open in a browser profile on one of the user's PCs, as reported by the NeuroDesk extension
+    in that profile. The id is NeuroDesk's own, so a choice in the chat points at exactly this profile and account,
+    never at an address the user typed. Holds no cookies or tokens: only what Gmail shows on the page."""
+    __tablename__ = "browser_email_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    device_id = Column(Integer, ForeignKey("devices.id"), index=True)
+    install_id = Column(String(64))  # the extension in that profile
+    browser = Column(String)
+    profile_label = Column(String)
+    account_index = Column(Integer)  # Gmail's /mail/u/<n>/
+    email = Column(String, nullable=True)
+    verified = Column(Integer, default=0)  # 1 when Gmail itself showed this address on the page
+    status = Column(String, default="available")  # available | unavailable
+    last_error = Column(Text, nullable=True)
+    last_seen_at = Column(DateTime, default=datetime.utcnow)

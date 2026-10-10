@@ -1,6 +1,7 @@
 import json
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user
@@ -50,7 +51,8 @@ def update_settings(
 def get_pending_requests(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return (
         db.query(PermissionRequest)
-        .filter(PermissionRequest.user_id == current_user.id, PermissionRequest.status == "pending")
+        .filter(PermissionRequest.user_id == current_user.id, PermissionRequest.status == "pending",
+                or_(PermissionRequest.expires_at.is_(None), PermissionRequest.expires_at > datetime.utcnow()))
         .order_by(PermissionRequest.created_at.desc())
         .all()
     )
@@ -75,6 +77,9 @@ async def respond_to_request(
         raise HTTPException(status_code=404, detail="Permission request not found")
     if request.status != "pending":
         raise HTTPException(status_code=409, detail=f"Request already resolved as {request.status}")
+    if request.expires_at is not None and request.expires_at < datetime.utcnow():
+        # too late: the background sweep cancels the task; never run it on a stale approval
+        raise HTTPException(status_code=410, detail="This approval request has expired. Ask again if you still want it done.")
 
     command = db.query(Command).filter(Command.id == request.command_id).first()
     if not command:

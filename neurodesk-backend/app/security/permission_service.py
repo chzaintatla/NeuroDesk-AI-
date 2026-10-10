@@ -15,6 +15,7 @@ CATEGORIES = ["files", "applications", "browser", "email", "terminal", "system"]
 VALID_MODES = {"ask_every_time", "always_allow", "deny"}
 # Allow for this session: "always allow" that lapses on its own (ALLOW_SESSION).
 SESSION_LENGTH = timedelta(hours=8)
+REQUEST_TTL = timedelta(minutes=15)  # an approval question not answered by then expires; the task is cancelled
 
 # Sensible defaults for a freshly-installed device: file/browser/email/terminal/system
 # access is opt-in (ask), while opening/closing known applications is low-risk.
@@ -198,6 +199,7 @@ def evaluate(db: Session, user_id: int, plan: dict, command: Command) -> dict:
     request = PermissionRequest(
         user_id=user_id, command_id=command.id, category=category, risk_level=risk,
         reason=f"{plan.get('tool', 'general')}.{plan.get('action', 'execute')} on {plan.get('target', '')}",
+        expires_at=datetime.utcnow() + REQUEST_TTL,
     )
     db.add(request)
     log_audit(db, user_id, "permission_check", result="asked", category=category,

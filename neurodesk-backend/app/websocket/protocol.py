@@ -42,11 +42,46 @@ MESSAGE_TYPES = (
 )
 
 
+SCHEMA_VERSION = 1
+
+# The event names of the published contract (docs/project-audit/architecture-and-data-flow.md). `type` keeps
+# the original name, which the shipped apps listen for; `event` carries the contract name, so newer clients
+# can switch to it without the server sending everything twice.
+_EVENT_NAMES = {
+    "chat.message": "message.created",
+    "permission.request": "permission.requested",
+    "permission.response": "permission.resolved",
+    "device.state": "desktop.state",
+    "execution.event": "agent.log",
+    "task.execute": "task.created",
+    "task.waiting_selection": "task.awaiting_input",
+    "clarification": "task.awaiting_input",
+    "heartbeat": "connection.status",
+}
+_TASK_END = {"completed": "task.completed", "failed": "task.failed", "cancelled": "task.cancelled",
+             "denied": "task.cancelled", "interrupted": "task.failed"}
+
+
+def event_name(msg_type: str, payload: dict) -> str:
+    if msg_type == "task.result":
+        return _TASK_END.get(str(payload.get("status", "")).lower(), "task.progress")
+    return _EVENT_NAMES.get(msg_type, msg_type)
+
+
 def build_message(msg_type: str, payload: dict, task_id: Optional[str] = None) -> dict:
+    message_id = f"msg_{uuid.uuid4().hex[:12]}"
+    payload = payload or {}
+    conversation_id = payload.get("conversation_id")
+    if conversation_id is None and isinstance(payload.get("message"), dict):
+        conversation_id = payload["message"].get("conversation_id")
     return {
-        "message_id": f"msg_{uuid.uuid4().hex[:12]}",
+        "v": SCHEMA_VERSION,
+        "message_id": message_id,  # also the event id: clients drop one they have already handled
+        "event_id": message_id,
         "type": msg_type,
+        "event": event_name(msg_type, payload),
         "task_id": task_id,
+        "conversation_id": conversation_id,
         "timestamp": datetime.utcnow().isoformat() + "Z",
         "payload": payload,
     }

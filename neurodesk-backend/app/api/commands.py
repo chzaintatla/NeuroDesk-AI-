@@ -12,7 +12,7 @@ from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents import tool_planner
 from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation, stop_device
 from app.security import permission_service
-from app.services import context_service, conversation_service, device_state_service, direct_tools, orchestrator, selection_service, step_service
+from app.services import context_service, conversation_service, email_chat, device_state_service, direct_tools, orchestrator, selection_service, step_service
 from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
@@ -69,7 +69,8 @@ def _connected_pcs() -> list:
 
 
 async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], text: str, source: str = "",
-                            conversation_id: int = None, record: bool = True) -> Command:
+                            conversation_id: int = None, record: bool = True, client_message_id: Optional[str] = None,
+                            tz_offset_minutes: Optional[int] = None) -> Command:
     """One typed request, end to end: (save it in its chat) -> an answer to a question NeuroDesk asked? carry
     on with that task -> which PC -> understand it in the light of the chat and the PC's current state ->
     tool calls -> choices / permission -> send to the PC. Used by POST /commands/send and by
@@ -81,14 +82,24 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
 
     conv = None
     extra_context = ""
+    email_chat.remember_tz(db, user.id, tz_offset_minutes)  # "today" / "yesterday" mean the user's own day
     if conversation_id:
         conv = conversation_service.get_owned(db, user.id, conversation_id)
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        if client_message_id and record:
+            # the app resent a message it already sent (a retry after a dropped connection): do not run it twice
+            earlier = conversation_service.find_by_client_id(db, conv.id, client_message_id)
+            if earlier is not None:
+                done = conversation_service.command_after(db, conv.id, earlier)
+                if done is None:
+                    raise HTTPException(status_code=409, detail="This message is already being handled")
+                return done
         # what the planner is told must be built BEFORE this message is added, so it sees only what came earlier
         extra_context = context_service.build_chat_context(db, conv.id, device_id) if device_id is not None else ""
         if record:
-            user_msg = conversation_service.add_message(db, conv, "user", text[:2000], meta={"source": source or "mobile"})
+            user_msg = conversation_service.add_message(db, conv, "user", text[:2000], meta={"source": source or "mobile"},
+                                                         client_message_id=client_message_id)
             if conversation_service.set_provisional_title(conv, text):
                 db.commit()
             await conversation_service.push_message(db, user.id, user_msg)
@@ -115,6 +126,11 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
     # "stop" / "cancel" / "emergency stop": stop what is running now, before anything else
     if STOP_WORDS.match(text):
         return await _stop_from_chat(db, user, device_id, text, conv)
+
+    # Email (read / summarise / reply through the connected Gmail account) is done on the server, not the PC
+    emailed = await email_chat.handle(db, user, device_id, text, conv, source or "mobile")
+    if emailed is not None:
+        return emailed
 
     # Requests with an exact, tested action (VS Code extensions, a site in the profile in use, system info...)
     # skip the AI: it is slower and less reliable at them. See app/services/direct_tools.py.
@@ -265,7 +281,8 @@ async def send_command(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    return await plan_and_dispatch(db, current_user, command_in.device_id, command_in.command, command_in.source or "", command_in.conversation_id)
+    return await plan_and_dispatch(db, current_user, command_in.device_id, command_in.command, command_in.source or "", command_in.conversation_id,
+                                   client_message_id=command_in.client_message_id, tz_offset_minutes=command_in.tz_offset_minutes)
 
 
 @router.post("/{id}/confirm")
@@ -364,8 +381,16 @@ async def update_command_status(
         await emit_event(db, command, update.status, done_text)
         await finish_in_conversation(db, command, update.status, update.output)
 
+    shown_output = update.output
+    if '"agent_type": "browser_mail"' in (command.execution_plan or ""):
+        # raw email data from the browser: the chat gets the summary / draft built from it, not the JSON
+        try:
+            parsed = json.loads(update.output or "{}")
+            shown_output = "" if parsed.get("ok") else str(parsed.get("error") or "")
+        except (ValueError, AttributeError):
+            shown_output = ""
     if update.status in ("completed", "failed"):
-        first = next((l.strip() for l in (update.output or "").splitlines() if l.strip()), "")
+        first = next((l.strip() for l in (shown_output or "").splitlines() if l.strip()), "")
         if update.status == "completed":
             await notify(db, command.user_id, "Task completed", command.command[:100], kind="task", device_id=command.device_id, command_id=id)
         else:
@@ -375,7 +400,7 @@ async def update_command_status(
     await manager.send_to_device(
         build_message(
             "task.result",
-            {"command_id": id, "status": update.status, "output": update.output, "exit_code": update.exit_code},
+            {"command_id": id, "status": update.status, "output": shown_output, "exit_code": update.exit_code},
             task_id=str(id),
         ),
         command.device_id

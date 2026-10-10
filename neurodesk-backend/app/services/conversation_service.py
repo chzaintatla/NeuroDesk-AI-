@@ -86,10 +86,10 @@ def message_out(m: Message, command_status: Optional[str] = None) -> dict:
 
 
 def add_message(db: Session, conv: Conversation, role: str, content: str, message_type: str = "text",
-                command_id: Optional[int] = None, meta: Optional[dict] = None) -> Message:
+                command_id: Optional[int] = None, meta: Optional[dict] = None, client_message_id: Optional[str] = None) -> Message:
     now = datetime.utcnow()
     msg = Message(conversation_id=conv.id, role=role, content=content, message_type=message_type, command_id=command_id,
-                  meta=json.dumps(meta) if meta else None, created_at=now)
+                  meta=json.dumps(meta) if meta else None, created_at=now, client_message_id=client_message_id)
     db.add(msg)
     conv.last_message_at = now
     conv.updated_at = now
@@ -300,3 +300,18 @@ def add_result_message(db: Session, command: Command, status: str, output: str, 
     if tool_result:
         meta["tool_result"] = tool_result  # {success, tool, message, data?, error_code?, screenshot_required}
     return add_message(db, conv, "assistant", text, kind, command.id, meta)
+
+
+def find_by_client_id(db: Session, conversation_id: int, client_message_id: str) -> Optional[Message]:
+    """The user message the app already sent with this id, if any."""
+    return (db.query(Message)
+            .filter(Message.conversation_id == conversation_id, Message.role == "user", Message.client_message_id == client_message_id)
+            .first())
+
+
+def command_after(db: Session, conversation_id: int, user_msg: Message) -> Optional[Command]:
+    """The task that message started: the first one in its chat created at or after it (None while still planning)."""
+    return (db.query(Command)
+            .filter(Command.conversation_id == conversation_id, Command.created_at >= user_msg.created_at)
+            .order_by(Command.id.asc())
+            .first())
