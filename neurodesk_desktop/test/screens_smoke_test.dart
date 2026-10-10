@@ -51,6 +51,7 @@ Widget _app(String location, {required bool dark, required String lang}) {
       locale: Locale(lang),
       supportedLocales: const [Locale('en'), Locale('ur')],
       localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
+      builder: (context, child) => Directionality(textDirection: TextDirection.ltr, child: child!),
     ),
   );
 }

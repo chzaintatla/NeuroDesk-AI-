@@ -137,7 +137,7 @@ void main() {
           locale: Locale(lang),
           supportedLocales: const [Locale('en'), Locale('ur')],
           localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
-          builder: (context, child) => ThemeSync(child: RepaintBoundary(key: key, child: child!)),
+          builder: (context, child) => Directionality(textDirection: TextDirection.ltr, child: ThemeSync(child: RepaintBoundary(key: key, child: child!))),
           home: screen,
         );
       }),

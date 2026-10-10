@@ -183,7 +183,11 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> with WidgetsBinding
       supportedLocales: const [Locale('en'), Locale('ur')],
       localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
       // a theme or language change rebuilds every screen (their colours and words are read while building)
-      builder: (context, child) => KeyedSubtree(key: ValueKey('$dark/$language'), child: child ?? const SizedBox()),
+      // the layout stays left-to-right in every language: only the words change, never where things are
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: KeyedSubtree(key: ValueKey('$dark/$language'), child: child ?? const SizedBox()),
+      ),
     );
   }
 }

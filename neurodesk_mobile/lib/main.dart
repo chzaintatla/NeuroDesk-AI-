@@ -36,7 +36,11 @@ class NeuroDeskApp extends ConsumerWidget {
       locale: Locale(language),
       supportedLocales: const [Locale('en'), Locale('ur')],
       localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
-      builder: (context, child) => LanguageSync(language: language, child: ThemeSync(child: child ?? const SizedBox.shrink())),
+      // the layout stays left-to-right in every language: only the words change, never where things are
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: LanguageSync(language: language, child: ThemeSync(child: child ?? const SizedBox.shrink())),
+      ),
       home: const SplashScreen(),
     );
   }
