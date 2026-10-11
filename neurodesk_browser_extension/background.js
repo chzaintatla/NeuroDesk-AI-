@@ -6,6 +6,7 @@
 // permission and never reads cookies, local storage or tokens.
 
 import { searchInPage, threadInPage, replyInPage } from './gmail_page.js';
+import * as page from './page_ops.js';
 
 const AGENT_URL = 'ws://127.0.0.1:8002/ext';
 let ws = null;
@@ -46,10 +47,10 @@ async function connect() {
     return;
   }
   ws.onopen = () => {
-    ws.send(JSON.stringify({
+    profileEmail().then((email) => ws.send(JSON.stringify({
       type: 'hello', pair_code: s.pair_code, install_id: s.install_id, browser: browserName(),
-      profile_label: s.profile_label || '',
-    }));
+      profile_label: s.profile_label || '', profile_email: email,
+    })));
   };
   ws.onmessage = async (event) => {
     let msg;
@@ -139,7 +140,309 @@ async function inTab(tabId, func, args) {
   return res && res.result ? res.result : { ok: false, code: 'error', error: 'Gmail did not respond.' };
 }
 
+// ---------------------------------------------------------------- general browsing (this profile only)
+
+// The Google account this browser profile is signed in to, as Chrome itself reports it ("" if none or not shared).
+async function profileEmail() {
+  try {
+    const info = await chrome.identity.getProfileUserInfo({ accountStatus: 'ANY' });
+    return (info && info.email) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+const SEARCH_URLS = {
+  google: 'https://www.google.com/search?q=',
+  youtube: 'https://www.youtube.com/results?search_query=',
+  shopping: 'https://www.google.com/search?tbm=shop&q=',
+  flights: 'https://www.google.com/travel/flights?q=',
+  upwork: 'https://www.upwork.com/nx/search/jobs/?q=',
+  duckduckgo: 'https://html.duckduckgo.com/html/?q=',
+};
+const EXTRACTORS = {
+  google: (max) => [page.googleResults, [max]],
+  youtube: (max) => [page.youtubeResults, [max]],
+  shopping: (max, a) => [page.products, [max, a.max_price || null, a.min_price || null]],
+  flights: (max) => [page.flights, [max]],
+  upwork: (max) => [page.upworkJobs, [max]],
+  duckduckgo: (max) => [page.duckduckgoResults, [max]],
+};
+const WEB_URL = /^https?:\/\/[^\s]+$/i;
+
+function tabInfo(t) {
+  return { tab_id: t.id, window_id: t.windowId, url: t.url || t.pendingUrl || '', title: t.title || '', active: !!t.active, pinned: !!t.pinned,
+    loading: t.status !== 'complete' };
+}
+
+function windowInfo(w) {
+  const tabs = w.tabs || [];
+  const active = tabs.find((t) => t.active);
+  return { window_id: w.id, state: w.state, focused: !!w.focused, tab_count: tabs.length, active_tab_id: active ? active.id : null };
+}
+
+// Typed-but-unsent text in a tab (a form being filled in): closing would lose it. Best effort; unknown pages say false.
+async function unsavedInput(tabId) {
+  const r = await run(tabId, () => ({ ok: true, dirty: [...document.querySelectorAll('input:not([type=hidden]):not([type=search]), textarea')]
+    .some((e) => e.type !== 'password' && e.value && e.value !== e.defaultValue && e.value.length > 2) }), []);
+  return !!(r.ok && r.dirty);
+}
+
+const WINDOW_STATES = { minimize: 'minimized', maximize: 'maximized', restore: 'normal', fullscreen: 'fullscreen' };
+
+async function activeTab(tabId) {
+  if (tabId) {
+    try { return await chrome.tabs.get(Number(tabId)); } catch (_) { return null; }
+  }
+  const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true, windowType: 'normal' });
+  return t || null;
+}
+
+// Chrome sometimes swaps a tab for a new one while it navigates (prerendered / instant pages): same tab for the user,
+// new id. Follow the swap instead of reporting the tab as closed.
+const replacedTabs = new Map();
+chrome.tabs.onReplaced.addListener((added, removed) => replacedTabs.set(removed, added));
+function currentId(tabId) {
+  let id = tabId;
+  for (let i = 0; i < 5 && replacedTabs.has(id); i++) id = replacedTabs.get(id);
+  return id;
+}
+
+async function waitLoaded(tabId, ms = 30000) {
+  const end = Date.now() + ms;
+  await new Promise((r) => setTimeout(r, 300));
+  while (Date.now() < end) {
+    tabId = currentId(tabId);
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) {
+      await new Promise((r) => setTimeout(r, 300));  // a swap may be reported a moment later
+      if (currentId(tabId) !== tabId) continue;
+      return { ok: false, code: 'tab_closed', error: 'The tab was closed.' };
+    }
+    if (t.status === 'complete') return { ok: true, ...tabInfo(t) };
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  return { ok: false, code: 'timeout', error: 'The page did not finish loading in time.', ...(t ? tabInfo(t) : {}) };
+}
+
+async function run(tabId, func, args, world = 'ISOLATED') {
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, world, func, args });
+    return res && res.result ? res.result : { ok: false, code: 'error', error: 'The page did not answer.' };
+  } catch (e) {
+    return { ok: false, code: 'not_scriptable', error: 'NeuroDesk cannot work in this tab (' + String(e && e.message || e).slice(0, 120) + '). Browser pages like settings and the Web Store are off limits.' };
+  }
+}
+
+async function withGuard(tabId, result) {
+  const g = await run(tabId, page.guard, []);
+  return { ...result, guard: g.ok ? { captcha: g.captcha, login: g.login, consent: g.consent } : null };
+}
+
+async function browse(op, args) {
+  const max = Math.min(Number(args.max) || 10, 50);
+  if (op === 'state') {
+    const t = await activeTab(args.tab_id);
+    if (!t) return { ok: false, code: 'no_tab', error: 'No browser window is open in this profile.' };
+    return withGuard(t.id, { ok: true, ...tabInfo(t), profile_email: await profileEmail() });
+  }
+  if (op === 'list_tabs') {
+    const tabs = await chrome.tabs.query({ windowType: 'normal' });
+    return { ok: true, tabs: tabs.map(tabInfo) };
+  }
+  if (op === 'new_tab' || op === 'navigate') {
+    const url = String(args.url || '');
+    if (url && !WEB_URL.test(url)) return { ok: false, code: 'bad_url', error: 'Only web addresses (http or https) can be opened.' };
+    let t;
+    if (op === 'new_tab' && args.new_window) t = (await chrome.windows.create({ url: url || 'chrome://newtab', focused: true })).tabs[0];
+    else if (op === 'new_tab') t = await chrome.tabs.create({ url: url || 'chrome://newtab', active: !args.background });
+    else {
+      const cur = await activeTab(args.tab_id);
+      t = cur ? await chrome.tabs.update(cur.id, { url, active: true }) : await chrome.tabs.create({ url, active: true });
+    }
+    if (!url) return { ok: true, ...tabInfo(t) };
+    const loaded = await waitLoaded(t.id, Number(args.timeout_ms) || 30000);
+    return loaded.ok ? withGuard(t.id, loaded) : loaded;
+  }
+  if (op === 'list_windows') {
+    const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
+    return { ok: true, windows: wins.map(windowInfo) };
+  }
+  if (op === 'close_tab' || op === 'close_tabs') {
+    // Only tabs: never chrome.windows.remove. If a tab is the last one in its window, a new tab is opened first so the
+    // window stays open (Chrome closes a window with its last tab).
+    const ids = (op === 'close_tabs' ? (args.tab_ids || []) : [args.tab_id]).map(Number).filter(Boolean);
+    if (!ids.length) return { ok: false, code: 'bad_args', error: 'Which tab?' };
+    const tabs = (await Promise.all(ids.map((id) => chrome.tabs.get(id).catch(() => null)))).filter(Boolean);
+    if (!tabs.length) return { ok: false, code: 'no_tab', error: 'That tab is not open any more.' };
+    if (!args.force) {
+      const dirty = [];
+      for (const t of tabs) if (await unsavedInput(t.id)) dirty.push(tabInfo(t));
+      if (dirty.length) return { ok: false, code: 'unsaved_input', error: 'Text has been typed in that tab and would be lost.', tabs: dirty };
+    }
+    const byWindow = {};
+    for (const t of tabs) (byWindow[t.windowId] = byWindow[t.windowId] || []).push(t.id);
+    let replacement = null;
+    for (const [wid, closing] of Object.entries(byWindow)) {
+      const all = await chrome.tabs.query({ windowId: Number(wid) });
+      if (all.every((t) => closing.includes(t.id)) && args.keep_window !== false) {
+        replacement = await chrome.tabs.create({ windowId: Number(wid), url: 'chrome://newtab', active: true });
+      }
+    }
+    await chrome.tabs.remove(tabs.map((t) => t.id));
+    await new Promise((r) => setTimeout(r, 200));
+    const still = (await Promise.all(tabs.map((t) => chrome.tabs.get(t.id).then(() => t.id).catch(() => null)))).filter(Boolean);
+    const left = await chrome.tabs.query({ windowType: 'normal' });
+    return { ok: still.length === 0, verified: still.length === 0, closed: tabs.map(tabInfo), not_closed: still,
+      replacement_tab_id: replacement ? replacement.id : null, tabs: left.map(tabInfo) };
+  }
+  if (op === 'duplicate_tab') {
+    const t = await chrome.tabs.duplicate(Number(args.tab_id)).catch(() => null);
+    return t ? { ok: true, ...tabInfo(t) } : { ok: false, code: 'no_tab', error: 'That tab is not open any more.' };
+  }
+  if (op === 'pin_tab' || op === 'unpin_tab') {
+    const t = await chrome.tabs.update(Number(args.tab_id), { pinned: op === 'pin_tab' }).catch(() => null);
+    return t ? { ok: t.pinned === (op === 'pin_tab'), verified: true, ...tabInfo(t) } : { ok: false, code: 'no_tab', error: 'That tab is not open any more.' };
+  }
+  if (op === 'restore_closed_tab') {
+    if (!chrome.sessions) return { ok: false, code: 'unsupported', error: 'This browser does not let extensions reopen closed tabs.' };
+    const [recent] = await chrome.sessions.getRecentlyClosed({ maxResults: 1 });
+    if (!recent) return { ok: false, code: 'nothing_closed', error: 'No recently closed tab to reopen.' };
+    const restored = await chrome.sessions.restore((recent.tab || recent.window).sessionId);
+    const t = restored.tab || (restored.window && restored.window.tabs && restored.window.tabs[0]);
+    return t ? { ok: true, ...tabInfo(t) } : { ok: true };
+  }
+  if (op === 'get_window_state' || op === 'window' || op === 'close_window' || op === 'focus_window') {
+    let w;
+    try {
+      w = args.window_id ? await chrome.windows.get(Number(args.window_id), { populate: true }) : await chrome.windows.getLastFocused({ populate: true, windowTypes: ['normal'] });
+    } catch (_) { w = null; }
+    if (!w) return { ok: false, code: 'no_window', error: 'That browser window is not open any more.' };
+    if (op === 'get_window_state') return { ok: true, ...windowInfo(w) };
+    if (op === 'focus_window') return { ok: true, ...windowInfo(await chrome.windows.update(w.id, { focused: true, ...(w.state === 'minimized' ? { state: 'normal' } : {}) })) };
+    if (op === 'close_window') {
+      await chrome.windows.remove(w.id);
+      const gone = await chrome.windows.get(w.id).then(() => false).catch(() => true);
+      return { ok: gone, verified: gone, closed_window_id: w.id, closed_tab_count: (w.tabs || []).length };
+    }
+    // op === 'window': minimize / maximize / restore / fullscreen / exit_fullscreen. Each is its own window state.
+    const action = String(args.action || '');
+    const target = action === 'exit_fullscreen' ? (args.previous_state && args.previous_state !== 'fullscreen' ? args.previous_state : 'maximized') : WINDOW_STATES[action];
+    if (!target) return { ok: false, code: 'bad_args', error: 'Unknown window action.' };
+    const before = w.state;
+    await chrome.windows.update(w.id, { state: target, ...(target !== 'minimized' ? { focused: true } : {}) });
+    await new Promise((r) => setTimeout(r, 500));
+    const after = await chrome.windows.get(w.id, { populate: true });
+    return { ok: after.state === target, verified: after.state === target, previous_state: before, ...windowInfo(after),
+      ...(after.state !== target ? { code: 'not_applied', error: 'The browser reported the window as "' + after.state + '" instead of "' + target + '".' } : {}) };
+  }
+  if (op === 'focus_tab') {
+    const t = await chrome.tabs.update(Number(args.tab_id), { active: true }).catch(() => null);
+    if (!t) return { ok: false, code: 'no_tab', error: 'That tab is not open any more.' };
+    await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+    return { ok: true, ...tabInfo(t) };
+  }
+  const t = await activeTab(args.tab_id);
+  if (!t) return { ok: false, code: 'no_tab', error: 'No browser window is open in this profile.' };
+  if (op === 'back' || op === 'forward' || op === 'refresh') {
+    try {
+      if (op === 'back') await chrome.tabs.goBack(t.id);
+      else if (op === 'forward') await chrome.tabs.goForward(t.id);
+      else await chrome.tabs.reload(t.id);
+    } catch (e) {
+      return { ok: false, code: 'no_history', error: op === 'refresh' ? 'It could not reload.' : 'There is no page to go ' + (op === 'back' ? 'back' : 'forward') + ' to.' };
+    }
+    return waitLoaded(t.id);
+  }
+  if (op === 'web_search') {
+    const engine = SEARCH_URLS[args.engine] ? args.engine : 'google';
+    const q = String(args.query || '').trim();
+    if (!q) return { ok: false, code: 'bad_args', error: 'What should I search for?' };
+    const start = engine === 'google' ? Math.max(0, Math.floor((Number(args.start) || 0) / 10) * 10) : 0;  // "show more": later pages
+    const nav = await browse('navigate', { url: SEARCH_URLS[engine] + encodeURIComponent(q) + (start ? '&start=' + start : ''), tab_id: args.tab_id });
+    if (!nav.ok) return nav;
+    const [func, fargs] = EXTRACTORS[engine](max, args);
+    const collect = async (tabId) => {
+      let r = { ok: true, results: [] };
+      for (let i = 0; i < 12; i++) {  // results often appear a moment after the page loads
+        r = await run(tabId, func, fargs);
+        if (!r.ok || (r.results || []).length) break;
+        await new Promise((done) => setTimeout(done, 700));
+      }
+      return r;
+    };
+    // Google's "unusual traffic" page (google.com/sorry/…) is a CAPTCHA too
+    const blocked = !!((nav.guard && nav.guard.captcha) || /^https:\/\/(www\.)?google\.[a-z.]+\/sorry\//.test(nav.url || ''));
+    const res = blocked ? { ok: true, results: [] } : await collect(currentId(nav.tab_id));
+    // Web search: one results page has about 10; for more (up to 20), read the next pages in the same tab, dropping repeats.
+    let pages = 1;
+    if (engine === 'google' && res.ok && !blocked) {
+      const seen = new Set((res.results || []).map((x) => x.url));
+      while ((res.results || []).length < max && pages < 3) {
+        const more = await browse('navigate', { url: SEARCH_URLS.google + encodeURIComponent(q) + '&start=' + (start + pages * 10), tab_id: currentId(nav.tab_id) });
+        pages++;
+        if (!more.ok || (more.guard && more.guard.captcha)) break;
+        const r2 = await collect(currentId(nav.tab_id));
+        const fresh = (r2.results || []).filter((x) => !seen.has(x.url));
+        if (!fresh.length) break;
+        fresh.forEach((x) => seen.add(x.url));
+        res.results = res.results.concat(fresh).slice(0, max);
+      }
+    }
+    if (engine === 'google' && blocked && !start) {
+      // Google wants a CAPTCHA (NeuroDesk never solves those): read DuckDuckGo's results instead, and say so.
+      const alt = await browse('web_search', { engine: 'duckduckgo', query: q, max, tab_id: currentId(nav.tab_id) });
+      if (alt.ok && (alt.results || []).length) return { ...alt, engine: 'google', source_engine: 'duckduckgo', fallback_reason: 'captcha' };
+    }
+    return { ...res, engine, source_engine: engine, query: q, pages, tab_id: currentId(nav.tab_id), title: nav.title,
+      guard: blocked ? { ...(nav.guard || {}), captcha: true } : nav.guard };
+  }
+  if (op === 'extract') {
+    const kind = EXTRACTORS[args.kind] ? args.kind : null;
+    if (!kind) return { ok: false, code: 'bad_args', error: 'Unknown kind of results.' };
+    const [func, fargs] = EXTRACTORS[kind](max, args);
+    return withGuard(t.id, { ...(await run(t.id, func, fargs)), tab_id: t.id });
+  }
+  if (op === 'screenshot') {
+    await chrome.tabs.update(t.id, { active: true }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 250));
+    try {
+      const data = await chrome.tabs.captureVisibleTab(t.windowId, { format: 'jpeg', quality: 70 });
+      return { ok: true, ...tabInfo(t), image_base64: data.split(',')[1], mime: 'image/jpeg' };
+    } catch (e) {
+      return { ok: false, code: 'screenshot_failed', error: 'The browser did not allow a screenshot of this tab.' };
+    }
+  }
+  const pageOps = {
+    snapshot: [page.snapshot, [max * 10]],
+    guard: [page.guard, []],
+    click: [page.clickRef, [String(args.ref || '')]],
+    type: [page.typeRef, [String(args.ref || ''), String(args.text || ''), !!args.submit]],
+    select: [page.selectRef, [String(args.ref || ''), String(args.value || '')]],
+    scroll: [page.scrollPage, [String(args.direction || 'down'), Number(args.amount) || 0]],
+    press_key: [page.pressKey, [String(args.key || '')]],
+    extract_text: [page.extractText, [Number(args.max_chars) || 15000]],
+    extract_links: [page.extractLinks, [max * 10]],
+    search_page: [page.searchPage, [String(args.query || '')]],
+  };
+  if (op === 'media') return { ...(await run(t.id, page.media, [String(args.action || 'state'), args.value ?? null], 'MAIN')), tab_id: t.id };
+  if (pageOps[op]) {
+    const [func, fargs] = pageOps[op];
+    const res = await run(t.id, func, fargs);
+    if (op === 'click' && res.ok) {  // a click may start a navigation: report where it ended up
+      await new Promise((r) => setTimeout(r, 800));
+      const after = await waitLoaded(t.id, 15000);
+      return { ...res, url: after.url || res.url, title: after.title, navigated: (after.url || res.url) !== res.url_before };
+    }
+    return { ...res, tab_id: t.id };
+  }
+  return null;
+}
+
 async function handle(op, args) {
+  const general = await browse(op, args || {});
+  if (general) return general;
   if (op === 'list_gmail_tabs') return listGmailTabs();
   const { tab, error } = await tabFor(args.account_index, args.expected_email);
   if (error) return error;
@@ -161,3 +464,7 @@ chrome.runtime.onInstalled.addListener(connect);
 chrome.alarms.create('keepalive', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener(() => connect());
 connect();
+
+// For the extension's own browser tests (neurodesk_agent/tests/test_extension_chrome.py), run through DevTools in the
+// service worker. Web pages cannot reach the service worker's scope, so this opens nothing to them.
+globalThis.neurodeskHandle = handle;

@@ -80,12 +80,23 @@ SAMPLES = {
 }
 
 
+# the browser profile chosen in the chat: steps for the NeuroDesk extension (no script)
+BROWSER_SESSION_SAMPLES = {
+    "browser.web_search": {"query": "ai video tools"}, "browser.list_tabs": {}, "browser.new_tab": {"url": "https://example.com"},
+    "browser.navigate_tab": {"url": "https://example.com"}, "browser.focus_tab": {"tab_id": 3}, "browser.duplicate_tab": {"tab_id": 3},
+    "browser.pin_tab": {"tab_id": 3}, "browser.unpin_tab": {"tab_id": 3}, "browser.close_tab": {"tab_id": 3}, "browser.restore_closed_tab": {},
+    "browser.go_back": {}, "browser.go_forward": {}, "browser.refresh": {}, "browser.screenshot": {}, "browser.list_windows": {},
+    "browser.get_window_state": {}, "browser.focus_window": {}, "browser.minimize_window": {}, "browser.maximize_window": {},
+    "browser.restore_window": {}, "browser.toggle_fullscreen": {"enabled": "true"}, "browser.close_window": {"window_id": 1},
+}
+
+
 def test_every_tool_builds_a_plan():
-    assert set(SAMPLES) == set(registry.REGISTRY), "every registered tool needs a sample here"
-    for name, args in SAMPLES.items():
-        label, plan = registry.build(name, args)
+    assert set(SAMPLES) | set(BROWSER_SESSION_SAMPLES) == set(registry.REGISTRY), "every registered tool needs a sample here"
+    for name, args in {**SAMPLES, **BROWSER_SESSION_SAMPLES}.items():
+        label, plan = registry.build(name, args, {"browser_install_id": "i1"} if name in BROWSER_SESSION_SAMPLES else None)
         assert label and plan["registry_tool"] == name and plan["registry_risk"] in registry.RISK_ORDER
-        assert plan.get("powershell_command") or plan.get("agent_type") in ("media_action", "file_send", "file_fetch", "file_op"), name
+        assert plan.get("powershell_command") or plan.get("agent_type") in ("media_action", "file_send", "file_fetch", "file_op", "browser_op"), name
 
 
 def test_values_never_become_code():

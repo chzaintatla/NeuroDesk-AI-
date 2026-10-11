@@ -67,7 +67,8 @@ _ACTION_RISK = {
         "install": "dangerous", "uninstall": "dangerous",
     },
     "browser": {
-        "open": "safe", "search": "safe", "back": "safe", "close": "safe",
+        "open": "safe", "search": "safe", "back": "safe", "close": "safe", "list": "safe", "window": "safe",
+        "close_window": "sensitive",
         "click": "sensitive", "type": "sensitive", "select": "sensitive", "form": "sensitive", "login": "sensitive",
         "download": "sensitive",
     },

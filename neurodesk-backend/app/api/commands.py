@@ -12,7 +12,7 @@ from app.schemas.command_schema import CommandCreate, CommandOut
 from app.agents import tool_planner
 from app.services.dispatch_service import create_and_dispatch, send_task, finish_in_conversation, stop_device
 from app.security import permission_service
-from app.services import context_service, conversation_service, dev_chat, email_chat, file_chat, device_state_service, direct_tools, orchestrator, selection_service, step_service
+from app.services import browser_chat, context_service, conversation_service, dev_chat, email_chat, file_chat, device_state_service, direct_tools, orchestrator, selection_service, step_service
 from app.api import quick_actions
 from app.services.event_service import emit_event, events_for
 from app.services.notify_service import notify
@@ -126,6 +126,12 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
     # "stop" / "cancel" / "emergency stop": stop what is running now, before anything else
     if STOP_WORDS.match(text):
         return await _stop_from_chat(db, user, device_id, text, conv)
+
+    # Browser automation in the chosen profile (app/services/browser_chat.py): only when browsing is asked for or a
+    # profile is already in use in this chat
+    browsed = await browser_chat.handle(db, user, device_id, text, conv, source or "mobile")
+    if browsed is not None:
+        return browsed
 
     # First (a coding prompt may mention email words). Antigravity / Claude / Claude Code: their own command lines on the PC (app/services/dev_chat.py)
     coded = await dev_chat.handle(db, user, device_id, text, conv, source or "mobile")
@@ -392,7 +398,7 @@ async def update_command_status(
         await finish_in_conversation(db, command, update.status, update.output)
 
     shown_output = update.output
-    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or "")             or '"agent_type": "file_op"' in (command.execution_plan or ""):
+    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or "")             or '"agent_type": "file_op"' in (command.execution_plan or "")             or '"agent_type": "browser_op"' in (command.execution_plan or ""):
         # raw email data from the browser: the chat gets the summary / draft built from it, not the JSON
         try:
             parsed = json.loads(update.output or "{}")

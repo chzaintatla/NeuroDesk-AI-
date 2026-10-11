@@ -182,7 +182,8 @@ async def run_calls(db: Session, user: User, device_id: int, text: str, calls: L
             return await ask_selection(db, user, device_id, text, selection, conv, pending)
 
     try:
-        label, plan = registry.build(call["tool"], args, {"state": state, "user_email": user.email})
+        label, plan = registry.build(call["tool"], args, {"state": state, "user_email": user.email,
+                                                         "browser_install_id": getattr(conv, "browser_install_id", None)})
     except ToolError as exc:
         if index > 0:
             exc.message = f"Step {index + 1} of {len(calls)} could not start: {exc.message}"

@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:io' show SocketException;
 import '../services/agent_server_service.dart';
+import '../services/python_agent_launcher.dart';
 import 'approval_provider.dart';
 import '../../../core/network/websocket_service.dart';
 import '../../../core/network/device_credential.dart';
@@ -212,6 +214,11 @@ class AgentNotifier extends Notifier<AgentState> {
       await _runFileOp(commandId, plan);
       return;
     }
+    // Browser automation: the NeuroDesk Browser Agent extension in the chosen profile, through the Python agent.
+    if (agentType == 'browser_op') {
+      await _runBrowserOp(commandId, plan);
+      return;
+    }
 
     final Map<String, dynamic> commandPayload;
     switch (agentType) {
@@ -366,23 +373,21 @@ class AgentNotifier extends Notifier<AgentState> {
 
   Future<void> _runBrowserMail(int commandId, Map<String, dynamic> plan) async {
     try {
-      final res = await http
-          .post(Uri.parse('$_pythonAgentUrl/mail/request'),
+      final res = await _postAgent('/mail/request',
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({'op': plan['op'], 'install_id': plan['install_id'], 'args': plan['args'] ?? {}}))
           .timeout(const Duration(seconds: 150));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
-      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running ($e).'}));
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started. Start it from Settings → Agent.', 'detail': '$e'}));
     }
   }
 
   Future<void> _runDevApp(int commandId, Map<String, dynamic> plan) async {
     try {
       final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
-      final res = await http
-          .post(Uri.parse('$_pythonAgentUrl/dev/run'),
+      final res = await _postAgent('/dev/run',
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
                 'op': plan['op'], 'app': plan['app'], 'folder': plan['folder'], 'name': plan['name'], 'prompt': plan['prompt'],
@@ -392,22 +397,51 @@ class AgentNotifier extends Notifier<AgentState> {
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
-      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running ($e).'}));
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started. Start it from Settings → Agent.', 'detail': '$e'}));
+    }
+  }
+
+  Future<void> _runBrowserOp(int commandId, Map<String, dynamic> plan) async {
+    try {
+      final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
+      final res = await _postAgent('/browser/op',
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'op': plan['op'], 'install_id': plan['install_id'], 'args': plan['args'] ?? {}, 'command_id': commandId,
+                'backend_url': _baseUrl, 'token': token}))
+          .timeout(const Duration(minutes: 3));
+      final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
+      await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
+    } catch (e) {
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started. Start it from Settings → Agent.', 'detail': '$e'}));
     }
   }
 
   Future<void> _runFileOp(int commandId, Map<String, dynamic> plan) async {
     try {
       final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
-      final res = await http
-          .post(Uri.parse('$_pythonAgentUrl/files/op'),
+      final res = await _postAgent('/files/op',
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}, 'command_id': commandId, 'backend_url': _baseUrl, 'token': token}))
           .timeout(const Duration(minutes: 20));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
-      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running ($e).'}));
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started. Start it from Settings → Agent.', 'detail': '$e'}));
+    }
+  }
+
+  /// POSTs to the local agent. If it is not running (connection refused), starts it and tries once more,
+  /// so File Management / browser / email tasks do not fail just because the agent was not started yet.
+  Future<http.Response> _postAgent(String path, {Map<String, String>? headers, Object? body}) async {
+    Future<http.Response> send() => http.post(Uri.parse('$_pythonAgentUrl$path'), headers: headers, body: body);
+    try {
+      return await send();
+    } on SocketException {
+      if (!await ref.read(pythonAgentLauncherProvider).ensureRunning()) rethrow;
+      return send();
+    } on http.ClientException {
+      if (!await ref.read(pythonAgentLauncherProvider).ensureRunning()) rethrow;
+      return send();
     }
   }
 

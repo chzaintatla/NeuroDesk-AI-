@@ -608,6 +608,69 @@ def files_op(req: FileOpRequest):
         return {"ok": False, "code": "error", "error": f"{exc.strerror or 'File error'}: {exc.filename or ''}".strip()}
 
 
+# ─── Browser automation (the NeuroDesk Browser Agent extension in each connected profile) ─────────
+import base64 as _b64  # noqa: E402
+import os  # noqa: E402
+from pathlib import Path  # noqa: E402
+from agent.services import browser_discovery as _bd  # noqa: E402
+
+_BROWSER_OPS = {"state", "list_tabs", "new_tab", "close_tab", "focus_tab", "navigate", "back", "forward", "refresh", "web_search",
+                "extract", "screenshot", "snapshot", "guard", "click", "type", "select", "scroll", "press_key", "extract_text",
+                "extract_links", "search_page", "media",
+                # tabs and windows: each a separate action (closing a tab never closes its window)
+                "list_windows", "close_tabs", "duplicate_tab", "pin_tab", "unpin_tab", "restore_closed_tab",
+                "get_window_state", "focus_window", "window", "close_window"}
+
+
+class BrowserOpRequest(BaseModel):
+    op: str
+    install_id: Optional[str] = None
+    args: dict = {}
+    command_id: Optional[int] = None
+    backend_url: Optional[str] = None
+    token: Optional[str] = None
+
+
+@app.post("/browser/op")
+async def browser_op(req: BrowserOpRequest):
+    """One browser step. "discover": installed browsers and profiles (and which are connected); "launch": open a
+    browser in a profile; anything else is done by the extension in the chosen profile (install_id)."""
+    if req.op == "discover":
+        conns = [{"install_id": c.install_id, "browser": c.browser, "profile_label": c.profile_label, "profile_email": c.profile_email}
+                 for c in bridge.connections.values()]
+        return _bd.discover(conns)
+    if stop_control.is_stopped():
+        return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    if req.op == "launch":
+        return _bd.launch(str(req.args.get("browser", "")), req.args.get("profile_id"), req.args.get("url"))
+    if req.op not in _BROWSER_OPS or not req.install_id:
+        raise HTTPException(status_code=400, detail="Unknown browser operation")
+    timeout = 120 if req.op in ("web_search", "navigate", "new_tab") else 60
+    args = dict(req.args or {})
+    local_preview = bool(args.pop("local_preview", False))
+    res = await bridge.request(req.install_id, req.op, args, timeout=timeout)
+    if req.op == "screenshot" and local_preview:
+        return res  # the desktop app's own Browser screen on this PC shows it; it is not uploaded anywhere
+    if req.op == "screenshot" and res.get("ok") and res.get("image_base64"):
+        # the picture goes to the server as a chat attachment; only its id comes back
+        data = _b64.b64decode(res.pop("image_base64"))
+        folder = Path(os.environ.get("TEMP") or Path.home()) / "NeuroDesk"
+        folder.mkdir(parents=True, exist_ok=True)
+        shot = folder / f"browser-{int(_time.time())}.jpg"
+        shot.write_bytes(data)
+        try:
+            if req.backend_url and req.token:
+                sent = _fm.upload(str(shot), req.backend_url, req.token, req.command_id)
+                res.update({"file_id": sent["file_id"], "file_name": "screenshot.jpg", "size": sent["size"]})
+            else:
+                res.update({"ok": False, "code": "error", "error": "The screenshot could not be sent (desktop app not signed in)."})
+        except _fm.FileError as exc:
+            res.update({"ok": False, "code": exc.code, "error": exc.message})
+        finally:
+            shot.unlink(missing_ok=True)
+    return res
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("agent.main:app", host="127.0.0.1", port=8002, reload=False)

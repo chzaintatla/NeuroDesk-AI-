@@ -90,7 +90,10 @@ class PythonAgentLauncher {
     }
 
     Process? process;
-    for (final exe in _pythonCandidates) {
+    // Prefer the agent's own virtualenv (it has the agent's packages); a bare "python" may be the Store alias.
+    final venvPython = _join(_join(_join(dir, '.venv'), 'Scripts'), 'python.exe');
+    final candidates = [if (await File(venvPython).exists()) venvPython, ..._pythonCandidates];
+    for (final exe in candidates) {
       process = await _tryStart(exe, dir);
       if (process != null) {
         debugPrint('[PyAgent] Launched via "$exe" in $dir');
@@ -98,7 +101,7 @@ class PythonAgentLauncher {
       }
     }
     if (process == null) {
-      debugPrint('[PyAgent] No Python interpreter found (tried $_pythonCandidates)');
+      debugPrint('[PyAgent] No Python interpreter found (tried $candidates)');
       return false;
     }
 

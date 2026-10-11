@@ -462,6 +462,72 @@ def _sys(action_id: str):
 
 # ------------------------------------------------------------------ the registry
 
+# ------------------------------------------------------------------ browser session (the NeuroDesk extension in the chat's profile)
+
+_PERMISSION_ACTION = {"web_search": "search", "list_tabs": "read", "list_windows": "read", "get_window_state": "read", "screenshot": "read",
+                      "new_tab": "open", "navigate": "open", "focus_tab": "open", "duplicate_tab": "open", "pin_tab": "open", "unpin_tab": "open",
+                      "restore_closed_tab": "open", "focus_window": "open", "back": "back", "forward": "back", "refresh": "open",
+                      "close_tab": "close", "window": "window", "close_window": "close_window"}
+_RESULT_KIND = {"web_search": "results", "list_tabs": "tabs", "list_windows": "windows", "close_tab": "closed_tabs", "window": "window",
+                "close_window": "window", "screenshot": "screenshot"}
+
+
+def _int_arg(args: dict, key: str, what: str) -> int:
+    try:
+        v = int(args.get(key))
+    except (TypeError, ValueError):
+        raise ToolError("INVALID_ARGUMENTS", f"{what} must be a number (from the tab or window list).")
+    if v <= 0:
+        raise ToolError("INVALID_ARGUMENTS", f"{what} must be a number (from the tab or window list).")
+    return v
+
+
+def _web_url(args: dict) -> str:
+    url = _s(args, "url", 2000).strip()
+    if not re.fullmatch(r"https?://[^\s]+", url, re.I):
+        raise ToolError("INVALID_ARGUMENTS", "Only web addresses (http or https) can be opened.")
+    return url
+
+
+def _bop(op: str, make_args, label):
+    """A step for the NeuroDesk extension in the browser profile chosen in this chat (never a script or shell command)."""
+    def build(args, ctx):
+        install_id = (ctx or {}).get("browser_install_id")
+        if not install_id:
+            raise ToolError("SELECTION_REQUIRED", "No browser profile is chosen in this chat yet. Say \"browser automation\" to choose one.")
+        a = make_args(args)
+        purpose = {"kind": _RESULT_KIND.get(op, "page"), "op": op}
+        if op == "web_search":
+            purpose["engine"] = a["engine"]
+        if op in ("window", "close_window"):
+            purpose["action"] = a.get("action", "close_window")
+        return label(a), {"agent_type": "browser_op", "tool": "browser", "action": _PERMISSION_ACTION[op], "op": op, "install_id": install_id,
+                          "args": a, "target": label(a), "purpose": purpose}
+    return build
+
+
+def _bwin(action):
+    return _bop("window", lambda a: {"action": action, **({"window_id": _int_arg(a, "window_id", "window_id")} if a.get("window_id") else {})},
+                lambda a: {"minimize": "Minimize the browser window", "maximize": "Maximize the browser window", "restore": "Restore the browser window",
+                           "fullscreen": "Make the browser full screen", "exit_fullscreen": "Exit full screen"}[action])
+
+
+def _fullscreen(args, ctx):
+    on = str(args.get("enabled", "true")).lower() not in ("false", "0", "no", "off")
+    return _bwin("fullscreen" if on else "exit_fullscreen")(args, ctx)
+
+
+def _search_args(a):
+    engine = (_s(a, "engine") or "google").lower()
+    if engine not in ("google", "youtube", "shopping", "flights", "upwork"):
+        raise ToolError("INVALID_ARGUMENTS", "engine must be google, youtube, shopping, flights or upwork.")
+    try:
+        mx = max(1, min(int(a.get("max") or (20 if engine == "google" else 10)), 30))
+    except (TypeError, ValueError):
+        raise ToolError("INVALID_ARGUMENTS", "max must be a number.")
+    return {"engine": engine, "query": _need(a, "query", "what to search for")[:300], "max": mx}
+
+
 _T = [
     # applications and windows
     Tool("app.open", "Open an app, or bring it to the front if it is already open (checks its window appears).",
@@ -544,6 +610,44 @@ _T = [
          "safe", _browser_search, needs_browser=True),
     Tool("browser.list_profiles", "List a browser's profiles.", {"browser": "*chrome|edge|firefox|brave"}, "safe",
          _quick("browser_profiles", lambda a, c: {"browser": (_need(a, "browser", "browser")).lower()})),
+    # the browser profile chosen in the chat ("browser automation"), driven by the NeuroDesk extension
+    Tool("browser.web_search", "Search the web (or YouTube, shops, flights, Upwork) in the chosen browser profile and list real results (up to 20).",
+         {"query": "*what to search for", "engine": "google|youtube|shopping|flights|upwork", "max": "how many results (default 20 for the web)"}, "safe",
+         _bop("web_search", _search_args, lambda a: f"Search for \"{a['query']}\"")),
+    Tool("browser.list_tabs", "List the open tabs (title, address, tab id, window id) in the chosen browser profile.", {}, "safe",
+         _bop("list_tabs", lambda a: {}, lambda a: "Show the open tabs")),
+    Tool("browser.new_tab", "Open a new tab, optionally at a web address.", {"url": "web address"}, "safe",
+         _bop("new_tab", lambda a: {"url": _web_url(a)} if a.get("url") else {}, lambda a: "Open a new tab")),
+    Tool("browser.navigate_tab", "Open a web address in the current tab (or a given tab).", {"url": "*web address", "tab_id": "tab id"}, "safe",
+         _bop("navigate", lambda a: {"url": _web_url(a), **({"tab_id": _int_arg(a, "tab_id", "tab_id")} if a.get("tab_id") else {})},
+              lambda a: f"Open {a['url']}")),
+    Tool("browser.focus_tab", "Switch to a tab by its id (from browser.list_tabs).", {"tab_id": "*tab id"}, "safe",
+         _bop("focus_tab", lambda a: {"tab_id": _int_arg(a, "tab_id", "tab_id")}, lambda a: "Switch tab")),
+    Tool("browser.duplicate_tab", "Duplicate a tab.", {"tab_id": "*tab id"}, "safe",
+         _bop("duplicate_tab", lambda a: {"tab_id": _int_arg(a, "tab_id", "tab_id")}, lambda a: "Duplicate the tab")),
+    Tool("browser.pin_tab", "Pin a tab.", {"tab_id": "*tab id"}, "safe", _bop("pin_tab", lambda a: {"tab_id": _int_arg(a, "tab_id", "tab_id")}, lambda a: "Pin the tab")),
+    Tool("browser.unpin_tab", "Unpin a tab.", {"tab_id": "*tab id"}, "safe", _bop("unpin_tab", lambda a: {"tab_id": _int_arg(a, "tab_id", "tab_id")}, lambda a: "Unpin the tab")),
+    Tool("browser.close_tab", "Close ONE tab by id. Never closes the window: if it is the last tab, a new tab is opened first.", {"tab_id": "*tab id"}, "safe",
+         _bop("close_tab", lambda a: {"tab_id": _int_arg(a, "tab_id", "tab_id")}, lambda a: "Close the tab")),
+    Tool("browser.restore_closed_tab", "Reopen the most recently closed tab.", {}, "safe", _bop("restore_closed_tab", lambda a: {}, lambda a: "Reopen the last closed tab")),
+    Tool("browser.go_back", "Go back in the current tab.", {}, "safe", _bop("back", lambda a: {}, lambda a: "Go back")),
+    Tool("browser.go_forward", "Go forward in the current tab.", {}, "safe", _bop("forward", lambda a: {}, lambda a: "Go forward")),
+    Tool("browser.refresh", "Reload the current tab.", {}, "safe", _bop("refresh", lambda a: {}, lambda a: "Reload the page")),
+    Tool("browser.screenshot", "Screenshot the current browser tab and send it to the chat.", {}, "sensitive", _bop("screenshot", lambda a: {}, lambda a: "Screenshot of the browser tab")),
+    Tool("browser.list_windows", "List the browser windows with their state (normal, minimized, maximized, fullscreen) and tab counts.", {}, "safe",
+         _bop("list_windows", lambda a: {}, lambda a: "Show the browser windows")),
+    Tool("browser.get_window_state", "The state of a browser window (default: the focused one).", {"window_id": "window id"}, "safe",
+         _bop("get_window_state", lambda a: {"window_id": _int_arg(a, "window_id", "window_id")} if a.get("window_id") else {}, lambda a: "Check the browser window")),
+    Tool("browser.focus_window", "Bring a browser window to the front.", {"window_id": "window id"}, "safe",
+         _bop("focus_window", lambda a: {"window_id": _int_arg(a, "window_id", "window_id")} if a.get("window_id") else {}, lambda a: "Bring the browser to the front")),
+    Tool("browser.minimize_window", "Minimize the browser window.", {"window_id": "window id"}, "safe", _bwin("minimize")),
+    Tool("browser.maximize_window", "Maximize the browser window.", {"window_id": "window id"}, "safe", _bwin("maximize")),
+    Tool("browser.restore_window", "Restore the browser window to its normal size.", {"window_id": "window id"}, "safe", _bwin("restore")),
+    Tool("browser.toggle_fullscreen", "Put the browser window in or out of full screen (not the same as maximize; closes nothing).",
+         {"enabled": "true to enter, false to exit", "window_id": "window id"}, "safe", _fullscreen),
+    Tool("browser.close_window", "Close a whole browser WINDOW with all its tabs (other windows stay). Only when the user asked to close the window, not a tab.",
+         {"window_id": "*window id"}, "dangerous",
+         _bop("close_window", lambda a: {"window_id": _int_arg(a, "window_id", "window_id")}, lambda a: "Close the browser window")),
     # email
     Tool("email.compose", "Open a drafted email in Gmail (does not send it).", {"to": "*address", "subject": "subject", "body": "message", "browser": "", "profile": ""},
          "sensitive", _email_compose, needs_browser=True),

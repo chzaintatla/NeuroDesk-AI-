@@ -69,6 +69,9 @@ class Conversation(Base):
     is_archived = Column(Integer, default=0)
     is_deleted = Column(Integer, default=0)
     email_session_id = Column(Integer, nullable=True)  # the browser Gmail account chosen in this chat, reused until switched
+    browser_install_id = Column(String(64), nullable=True)  # the browser profile this chat automates (its NeuroDesk extension)
+    browser_device_id = Column(Integer, nullable=True)
+    browser_label = Column(String, nullable=True)  # e.g. "Chrome · Work (me@company.com)"
 
 
 class Message(Base):

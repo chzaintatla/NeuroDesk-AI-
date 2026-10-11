@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>NeuroDesk test shop</title>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"ItemList","itemListElement":[
+ {"@type":"Product","name":"Wool Winter Coat","url":"https://shop.example/p/1","brand":{"name":"Khaadi"},"image":"https://shop.example/1.jpg",
+  "offers":{"@type":"Offer","price":"4500","priceCurrency":"PKR","availability":"https://schema.org/InStock"}},
+ {"@type":"Product","name":"Puffer Jacket Deluxe","url":"https://shop.example/p/2",
+  "offers":{"@type":"Offer","price":"8900","priceCurrency":"PKR","availability":"https://schema.org/OutOfStock"}}]}
+</script></head>
+<body>
+<main>
+  <h1>Winter coats</h1>
+  <form id="f" onsubmit="event.preventDefault(); document.getElementById('out').textContent = 'searched:' + document.getElementById('q').value;">
+    <label for="q">Search products</label><input id="q" name="q" type="search">
+    <label for="pw">Password</label><input id="pw" type="password">
+    <label for="cc">Card</label><input id="cc" autocomplete="cc-number">
+    <label for="note">Note</label><textarea id="note"></textarea>
+    <select id="size" aria-label="Size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
+    <button type="submit">Search</button>
+  </form>
+  <p id="out"></p>
+  <button id="buy" onclick="document.getElementById('out').textContent='bought'">Buy now</button>
+  <button disabled>Sold out</button>
+  <ul>
+    <li class="product"><a href="https://other.example/coat-3" title="Long Trench Coat for Men">Long Trench Coat for Men</a><span>Rs. 3,999</span></li>
+    <li class="product"><a href="https://other.example/coat-4">Leather Biker Jacket Premium</a><span>PKR 12,500</span></li>
+  </ul>
+  <div id="search"><div class="MjjYud"><a href="https://docs.flutter.dev/desktop"><h3>Flutter desktop docs</h3></a><div class="VwiC3b">Build Windows, macOS and Linux apps with Flutter, the official guide for desktop support and plugins.</div></div></div>
+  <ytd-video-renderer><a id="video-title" href="https://www.youtube.com/watch?v=abc123" title="Surah Yaseen full recitation">Surah Yaseen</a>
+    <ytd-channel-name><a href="/c/x">Quran Channel</a></ytd-channel-name>
+    <ytd-thumbnail-overlay-time-status-renderer><span id="text">12:34</span></ytd-thumbnail-overlay-time-status-renderer></ytd-video-renderer>
+  <div aria-label="From 85000 Pakistani rupees round trip total. Nonstop flight with Emirates. Leaves Allama Iqbal International Airport at 4:10 AM on Friday, October 17 and arrives at Dubai International Airport at 6:30 AM on Friday, October 17. Total duration 3 hr 20 min."></div>
+  <article data-test="JobTile"><h2><a data-test="job-tile-title-link" href="https://www.upwork.com/jobs/~01">Flutter developer for desktop app</a></h2>
+    <span data-test="job-type-label">Fixed price - $500</span><span data-test="experience-level">Intermediate</span>
+    <div data-test="token"><span>Flutter</span></div><div data-test="token"><span>Dart</span></div>
+    <div data-test="UpCLineClamp JobDescription"><p>We need a Windows desktop app built with Flutter.</p></div></article>
+  <video id="v" width="160" height="90" muted></video>
+  <canvas id="c" width="16" height="16"></canvas>
+  <p style="height:3000px">Long text about Flutter and coats. Flutter again here.</p>
+</main>
+<script>
+  const c = document.getElementById('c'); const g = c.getContext('2d');
+  setInterval(() => { g.fillStyle = '#' + Math.floor(Math.random() * 16777215).toString(16); g.fillRect(0, 0, 16, 16); }, 50);
+  document.getElementById('v').srcObject = c.captureStream(10);
+</script>
+</body></html>

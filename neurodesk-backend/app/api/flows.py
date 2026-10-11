@@ -169,19 +169,8 @@ def interpret(text: str) -> dict:
     browser = _BROWSER_RE.search(text)
     has_file_name = bool(_QUOTED.search(text) and _FILE_WORD.search(text)) or bool(_NAME_WITH_EXT.search(text))
 
-    # ---- browser: "open chrome", "open youtube on firefox", "search lofi in edge"
-    if browser and _OPEN_VERB.search(text) and not has_file_name:
-        if profile_reference(text):
-            return {"flow": None}  # a profile already in use: opened directly, nothing to choose
-        key = _BROWSER_KEY[browser.group(1).lower()]
-        url = url_in(text)
-        label = _BROWSER_LABEL[key]
-        return {
-            "flow": "browser_profile", "browser": key, "url": url,
-            "title": f"Looking up your {label} profiles...",
-            "run": {"action": "browser_profiles", "params": {"browser": key}},
-        }
-
+    # Browsers ("open chrome", "search lofi in edge") are no longer guided flows either: the chat handles them with
+    # app/services/browser_chat.py (browsers and profiles found on the PC, the NeuroDesk extension doing the work).
     # Files and folders ("find my cv", "send me the Fyp folder") are no longer guided flows: they go to the chat
     # like any request and are handled by app/services/file_chat.py with the PC agent's FileManagerService.
     return {"flow": None}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/files/file_manager_screen.dart';
+import '../../features/browser/browser_screen.dart';
 import '../../features/splash/views/splash_screen.dart';
 import '../../features/auth/views/onboarding_screen.dart';
 import '../../features/auth/views/login_screen.dart';
@@ -62,7 +63,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/schedules', builder: (_, _) => const SchedulesScreen()),
           GoRoute(path: '/files', builder: (_, _) => const FileManagerScreen()),
           GoRoute(path: '/apps', builder: (_, _) => const AppsScreen()),
-          GoRoute(path: '/browser', builder: (_, _) => const ActionsScreen(groupId: 'browser')),
+          GoRoute(path: '/browser', builder: (_, _) => const BrowserScreen()),
           GoRoute(path: '/email', builder: (_, _) => const ActionsScreen(groupId: 'email')),
           GoRoute(path: '/system', builder: (_, _) => const ActionsScreen(groupId: 'system')),
           GoRoute(path: '/habits', builder: (_, _) => const HabitsScreen()),

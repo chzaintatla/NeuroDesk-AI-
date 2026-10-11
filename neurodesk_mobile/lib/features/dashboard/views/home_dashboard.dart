@@ -161,7 +161,12 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
 
     final tiles = <_Tile>[
       _Tile('Automate', Icons.auto_awesome, const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()))),
-      _Tile('Web Research', Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.chat)),
+      // Starts browser automation in the chat: the PC lists its browsers and profiles as choice cards there, and every
+      // command after that ("search …", "close the YouTube tab", "full screen") drives the PC's browser, not this phone.
+      _Tile('Browser', Icons.language, const [Color(0xFF38BDF8), Color(0xFF2563EB)], (c, r) {
+        r.read(mainTabProvider.notifier).go(MainTab.chat);
+        r.read(chatViewModelProvider.notifier).sendToDesktop('browser automation');
+      }),
       _Tile('File Management', Icons.folder_rounded, const [Color(0xFF34D399), Color(0xFF059669)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const PcFilesScreen()))),
       _Tile('App Control', Icons.apps_rounded, const [Color(0xFFFBBF24), Color(0xFFF97316)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen()))),
       _Tile('System Tasks', Icons.settings_rounded, const [Color(0xFFF472B6), Color(0xFFDB2777)], (c, r) => r.read(mainTabProvider.notifier).go(MainTab.tools)),
