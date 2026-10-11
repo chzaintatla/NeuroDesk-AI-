@@ -1,10 +1,11 @@
+import logging
 import asyncio
 import json
 from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
+from app.api import applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -69,6 +70,7 @@ app.include_router(pairing.router)
 app.include_router(avatar.router)
 app.include_router(preferences.router)
 app.include_router(email_accounts.router)
+app.include_router(applications.router)
 
 
 def _authenticate_ws(token: Optional[str], device_id: int, device_token: Optional[str] = None) -> bool:
@@ -123,6 +125,11 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
             try:
                 if not presence_service.is_locked(db, device_id):
                     await redeliver_pending(db, device_id, websocket)
+                    # the app list: found again when the PC connects and it is missing or older than a day
+                    from app.services import app_inventory_service
+                    await app_inventory_service.refresh_if_stale(db, device_id)
+            except Exception:
+                logging.getLogger(__name__).exception("app list refresh on connect failed")
             finally:
                 db.close()
         while True:

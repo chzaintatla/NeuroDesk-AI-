@@ -218,6 +218,9 @@ async def finish_in_conversation(db: Session, command: Command, status: str, out
     from app.services import browser_chat, dev_chat, email_chat, file_chat, orchestrator, step_service  # here: orchestrator imports this module
 
     try:
+        from app.services import app_inventory_service
+        if await app_inventory_service.on_result(db, command, status, output):
+            return  # an app step: the stored app list / running apps updated; reported in the chat if it came from there
         if await email_chat.on_result(db, command, status, output):
             return  # a browser-email step: its result is turned into a summary / draft / sent report there
         if await dev_chat.on_result(db, command, status, output):

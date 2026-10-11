@@ -144,6 +144,12 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
         return emailed
 
     # Files and folders on the PC: drives, folders, search, send to chat, ZIP, copy/move/rename/delete
+    # Apps on the PC by their names in its app list: open, arrange windows, what is installed / running (app_chat.py)
+    from app.services import app_chat
+    apped = await app_chat.handle(db, user, device_id, text, conv, source or "mobile")
+    if apped is not None:
+        return apped
+
     filed = await file_chat.handle(db, user, device_id, text, conv, source or "mobile")
     if filed is not None:
         return filed
@@ -398,7 +404,7 @@ async def update_command_status(
         await finish_in_conversation(db, command, update.status, update.output)
 
     shown_output = update.output
-    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or "")             or '"agent_type": "file_op"' in (command.execution_plan or "")             or '"agent_type": "browser_op"' in (command.execution_plan or ""):
+    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or "")             or '"agent_type": "file_op"' in (command.execution_plan or "")             or '"agent_type": "browser_op"' in (command.execution_plan or "") or '"agent_type": "app_op"' in (command.execution_plan or ""):
         # raw email data from the browser: the chat gets the summary / draft built from it, not the JSON
         try:
             parsed = json.loads(update.output or "{}")

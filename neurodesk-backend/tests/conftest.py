@@ -64,3 +64,11 @@ def device(db, user):
     db.refresh(d)
     device_state_service.forget(d.id)
     return d
+
+
+@pytest.fixture(autouse=True)
+def _no_app_list_refresh_on_connect(monkeypatch):
+    """A PC connecting would otherwise be sent an app discovery first; tests that count messages don't expect it
+    (tests/test_applications.py turns it back on)."""
+    from app.services import app_inventory_service
+    monkeypatch.setattr(app_inventory_service, "AUTO_REFRESH", False)

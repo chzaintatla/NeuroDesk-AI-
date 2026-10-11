@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
@@ -68,13 +69,6 @@ void main() {
     expect(formatNextRun(iso(DateTime(2026, 10, 8, 9, 0)), now: now), 'Tomorrow 09:00');
     expect(formatNextRun(iso(DateTime(2026, 10, 12, 9, 0)), now: now), 'Mon 12 Oct, 09:00');
     expect(formatNextRun(null), 'Not scheduled');
-  });
-
-  test('running apps are parsed from the PC output, junk windows hidden', () {
-    final apps = parseRunningApps('chrome|Gmail - Inbox | Google Chrome|4821\nApplicationFrameHost|Calculator|2292\nexplorer|Program Manager|1100\nbad line\nnotepad||77');
-    expect(apps.map((a) => a.title), ['Gmail - Inbox | Google Chrome', 'Calculator']); // a title may contain "|"
-    expect(apps.first.pid, '4821');
-    expect(apps.first.process, 'chrome');
   });
 
   test('PowerShell error noise is trimmed to the message', () {
@@ -156,80 +150,154 @@ void main() {
   });
 
   // ----------------------------------------------------------------- Apps screen
-  testWidgets('apps: installed list is searchable and Open runs the app on the PC', (t) async {
+  Map<String, dynamic> pcApp(String id, String name, {String? version, String? publisher, String category = 'Other', bool launchable = true}) => {
+        'app_id': id, 'name': name, 'version': version, 'publisher': publisher, 'category': category, 'launchable': launchable,
+        'type': 'desktop', 'scope': 'machine', 'source': 'start_menu+registry', 'capabilities': {}, 'limitations': <String>[], 'duplicate_name': false,
+      };
+  final apps = [
+    pcApp('a' * 16, 'Visual Studio Code', version: '1.95', publisher: 'Microsoft', category: 'Development'),
+    pcApp('b' * 16, 'Notepad', category: 'Productivity'),
+    pcApp('c' * 16, 'Zoom', version: '6.0', category: 'Communication'),
+  ];
+  final now = DateTime.now().toUtc().toIso8601String();
+  Map<String, dynamic> listOf(List<Map<String, dynamic>> a, {bool online = true, String status = 'ready', String? error}) =>
+      {'device_online': online, 'status': status, 'refreshed_at': now, 'stale': false, 'error': error, 'applications': a};
+
+  void wide(WidgetTester t) {
     t.view.physicalSize = const Size(412, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    server.routes['GET /devices/1/inventory'] = (_) => {'installed_applications': ['Zoom', 'Google Chrome', 'Calculator', 'Google Chrome']};
-    server.routes['POST /actions/run'] = (_) => {'command_id': 5, 'status': 'pending', 'label': 'Open Google Chrome'};
-    server.routes['GET /commands/5/result'] = (_) => {'command_id': 5, 'status': 'completed', 'output': 'Opened Google Chrome'};
+  }
 
-    await t.pumpWidget(const MaterialApp(home: AppsScreen()));
+  testWidgets('apps: the real list from the PC is searchable and filterable', (t) async {
+    wide(t);
+    server.routes['GET /devices/1/applications'] = (_) => listOf(apps);
+    server.routes['GET /devices/1/applications/running'] = (_) => {'observed_at': null, 'running': []};
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.text('Google Chrome'), findsOneWidget, reason: 'duplicates are listed once');
-    expect(find.text('Search 3 apps'), findsOneWidget);
-
-    await t.enterText(find.byType(TextField), 'goo');
+    expect(find.text('Visual Studio Code'), findsOneWidget);
+    expect(find.text('1.95 · Microsoft · Development'), findsOneWidget);
+    expect(find.textContaining('3 apps · updated'), findsOneWidget);
+    expect(server.calls.where((c) => c.contains('discover')), isEmpty, reason: 'a fresh list is not discovered again');
+    await t.enterText(find.byType(TextField), 'micro');
     await t.pump();
-    expect(find.text('Zoom'), findsNothing);
-    expect(find.text('Google Chrome'), findsOneWidget);
-
-    await t.tap(find.text('Open'));
-    await t.pump(const Duration(seconds: 2)); // the screen polls once a second for the PC's answer
-    await t.pump(const Duration(milliseconds: 100));
-    expect(server.calls, containsAllInOrder(['POST /actions/run', 'GET /commands/5/result']));
-    expect(server.bodies.firstWhere((b) => b['action'] == 'app_open')['params'], {'name': 'Google Chrome'});
-    expect(find.text('Opened Google Chrome on your PC'), findsOneWidget);
-    await t.pumpAndSettle(const Duration(seconds: 6)); // let the snackbar finish
+    expect(find.text('Notepad'), findsNothing);
+    expect(find.text('Visual Studio Code'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'zzz');
+    await t.pump();
+    expect(find.text('No apps match "zzz".'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '');
+    await t.pump();
+    await t.dragUntilVisible(find.widgetWithText(ChoiceChip, 'Communication'), find.byType(ListView).first, const Offset(-80, 0));
+    await t.ensureVisible(find.widgetWithText(ChoiceChip, 'Communication'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(ChoiceChip, 'Communication'));
+    await t.pump();
+    expect(find.text('Zoom'), findsOneWidget);
+    expect(find.text('Notepad'), findsNothing);
   });
 
-  testWidgets('apps: a PC that has not sent its app list gets a helpful message', (t) async {
-    server.routes['GET /devices/1/inventory'] = (_) => (404, {'detail': 'No inventory recorded for this device yet'});
-    await t.pumpWidget(const MaterialApp(home: AppsScreen()));
+  testWidgets('apps: a PC never scanned is asked to find its apps, and the list appears', (t) async {
+    wide(t);
+    var discovered = false;
+    server.routes['GET /devices/1/applications'] = (_) => discovered ? listOf(apps) : listOf([], status: 'never');
+    server.routes['GET /devices/1/applications/running'] = (_) => {'observed_at': null, 'running': []};
+    server.routes['POST /devices/1/applications/discover'] = (_) => {'command_id': 9, 'status': 'pending'};
+    server.routes['GET /commands/9/result'] = (_) {
+      discovered = true;
+      return {'status': 'completed', 'output': jsonEncode({'ok': true, 'count': 3})};
+    };
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.textContaining('Finding the apps installed on your PC'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.textContaining('has not sent its app list yet'), findsOneWidget);
+    expect(server.calls, contains('POST /devices/1/applications/discover'));
+    expect(find.text('Zoom'), findsOneWidget);
   });
 
-  testWidgets('apps: running list asks for approval inline, then closes the chosen window by id', (t) async {
-    t.view.physicalSize = const Size(412, 900);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.reset);
-    server.routes['GET /devices/1/inventory'] = (_) => {'installed_applications': ['Zoom']};
-    var asked = 0;
-    server.routes['POST /actions/run'] = (o) {
-      final action = (o.data as Map)['action'];
-      if (action == 'apps_running') return {'command_id': 7, 'status': asked == 0 ? 'awaiting_permission' : 'pending', 'label': 'List running apps'};
-      return {'command_id': 8, 'status': 'pending', 'label': 'Close app'};
-    };
-    server.routes['GET /permissions/requests/pending'] = (_) => [{'id': 21, 'command_id': 7, 'category': 'system', 'risk_level': 'safe'}];
-    server.routes['POST /permissions/requests/21/respond'] = (_) {
-      asked++;
-      return {'status': 'allowed_once'};
-    };
-    server.routes['GET /commands/7/result'] = (_) => {'status': 'completed', 'output': 'chrome|Gmail|4821\nApplicationFrameHost|Calculator|2292'};
-    server.routes['GET /commands/8/result'] = (_) => {'status': 'completed', 'output': 'Closed ApplicationFrameHost'};
+  testWidgets('apps: offline PC shows the saved list and says so; never-loaded offline says what to do', (t) async {
+    wide(t);
+    server.routes['GET /devices/1/applications'] = (_) => listOf(apps, online: false);
+    server.routes['GET /devices/1/applications/running'] = (_) => {'observed_at': null, 'running': []};
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.textContaining('Your PC is offline — showing the list from'), findsOneWidget);
+    expect(find.text('Notepad'), findsOneWidget);
 
-    await t.pumpWidget(const MaterialApp(home: AppsScreen()));
+    server.routes['GET /devices/1/applications'] = (_) => listOf([], online: false, status: 'never');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.textContaining('Your PC is offline, and its app list has not been loaded before'), findsOneWidget);
+    expect(find.textContaining('has not sent its app list'), findsNothing);
+  });
+
+  testWidgets('apps: a failed refresh keeps the list and shows the real error', (t) async {
+    wide(t);
+    server.routes['GET /devices/1/applications'] = (_) => listOf(apps, status: 'failed', error: 'Get-StartApps timed out');
+    server.routes['GET /devices/1/applications/running'] = (_) => {'observed_at': null, 'running': []};
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.textContaining('Refresh failed: Get-StartApps timed out'), findsOneWidget);
+    expect(find.text('Zoom'), findsOneWidget);
+  });
+
+  testWidgets('apps: unpaired phone is told to pair', (t) async {
+    SharedPreferences.setMockInitialValues({'access_token': 't'});
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.textContaining('No PC is paired yet'), findsOneWidget);
+  });
+
+  testWidgets('apps: details open the app on the PC and report the checked result', (t) async {
+    wide(t);
+    server.routes['GET /devices/1/applications'] = (_) => listOf(apps);
+    server.routes['GET /devices/1/applications/running'] = (_) => {'observed_at': null, 'running': []};
+    server.routes['GET /devices/1/applications/${'b' * 16}'] = (_) => {...apps[1], 'running': [], 'running_observed_at': null};
+    server.routes['POST /devices/1/applications/${'b' * 16}/launch'] = (_) => {'command_id': 11, 'status': 'pending'};
+    server.routes['GET /commands/11/result'] = (_) => {'status': 'completed', 'output': jsonEncode({'ok': true, 'verified': true, 'app': {'name': 'Notepad'}})};
+    server.routes['POST /devices/1/applications/running'] = (_) => {'command_id': 12, 'status': 'pending'};
+    server.routes['GET /commands/12/result'] = (_) => {'status': 'completed', 'output': jsonEncode({'ok': true, 'running': []})};
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    await t.tap(find.text('Notepad'));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.text('Productivity'), findsOneWidget);
+    await t.tap(find.text('Open'));
+    await t.pump(const Duration(seconds: 2));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.text('Opened Notepad (checked on the PC).'), findsOneWidget);
+    expect(server.bodies.firstWhere((b) => b.containsKey('new_instance')), {'new_instance': false});
+    await t.pumpAndSettle(const Duration(seconds: 6));
+  });
+
+  testWidgets('apps: running windows are listed separately and minimize targets the exact window', (t) async {
+    wide(t);
+    server.routes['GET /devices/1/applications'] = (_) => listOf(apps);
+    server.routes['GET /devices/1/applications/running'] = (_) => {'observed_at': null, 'running': []};
+    final running = [
+      {'name': 'Visual Studio Code', 'app_id': 'a' * 16, 'active': true, 'window_count': 2, 'windows': [
+        {'hwnd': 101, 'pid': 40, 'title': 'main.dart - mobile', 'state': 'normal', 'active': true},
+        {'hwnd': 102, 'pid': 40, 'title': 'chat.py - backend', 'state': 'maximized', 'active': false}]},
+    ];
+    server.routes['POST /devices/1/applications/running'] = (_) => {'command_id': 20, 'status': 'pending'};
+    server.routes['GET /commands/20/result'] = (_) => {'status': 'completed', 'output': jsonEncode({'ok': true, 'running': running, 'observed_at': now})};
+    server.routes['POST /devices/1/applications/windows/action'] = (_) => {'command_id': 21, 'status': 'pending'};
+    server.routes['GET /commands/21/result'] = (_) => {'status': 'completed', 'output': jsonEncode({'ok': true, 'verified': true, 'window': {'state': 'minimized'}})};
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     await t.tap(find.text('Running now'));
-    await t.pump(const Duration(milliseconds: 400));
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Allow this task?'), findsOneWidget);
-    await t.tap(find.text('Allow once'));
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.text('main.dart - mobile'), findsOneWidget);
+    expect(find.text('chat.py - backend'), findsOneWidget);
+    expect(find.byTooltip('Restore'), findsOneWidget); // the maximized one offers Restore
+    await t.tap(find.byTooltip('Minimize').first);
     await t.pump(const Duration(seconds: 2));
     await t.pump(const Duration(milliseconds: 200));
-    expect(server.bodies.any((b) => b['decision'] == 'allow_once'), isTrue);
-    expect(find.text('Gmail'), findsOneWidget);
-    expect(find.text('Calculator'), findsOneWidget);
-
-    // close Calculator: confirm, then the PC is told the exact process id
-    await t.tap(find.byTooltip('Close').last);
-    await t.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.text('Close this app?'), findsOneWidget);
-    await t.tap(find.text('Close app'));
-    await t.pump(const Duration(seconds: 2));
-    await t.pump(const Duration(milliseconds: 200));
-    expect(server.bodies.firstWhere((b) => b['action'] == 'app_close')['params'], {'pid': '2292'});
+    expect(server.bodies.firstWhere((b) => b['action'] == 'minimize'), {'hwnd': 101, 'pid': 40, 'action': 'minimize', 'title': 'main.dart - mobile'});
+    expect(find.text('Done (checked on the PC).'), findsOneWidget);
     await t.pumpAndSettle(const Duration(seconds: 6));
   });
 }

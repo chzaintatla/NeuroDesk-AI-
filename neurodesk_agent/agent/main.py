@@ -7,6 +7,7 @@ import json
 import subprocess
 from datetime import datetime
 import requests
+from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from typing import Optional, List
@@ -629,6 +630,23 @@ class BrowserOpRequest(BaseModel):
     command_id: Optional[int] = None
     backend_url: Optional[str] = None
     token: Optional[str] = None
+
+
+class AppOpRequest(BaseModel):
+    op: str
+    args: dict = {}
+
+
+@app.post("/apps/op")
+async def apps_op(req: AppOpRequest):
+    """Installed apps, running apps, opening an app from the inventory, and arranging one of its windows
+    (agent/services/app_inventory.py). Never runs a path or command sent from outside."""
+    from agent.services import app_inventory
+    if req.op not in ("installed", "running", "launch", "open_with", "window"):
+        raise HTTPException(status_code=400, detail="Unknown apps operation")
+    if req.op in ("launch", "open_with", "window") and stop_control.is_stopped():
+        return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    return await run_in_threadpool(app_inventory.run, req.op, req.args or {})
 
 
 @app.post("/browser/op")

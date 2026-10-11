@@ -20,14 +20,14 @@ def uninstall_app(name: str) -> dict:
 
 
 def list_installed() -> dict:
-    result = _powershell('winget list --accept-source-agreements')
-    if result.get("status") != "success":
-        # winget failing (no internet, not installed, source unavailable, ...)
-        # prints its error to stdout, not stderr — without this check that
-        # error text gets parsed as if each line were an installed app name.
-        return {"apps": [], "error": result.get("stdout") or result.get("stderr") or "winget failed"}
-    apps = [line.strip() for line in result.get("stdout", "").splitlines() if line.strip()]
-    return {"apps": apps[:50]}
+    """Names of the installed apps (Start menu + uninstall registry, see agent/services/app_inventory.py). The old
+    `winget list` text was parsed line by line, so its header rows showed up as "apps" and only 50 were kept."""
+    from agent.services.app_inventory import get_installed_applications
+    try:
+        apps = get_installed_applications()["applications"]
+    except Exception as exc:  # discovery must never break the system snapshot
+        return {"apps": [], "error": str(exc)}
+    return {"apps": [a["name"] for a in apps]}
 
 
 def is_running(name: str) -> dict:

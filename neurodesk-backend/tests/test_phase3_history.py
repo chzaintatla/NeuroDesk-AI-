@@ -15,7 +15,7 @@ def test_migrations_applied():
     assert "client_message_id" in {c["name"] for c in insp.get_columns("messages")}
     assert "expires_at" in {c["name"] for c in insp.get_columns("permission_requests")}
     with engine.connect() as c:
-        assert c.exec_driver_sql("select version_num from alembic_version").scalar() == "0005"
+        assert c.exec_driver_sql("select version_num from alembic_version").scalar() == "0006"
 
 
 def test_resent_message_runs_once(client, auth, device):

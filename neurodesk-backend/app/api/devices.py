@@ -136,10 +136,13 @@ def submit_inventory(
     db.commit()
     db.refresh(row)
 
-    db.query(InstalledApplication).filter(InstalledApplication.device_id == id).delete()
-    for name in inventory.installed_applications[:500]:
-        db.add(InstalledApplication(device_id=id, name=name))
-    db.commit()
+    # The app list itself comes from the agent's app discovery (POST /devices/{id}/applications/discover), with
+    # versions, publishers and how to open each app; this older snapshot only has names, so it never replaces it.
+    if not db.query(InstalledApplication).filter(InstalledApplication.device_id == id, InstalledApplication.app_id.isnot(None)).first():
+        db.query(InstalledApplication).filter(InstalledApplication.device_id == id).delete()
+        for name in inventory.installed_applications[:500]:
+            db.add(InstalledApplication(device_id=id, name=name))
+        db.commit()
 
     return _inventory_to_out(row, inventory.installed_applications)
 

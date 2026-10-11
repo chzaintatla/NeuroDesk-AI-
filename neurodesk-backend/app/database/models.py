@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from app.database.db import Base
@@ -271,14 +271,35 @@ class SystemInventory(Base):
     disk_total_gb = Column(String, nullable=True)
     terminals = Column(Text, nullable=True)  # JSON list, e.g. ["cmd","powershell","pwsh"]
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    # the app list (rows in installed_applications) and the last look at running apps
+    apps_status = Column(String, nullable=True)        # ready | refreshing | failed (none yet: no row / null)
+    apps_refreshed_at = Column(DateTime, nullable=True)
+    apps_error = Column(Text, nullable=True)
+    apps_command_id = Column(Integer, nullable=True)   # the discovery in progress, so a second tap does not start another
+    running_json = Column(Text, nullable=True)
+    running_at = Column(DateTime, nullable=True)
 
 
 class InstalledApplication(Base):
+    """An app installed on a PC, as the agent found it (Start menu + uninstall registry). Only what is needed to show
+    and open it: no environment, credentials or files."""
     __tablename__ = "installed_applications"
     id = Column(Integer, primary_key=True, index=True)
     device_id = Column(Integer, ForeignKey("devices.id"))
     name = Column(String)
     discovered_at = Column(DateTime, default=datetime.utcnow)
+    app_id = Column(String(32), nullable=True, index=True)   # stable id from the agent (not a list position)
+    publisher = Column(String, nullable=True)
+    version = Column(String, nullable=True)
+    install_date = Column(String, nullable=True)
+    install_location = Column(Text, nullable=True)
+    app_type = Column(String, nullable=True)        # desktop | packaged
+    scope = Column(String, nullable=True)           # user | machine
+    source = Column(String, nullable=True)          # start_menu | registry | start_menu+registry
+    category = Column(String, nullable=True)
+    launchable = Column(Boolean, default=False)
+    details = Column(Text, nullable=True)           # JSON: capabilities, adapter, limitations, duplicate_name, launch kind
+    last_launched_at = Column(DateTime, nullable=True)
 
 
 class AuditLog(Base):

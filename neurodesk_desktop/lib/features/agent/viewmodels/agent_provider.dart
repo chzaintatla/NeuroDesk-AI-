@@ -219,6 +219,11 @@ class AgentNotifier extends Notifier<AgentState> {
       await _runBrowserOp(commandId, plan);
       return;
     }
+    // Apps on this PC: the app list, open windows, opening an app from the list, arranging a window.
+    if (agentType == 'app_op') {
+      await _runAppOp(commandId, plan);
+      return;
+    }
 
     final Map<String, dynamic> commandPayload;
     switch (agentType) {
@@ -413,6 +418,18 @@ class AgentNotifier extends Notifier<AgentState> {
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
       await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started. Start it from Settings → Agent.', 'detail': '$e'}));
+    }
+  }
+
+  Future<void> _runAppOp(int commandId, Map<String, dynamic> plan) async {
+    try {
+      final res = await _postAgent('/apps/op',
+              headers: {'Content-Type': 'application/json'}, body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}}))
+          .timeout(const Duration(minutes: 2));
+      final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
+      await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
+    } catch (e) {
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started.', 'detail': '$e'}));
     }
   }
 

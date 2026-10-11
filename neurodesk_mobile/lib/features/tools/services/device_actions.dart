@@ -66,6 +66,20 @@ Future<ActionOutcome> runActionAndWait(
   }
 }
 
+/// Follows a task the server already created (e.g. from the Applications endpoints): asks for approval inline if
+/// needed, then waits for the PC's real answer.
+Future<ActionOutcome> followCommand(BuildContext context, int commandId, String status, String label,
+    {Duration timeout = const Duration(seconds: 90)}) async {
+  if (status == 'denied') return const ActionOutcome(false, 'denied', '', 'Blocked by your permission settings.');
+  if (status == 'awaiting_permission') {
+    if (!context.mounted) return const ActionOutcome(false, 'timeout', '', 'Cancelled.');
+    final allowed = await _askApproval(context, commandId, label);
+    if (allowed == null) return const ActionOutcome(false, 'timeout', '', 'Could not find the approval request.');
+    if (!allowed) return const ActionOutcome(false, 'denied', '', 'You denied this task.');
+  }
+  return _waitForResult(commandId, timeout);
+}
+
 Future<ActionOutcome> _waitForResult(int commandId, Duration timeout) async {
   final end = DateTime.now().add(timeout);
   while (DateTime.now().isBefore(end)) {
