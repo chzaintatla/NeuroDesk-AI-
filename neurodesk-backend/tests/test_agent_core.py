@@ -70,7 +70,9 @@ SAMPLES = {
     "file.search": {"query": "cv.pdf"}, "file.send": {"path": r"F:\a.txt"}, "folder.find": {"query": "fyp"}, "folder.zip": {"path": r"F:\Fyp"},
     "file.list_drives": {}, "file.details": {"path": r"F:\Fyp"}, "archive.extract": {"path": r"F:\a.zip"}, "archive.verify": {"path": r"F:\a.zip"},
     "project.run": {"kind": "run", "folder": r"F:\Fyp\neurodesk-backend"}, "terminal.open": {"folder": r"F:\Fyp"},
-    "terminal.execute": {"command": "git status"}, "browser.open": {"url": "youtube.com", "browser": "chrome", "profile": "Default"},
+    "terminal.execute": {"command": "git status"}, "terminal.discover": {}, "terminal.list_sessions": {},
+    "terminal.run": {"command": "python --version"}, "system.get_installed_software": {}, "software.find": {"name": "AnyDesk"},
+    "software.check_installed": {"name": "Git"}, "windows_service.get_status": {"name": "Spooler"}, "browser.open": {"url": "youtube.com", "browser": "chrome", "profile": "Default"},
     "browser.search": {"query": "flutter", "site": "youtube", "browser": "edge", "profile": "Default"},
     "browser.list_profiles": {"browser": "chrome"}, "email.compose": {"to": "a@b.com", "subject": "Hi", "browser": "chrome", "profile": "Default"},
     "email.send": {"to": "a@b.com", "subject": "Hi", "body": "Body", "browser": "chrome", "profile": "Default"},
@@ -96,7 +98,7 @@ def test_every_tool_builds_a_plan():
     for name, args in {**SAMPLES, **BROWSER_SESSION_SAMPLES}.items():
         label, plan = registry.build(name, args, {"browser_install_id": "i1"} if name in BROWSER_SESSION_SAMPLES else None)
         assert label and plan["registry_tool"] == name and plan["registry_risk"] in registry.RISK_ORDER
-        assert plan.get("powershell_command") or plan.get("agent_type") in ("media_action", "file_send", "file_fetch", "file_op", "browser_op"), name
+        assert plan.get("powershell_command") or plan.get("agent_type") in ("media_action", "file_send", "file_fetch", "file_op", "browser_op", "terminal_op", "app_op"), name
 
 
 def test_values_never_become_code():
@@ -440,3 +442,16 @@ def test_chat_needs_sign_in_and_is_saved(client, auth, monkeypatch):
     assert r.json()["output_text"] == "Hello!"
     texts = [m["content"] for m in client.get(f"/conversations/{conv}/messages", headers=auth).json()["messages"]]
     assert texts == ["hi", "Hello!"]
+
+
+
+def test_terminal_run_is_judged_by_what_it_does():
+    _, low = registry.build("terminal.run", {"command": "python --version"})
+    assert low["op"] == "run_once" and low["action"] == "read" and not low.get("ask_first")
+    _, high = registry.build("terminal.run", {"command": "Stop-Service Spooler", "shell": "powershell"})
+    assert high["ask_first"] and high["command_risk"] == "high"
+    with pytest.raises(ToolError) as e:
+        registry.build("terminal.run", {"command": "Set-MpPreference -DisableRealtimeMonitoring $true"})
+    assert e.value.code == "BLOCKED"
+    with pytest.raises(ToolError):
+        registry.build("terminal.run", {"command": "dir", "shell": "bash"})

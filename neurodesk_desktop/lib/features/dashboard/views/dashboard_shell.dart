@@ -22,6 +22,7 @@ const _nav = <(String, String, String?)>[
   ('Applications', 'assets/images/apps.svg', '/apps'),
   ('Browser Automation', 'assets/images/automation.svg', '/browser'),
   ('Email Assistant', 'assets/images/email.svg', '/email'),
+  ('Terminal', 'assets/images/advanced.svg', '/terminal'),
   ('System Control', 'assets/images/agent.svg', '/system'),
   ('LEARNING & MEMORY', '', null),
   ('Neuro Memory', 'assets/images/memory.svg', '/memory'),

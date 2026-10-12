@@ -632,6 +632,86 @@ class BrowserOpRequest(BaseModel):
     token: Optional[str] = None
 
 
+class TerminalOpRequest(BaseModel):
+    op: str
+    args: dict = {}
+    command_id: Optional[int] = None
+    backend_url: Optional[str] = None
+    token: Optional[str] = None
+
+
+_TERMINAL_OPS = {"discover", "list", "create", "execute", "output", "cancel", "close", "input", "run_once", "elevated",
+                 "sw_find", "sw_details", "sw_check", "sw_install", "sw_uninstall", "sw_validate", "svc_status", "svc_action"}
+
+
+@app.post("/terminal/op")
+async def terminal_op(req: TerminalOpRequest):
+    """Terminals (agent/services/terminal.py), software (software.py) and Windows services. Commands come only from
+    a NeuroDesk task the user asked for (the server checked and, where needed, the user approved it)."""
+    from agent.services import software as sw, terminal as term
+    if req.op not in _TERMINAL_OPS:
+        raise HTTPException(status_code=400, detail="Unknown terminal operation")
+    changing = req.op in ("execute", "run_once", "elevated", "sw_install", "sw_uninstall", "svc_action", "input", "create")
+    if changing and stop_control.is_stopped():
+        return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    a = req.args or {}
+    run = {"backend": (req.backend_url or "").rstrip("/"), "token": req.token, "command_id": req.command_id}
+    last = {"t": 0.0}
+
+    def progress(r: dict):
+        # live output for the chat: the newest lines, at most every 2 seconds (the full output comes with the result)
+        if _time.time() - last["t"] < 2:
+            return
+        last["t"] = _time.time()
+        lines = [l for l in (r.get("stdout", "") + "\n" + r.get("stderr", "")).split("\n") if l.strip()][-3:]
+        if lines:
+            _backend(run, "POST", f"/commands/{req.command_id}/progress", {"text": " | ".join(lines)[:300]}, timeout=5)
+
+    def call():
+        k = a.get("type") or a.get("kind") or "powershell"
+        if req.op == "discover":
+            return term.discover()
+        if req.op == "list":
+            return term.list_sessions()
+        if req.op == "create":
+            return term.create_session(k, a.get("cwd"))
+        if req.op == "execute":
+            t = int(a.get("timeout") or 600)
+            return term.execute(a.get("session_id"), a.get("command") or "", t, wait=t + 5, on_output=progress)
+        if req.op == "output":
+            return term.output(a.get("session_id"), int(a.get("since") or 0))
+        if req.op == "cancel":
+            return term.cancel(a.get("session_id"))
+        if req.op == "close":
+            return term.close_session(a.get("session_id"))
+        if req.op == "input":
+            return term.send_input(a.get("session_id"), str(a.get("text") or ""))
+        if req.op == "run_once":
+            return term.run_once(k, a.get("command") or "", a.get("cwd"), int(a.get("timeout") or 120), on_output=progress)
+        if req.op == "elevated":
+            return term.run_elevated(k, a.get("command") or "", a.get("cwd"), int(a.get("timeout") or 600))
+        if req.op == "sw_find":
+            return sw.find(a.get("name") or "")
+        if req.op == "sw_details":
+            return {"ok": True, **sw.details(a.get("id") or "")}
+        if req.op == "sw_check":
+            return sw.check_installed(a.get("id"), a.get("name"))
+        if req.op == "sw_install":
+            return sw.install(a.get("id") or "", a.get("scope"), bool(a.get("upgrade")), on_output=progress)
+        if req.op == "sw_uninstall":
+            return sw.uninstall(a.get("id") or "", on_output=progress)
+        if req.op == "sw_validate":
+            return sw.validate_installer(a.get("path") or "", a.get("sha256"))
+        if req.op == "svc_status":
+            return sw.service_status(a.get("name") or "")
+        return sw.service_action(a.get("name") or "", a.get("action") or "")
+
+    try:
+        return await run_in_threadpool(call)
+    except (term.TerminalError, sw.SoftwareError) as exc:
+        return {"ok": False, "code": exc.code, "error": exc.message}
+
+
 class AppOpRequest(BaseModel):
     op: str
     args: dict = {}

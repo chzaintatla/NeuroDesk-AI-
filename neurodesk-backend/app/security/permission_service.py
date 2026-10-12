@@ -35,6 +35,7 @@ _TOOL_TO_CATEGORY = {
     "browser": "browser",
     "email": "email",
     "powershell": "terminal",
+    "terminal": "terminal",     # terminal sessions, software installs, services (app/services/terminal_chat.py)
     "general": "terminal",
     "system": "system",
     "gui": "system",  # raw keyboard/mouse control — same category as other device-level actions
@@ -77,7 +78,9 @@ _ACTION_RISK = {
         "send": "dangerous", "compose": "sensitive",
     },
     "terminal": {
+        "read": "safe", "list": "safe", "session": "safe",
         "run": "sensitive", "execute": "sensitive",
+        "install": "dangerous", "uninstall": "dangerous", "service": "dangerous", "elevate": "dangerous",
     },
     "system": {
         "info": "safe", "processes": "safe",

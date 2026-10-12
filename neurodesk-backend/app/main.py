@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
+from app.api import terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -71,6 +71,7 @@ app.include_router(avatar.router)
 app.include_router(preferences.router)
 app.include_router(email_accounts.router)
 app.include_router(applications.router)
+app.include_router(terminal.router)
 
 
 def _authenticate_ws(token: Optional[str], device_id: int, device_token: Optional[str] = None) -> bool:

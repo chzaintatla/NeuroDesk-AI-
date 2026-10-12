@@ -139,6 +139,12 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
         return coded
 
     # Email: the Gmail accounts open in the user's browsers (or Google sign-in); see app/services/email_chat.py
+    # Terminals, software installs and Windows services (app/services/terminal_chat.py)
+    from app.services import terminal_chat
+    termed = await terminal_chat.handle(db, user, device_id, text, conv, source or "mobile")
+    if termed is not None:
+        return termed
+
     emailed = await email_chat.handle(db, user, device_id, text, conv, source or "mobile")
     if emailed is not None:
         return emailed
@@ -404,7 +410,7 @@ async def update_command_status(
         await finish_in_conversation(db, command, update.status, update.output)
 
     shown_output = update.output
-    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or "")             or '"agent_type": "file_op"' in (command.execution_plan or "")             or '"agent_type": "browser_op"' in (command.execution_plan or "") or '"agent_type": "app_op"' in (command.execution_plan or ""):
+    if '"agent_type": "browser_mail"' in (command.execution_plan or "") or '"agent_type": "dev_app"' in (command.execution_plan or "")             or '"agent_type": "file_op"' in (command.execution_plan or "")             or '"agent_type": "browser_op"' in (command.execution_plan or "") or '"agent_type": "app_op"' in (command.execution_plan or "") or '"agent_type": "terminal_op"' in (command.execution_plan or ""):
         # raw email data from the browser: the chat gets the summary / draft built from it, not the JSON
         try:
             parsed = json.loads(update.output or "{}")

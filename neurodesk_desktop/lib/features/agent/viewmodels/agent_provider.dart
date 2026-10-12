@@ -220,6 +220,12 @@ class AgentNotifier extends Notifier<AgentState> {
       return;
     }
     // Apps on this PC: the app list, open windows, opening an app from the list, arranging a window.
+    // Terminals, software installs and Windows services: the Python agent's terminal sessions (live output goes to the
+    // server as progress while a command runs).
+    if (agentType == 'terminal_op') {
+      await _runTerminalOp(commandId, plan);
+      return;
+    }
     if (agentType == 'app_op') {
       await _runAppOp(commandId, plan);
       return;
@@ -418,6 +424,20 @@ class AgentNotifier extends Notifier<AgentState> {
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
       await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started. Start it from Settings → Agent.', 'detail': '$e'}));
+    }
+  }
+
+  Future<void> _runTerminalOp(int commandId, Map<String, dynamic> plan) async {
+    try {
+      final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
+      final res = await _postAgent('/terminal/op',
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}, 'command_id': commandId, 'backend_url': _baseUrl, 'token': token}))
+          .timeout(const Duration(minutes: 65));
+      final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
+      await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
+    } catch (e) {
+      await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started.', 'detail': '$e'}));
     }
   }
 

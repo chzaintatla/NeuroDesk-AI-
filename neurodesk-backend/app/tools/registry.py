@@ -528,6 +528,43 @@ def _search_args(a):
     return {"engine": engine, "query": _need(a, "query", "what to search for")[:300], "max": mx}
 
 
+# ------------------------------------------------------------------ terminals, software, services (the agent's terminal sessions)
+
+_SHELL_KINDS = ("powershell", "pwsh", "cmd")
+
+
+def _top(op: str, action: str, make_args, label, kind: str):
+    def build(args, ctx):
+        a = make_args(args, ctx)
+        return label(a), {"agent_type": "terminal_op", "tool": "terminal", "action": action, "op": op, "args": a, "target": label(a),
+                          "purpose": {"kind": kind}}
+    return build
+
+
+def _terminal_run(args, ctx):
+    from app.security.command_risk import analyze
+    cmd = _need(args, "command", "command to run", 4000)
+    if _CTRL.search(cmd):
+        raise ToolError("INVALID_ARGUMENTS", "That command has characters that are not allowed.")
+    shell = (_s(args, "shell") or "powershell").lower()
+    if shell not in _SHELL_KINDS:
+        raise ToolError("INVALID_ARGUMENTS", "shell must be powershell, pwsh or cmd.")
+    risk = analyze(cmd)
+    if risk.level == "blocked":
+        raise ToolError("BLOCKED", "NeuroDesk will not run that: it " + risk.reasons[0] + ".")
+    folder = _s(args, "folder") or _where(ctx)
+    a = {"type": shell, "command": cmd, "timeout": 600, **({"cwd": abs_path(folder, ctx)} if folder else {})}
+    plan = {"agent_type": "terminal_op", "tool": "terminal", "action": risk.permission_action, "op": "run_once", "args": a, "target": cmd[:200],
+            "purpose": {"kind": "run", "n": None, "risk": risk.level}, "command_risk": risk.level}
+    if risk.confirm_in_chat:
+        plan["ask_first"] = True  # high / critical: always asked, whatever the permission mode
+    return f"Run in {shell}: {cmd[:80]}", plan
+
+
+def _pkg_name(args, ctx):
+    return {"name": _need(args, "name", "software name", 100)}
+
+
 _T = [
     # applications and windows
     Tool("app.open", "Open an app, or bring it to the front if it is already open (checks its window appears).",
@@ -603,6 +640,22 @@ _T = [
     Tool("terminal.open", "Open a visible PowerShell window in a folder.", {"folder": "folder (defaults to the one in use)"}, "safe", _terminal_open),
     Tool("terminal.execute", "Run a PowerShell command the user explicitly asked for and capture its output. Only when no other tool fits. Always needs approval.",
          {"command": "*the PowerShell command", "folder": "folder to run it in"}, "dangerous", _terminal_execute),
+    Tool("terminal.discover", "List the terminals installed on the PC (Windows PowerShell, PowerShell 7, Command Prompt) with their versions.", {}, "safe",
+         _top("discover", "list", lambda a, c: {}, lambda a: "Find the terminals on this PC", "discover")),
+    Tool("terminal.list_sessions", "List NeuroDesk's open terminal sessions on the PC.", {}, "safe",
+         _top("list", "list", lambda a, c: {}, lambda a: "Show the terminal sessions", "list")),
+    Tool("terminal.run", "Run one command in a fresh PowerShell / PowerShell 7 / cmd process and return its real output and exit code. "
+                         "Risk is judged from the command; high-risk commands are always confirmed first; security-weakening ones are refused.",
+         {"command": "*the command", "shell": "powershell|pwsh|cmd", "folder": "folder to run it in"}, "sensitive", _terminal_run),
+    Tool("system.get_installed_software", "List the apps installed on the PC (Start menu and installed programs).", {}, "safe",
+         lambda a, c: ("Find the apps installed on this PC", {"agent_type": "app_op", "tool": "application", "action": "list", "op": "installed", "args": {},
+                                                              "target": "installed apps", "purpose": {"kind": "installed"}})),
+    Tool("software.find", "Find a software package in the Windows Package Manager (winget): exact id, publisher, installer address and checksum.",
+         {"name": "*software name"}, "safe", _top("sw_find", "read", _pkg_name, lambda a: f"Find {a['name']} in the Windows Package Manager", "sw_find")),
+    Tool("software.check_installed", "Check whether software is installed (winget's installed list and the PC's app list).",
+         {"name": "*software name"}, "safe", _top("sw_check", "read", _pkg_name, lambda a: f"Check whether {a['name']} is installed", "sw_check")),
+    Tool("windows_service.get_status", "Show a Windows service's state and start mode.", {"name": "*service name"}, "safe",
+         _top("svc_status", "read", lambda a, c: {"name": _need(a, "name", "service name", 80)}, lambda a: f"Check the {a['name']} service", "svc_status")),
     # browser
     Tool("browser.open", "Open the browser (optionally at a website) in the chosen browser profile.", {"url": "website address", "browser": "chrome|edge|firefox|brave", "profile": "profile name"},
          "safe", _browser_open, needs_browser=True),

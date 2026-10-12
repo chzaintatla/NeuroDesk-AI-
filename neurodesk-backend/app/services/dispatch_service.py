@@ -219,6 +219,9 @@ async def finish_in_conversation(db: Session, command: Command, status: str, out
 
     try:
         from app.services import app_inventory_service
+        from app.services import terminal_chat
+        if await terminal_chat.on_result(db, command, status, output):
+            return  # a terminal / software / service step: output, reports and confirmations in the chat
         if await app_inventory_service.on_result(db, command, status, output):
             return  # an app step: the stored app list / running apps updated; reported in the chat if it came from there
         if await email_chat.on_result(db, command, status, output):
