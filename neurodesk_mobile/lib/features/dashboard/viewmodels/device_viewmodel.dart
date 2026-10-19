@@ -45,11 +45,15 @@ class DeviceViewModel extends Notifier<AsyncValue<List<DeviceModel>>> {
         final devices = data.map((json) => DeviceModel.fromJson(json)).where((d) => d.status != 'revoked').toList();
         state = AsyncValue.data(devices);
         // Auto-pair with first Windows desktop device found
+        // (unless the PC chosen in My Devices is still paired: that choice is kept)
         if (devices.isNotEmpty) {
-          final desktop = devices.where((d) => d.os == 'Windows').toList();
-          final target = desktop.isNotEmpty ? desktop.first : devices.first;
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setInt('paired_device_id', target.id);
+          final chosen = prefs.getInt('paired_device_id');
+          if (!devices.any((d) => d.id == chosen)) {
+            final desktop = devices.where((d) => d.os == 'Windows').toList();
+            final target = desktop.isNotEmpty ? desktop.first : devices.first;
+            await prefs.setInt('paired_device_id', target.id);
+          }
         }
       } else {
         state = AsyncValue.error('Failed to load devices', StackTrace.current);

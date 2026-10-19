@@ -9,6 +9,7 @@ from app.database.db import SessionLocal
 from app.database.models import Command, PermissionRequest
 from app.services.dispatch_service import finish_in_conversation
 from app.services.event_service import emit_event
+from app.services import permission_audit, permission_events
 
 log = logging.getLogger("neurodesk.sweeper")
 
@@ -23,6 +24,9 @@ async def expire_requests(db, now: datetime) -> list:
     for req in stale:
         req.status = "expired"
         req.resolved_at = now
+        db.commit()
+        permission_audit.record(db, req, "expired", from_status="pending", to_status="expired", detail="nobody answered in time")
+        await permission_events.publish(req, "expired")
         command = db.query(Command).filter(Command.id == req.command_id).first()
         if command is not None and req.category == "external":
             # an app's own prompt (Claude Code): the app sees "expired" and goes on without that action

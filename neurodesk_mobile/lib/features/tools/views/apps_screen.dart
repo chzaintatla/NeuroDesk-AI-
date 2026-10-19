@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
@@ -79,8 +81,15 @@ class AppsScreen extends ConsumerStatefulWidget {
   ConsumerState<AppsScreen> createState() => _AppsScreenState();
 }
 
-class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+class _AppsScreenState extends ConsumerState<AppsScreen> with TaskOriginScreen<AppsScreen> {
+  @override
+  String get originSurface => 'applications';
+  @override
+  String get originRoute => 'tools/applications';
+
+  int _tab = 0; // 0 installed, 1 running now
+  bool _runningChecked = false; // asked the PC this visit (the saved list may be days old)
+  bool _showSystem = false;
   int? _deviceId;
   bool _unpaired = false;
 
@@ -107,16 +116,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
-    _tabs.addListener(() {
-      if (_tabs.index == 1 && _runningAt == null && !_loadingRunning) _refreshRunning();
-    });
     _load(autoRefresh: true);
-  }
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
   }
 
   Future<void> _load({bool autoRefresh = false}) async {
@@ -183,6 +183,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
     if (_deviceId == null) return;
     setState(() {
       _loadingRunning = true;
+      _runningChecked = true;
       _runningError = null;
     });
     final (ok, data, err) = await runAppStep(context, '/devices/$_deviceId/applications/running', {}, tr('See which apps are open on your PC'));
@@ -231,25 +232,65 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
     }
     return m;
   }
+  // Windows plumbing that has a window handle but is not an app the user opened.
+  static const _systemNames = {'applicationframehost', 'textinputhost', 'shellexperiencehost', 'searchhost', 'startmenuexperiencehost', 'systemsettings broker', 'lockapp', 'nvidia share', 'program manager', 'windows input experience'};
+  bool _isSystem(RunningGroup g) => _systemNames.contains(g.name.toLowerCase()) || g.name.toLowerCase().endsWith('host');
+
+  static const _categoryColors = <String, List<Color>>{
+    'Development': NeuroColors.screen,
+    'Browsers': NeuroColors.web,
+    'Communication': NeuroColors.email,
+    'Productivity': NeuroColors.files,
+    'Media': [Color(0xFFA78BFA), Color(0xFF7C3AED)],
+    'Games': NeuroColors.danger,
+    'Utilities': NeuroColors.habits,
+    'System': [Color(0xFF94A3B8), Color(0xFF475569)],
+  };
+  static List<Color> colorsFor(String category) => _categoryColors[category] ?? NeuroColors.apps;
+
+  void _setTab(int t) {
+    setState(() => _tab = t);
+    // always ask the PC on the first visit to this tab, so "checked 6 days ago" is never what is shown
+    if (t == 1 && !_runningChecked && !_loadingRunning) _refreshRunning();
+  }
+
+  String? _launching;
+
+  Future<void> _quickOpen(PcApp a) async {
+    if (_launching != null || _deviceId == null) return;
+    setState(() => _launching = a.id);
+    final (ok, data, err) = await runAppStep(context, '/devices/$_deviceId/applications/${a.id}/launch', {'new_instance': false}, trf('Open {n}', {'n': a.name}));
+    if (!mounted) return;
+    setState(() => _launching = null);
+    if (!ok) {
+      showActionResult(context, err, ok: false, retry: () => _quickOpen(a));
+    } else {
+      showActionResult(context, data['already_running'] == true ? trf('{n} is already open.', {'n': a.name}) : trf('{n} opened', {'n': a.name}));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(tr('Applications')),
-        actions: [
-          if (!_unpaired)
-            IconButton(
-              tooltip: tr('Refresh'),
-              onPressed: _refreshing ? null : () => _tabs.index == 0 ? _refresh() : _refreshRunning(),
-              icon: _refreshing ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
-            ),
-        ],
-        bottom: TabBar(controller: _tabs, tabs: [Tab(text: tr('Installed')), Tab(text: tr('Running now'))]),
-      ),
+    return NeuroScaffold(
+      title: tr('Applications'),
+      leadingTile: const IconTile(icon: Icons.apps_rounded, colors: NeuroColors.apps),
+      actions: [
+        if (!_unpaired)
+          IconButton(
+            tooltip: tr('Refresh'),
+            onPressed: _refreshing || _loadingRunning ? null : () => _tab == 0 ? _refresh() : _refreshRunning(),
+            icon: _refreshing || _loadingRunning ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.refresh_rounded, color: NeuroColors.title(context)),
+          ),
+      ],
       body: _unpaired
           ? _message(tr('No PC is paired yet. Pair your desktop from the Home screen first.'), icon: Icons.link_off)
-          : TabBarView(controller: _tabs, children: [_installedTab(), _runningTab()]),
+          : Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: SegmentedPill<int>(options: const [(0, 'Installed'), (1, 'Running now')], selected: _tab, onChanged: _setTab),
+              ),
+              Expanded(child: IndexedStack(index: _tab, children: [_installedTab(), _runningTab()])),
+            ]),
     );
   }
 
@@ -258,41 +299,55 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 48, color: const Color(0xFFCBD5E1)),
-          const SizedBox(height: 12),
-          Text(text, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight, height: 1.4)),
+          IconTile(icon: icon, colors: NeuroColors.apps, size: 56),
+          const SizedBox(height: 14),
+          Text(text, textAlign: TextAlign.center, style: TextStyle(color: NeuroColors.muted(context), height: 1.4)),
           if (retry != null) ...[
-            const SizedBox(height: 12),
-            OutlinedButton.icon(onPressed: retry, icon: const Icon(Icons.refresh), label: Text(tr(retryLabel))),
+            const SizedBox(height: 14),
+            GradientPillButton(label: retryLabel, icon: Icons.refresh_rounded, height: 44, onTap: retry),
           ],
         ]),
       ),
     );
   }
 
-  /// The line under the search box: where the list came from and how fresh it is.
+  /// The line under the search box: where the list came from and how fresh it is (a slim bar while finding apps).
   Widget _statusLine() {
-    String text;
-    Color color = AppTheme.textLight;
     if (_refreshing) {
-      text = tr('Finding the apps on your PC…');
-    } else if (!_online) {
+      return const Padding(
+        key: Key('apps_status'),
+        padding: EdgeInsets.fromLTRB(24, 2, 24, 6),
+        child: ClipRRect(borderRadius: BorderRadius.all(Radius.circular(2)), child: LinearProgressIndicator(minHeight: 3)),
+      );
+    }
+    String text;
+    Color color = NeuroColors.muted(context);
+    if (!_online) {
       text = _apps.isEmpty ? tr('Your PC is offline.') : trf('Your PC is offline — showing the list from {t}.', {'t': _ago(_refreshedAt)});
-      color = Colors.orange;
+      color = Colors.orange.shade800;
     } else if (_error != null) {
       text = trf('Refresh failed: {e}', {'e': _error}) + (_apps.isNotEmpty ? ' ${tr('Showing the previous list.')}' : '');
-      color = Colors.red;
+      color = const Color(0xFFDC2626);
     } else {
       text = trf('{n} apps · updated {t}', {'n': _apps.length, 't': _ago(_refreshedAt)}) + (_stale ? ' · ${tr('may be out of date')}' : '');
     }
-    return Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 4), child: Text(text, key: const Key('apps_status'), style: TextStyle(color: color, fontSize: 12)));
+    return Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 4), child: Text(text, key: const Key('apps_status'), style: TextStyle(color: color, fontSize: 12)));
   }
 
+  Widget _skeleton() => ListView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+        itemCount: 8,
+        itemBuilder: (_, _) => const _SkeletonRow(),
+      );
+
   Widget _installedTab() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return _skeleton();
     if (_apps.isEmpty) {
       if (_refreshing) {
-        return _message(tr('Finding the apps installed on your PC… This takes a few seconds.'), icon: Icons.manage_search);
+        return Column(children: [
+          _statusLine(),
+          Expanded(child: _message(tr('Finding the apps installed on your PC… This takes a few seconds.'), icon: Icons.manage_search)),
+        ]);
       }
       if (!_online) {
         return _message(tr('Your PC is offline, and its app list has not been loaded before. Turn on the PC and open NeuroDesk on it.'),
@@ -315,20 +370,30 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
       shown.sort((a, b) => (b.lastLaunched ?? '').compareTo(a.lastLaunched ?? ''));
     } else if (_sort == 'running') {
       shown.sort((a, b) => (running.containsKey(b.id) ? 1 : 0) - (running.containsKey(a.id) ? 1 : 0));
+    } else {
+      shown.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
+    // A–Z: a letter header before each new first letter (when sorted by name)
+    String letter(PcApp a) {
+      final c = a.name.isEmpty ? '#' : a.name[0].toUpperCase();
+      return RegExp(r'[A-Z]').hasMatch(c) ? c : '#';
+    }
+
+    final rows = <Object>[];
+    String? prev;
+    for (final a in shown) {
+      if (_sort == 'name' && letter(a) != prev) rows.add(prev = letter(a));
+      rows.add(a);
     }
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        child: Row(children: [
-          Expanded(
-            child: TextField(
-              onChanged: (v) => setState(() => _query = v.trim()),
-              decoration: InputDecoration(hintText: trf('Search {n} apps', {'n': _apps.length}), prefixIcon: const Icon(Icons.search), isDense: true),
-            ),
-          ),
-          PopupMenuButton<String>(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+        child: GlassSearchField(
+          hint: trf('Search {n} apps', {'n': _apps.length}),
+          onChanged: (v) => setState(() => _query = v.trim()),
+          trailing: PopupMenuButton<String>(
             tooltip: tr('Sort'),
-            icon: const Icon(Icons.sort),
+            icon: Icon(Icons.sort_rounded, color: NeuroColors.muted(context)),
             initialValue: _sort,
             onSelected: (v) => setState(() => _sort = v),
             itemBuilder: (_) => [
@@ -337,14 +402,14 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
               PopupMenuItem(value: 'running', child: Text(tr('Running first'))),
             ],
           ),
-        ]),
+        ),
       ),
       _statusLine(),
       SizedBox(
-        height: 44,
+        height: 46,
         child: ListView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           children: [
             for (final f in ['All', 'Running', 'Not running', ...categories])
               Padding(
@@ -359,28 +424,18 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
           onRefresh: _refresh,
           child: shown.isEmpty
               ? ListView(children: [SizedBox(height: 240, child: _message(q.isNotEmpty ? trf('No apps match "{q}".', {'q': _query}) : tr('No apps in this group.')))])
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: shown.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  itemCount: rows.length,
                   itemBuilder: (context, i) {
-                    final a = shown[i];
-                    final n = running[a.id] ?? 0;
-                    final sub = [if (a.version != null) a.version!, if (a.publisher != null) a.publisher!, tr(a.category)].join(' · ');
-                    return ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: AppTheme.primaryBlue.withValues(alpha: 0.1),
-                        child: Text(a.name.isEmpty ? '?' : a.name[0].toUpperCase(), style: const TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.w800)),
-                      ),
-                      title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: n > 0
-                          ? Chip(label: Text(trf('{n} open', {'n': n})), backgroundColor: AppTheme.successGreen.withValues(alpha: 0.12), visualDensity: VisualDensity.compact)
-                          : const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context)
-                          .push(MaterialPageRoute(builder: (_) => AppDetailsScreen(deviceId: _deviceId!, app: a)))
-                          .then((_) => _load()),
-                    );
+                    final r = rows[i];
+                    if (r is String) {
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 10, 0, 6),
+                        child: Text(r, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: NeuroColors.accent(context))),
+                      );
+                    }
+                    return _appRow(r as PcApp, running[r.id] ?? 0);
                   },
                 ),
         ),
@@ -388,70 +443,238 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
     ]);
   }
 
+  Widget _appRow(PcApp a, int open) {
+    final sub = [if (a.version != null) a.version!, if (a.publisher != null) a.publisher!].join(' · ');
+    final colors = colorsFor(a.category);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GlassCard(
+        blur: false,
+        radius: 16,
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AppDetailsScreen(deviceId: _deviceId!, app: a))).then((_) => _load()),
+        child: Row(children: [
+          IconTile(icon: Icons.apps_rounded, colors: colors, size: 42, letter: a.name.isEmpty ? '?' : a.name[0].toUpperCase()),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: NeuroColors.title(context))),
+              const SizedBox(height: 2),
+              Row(children: [
+                if (sub.isNotEmpty) Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: NeuroColors.muted(context)))),
+                if (sub.isNotEmpty) const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: colors.last.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                  child: Text(tr(a.category), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: isDark(context) ? colors.first : colors.last)),
+                ),
+              ]),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          if (open > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(color: const Color(0xFF10B981).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+              child: Text('● ${tr('Running')}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: isDark(context) ? const Color(0xFF34D399) : const Color(0xFF047857))),
+            )
+          else if (a.launchable)
+            GestureDetector(
+              onTap: () => _quickOpen(a),
+              child: Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(15)),
+                child: _launching == a.id
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Text(tr('Open'), style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
   Widget _runningTab() {
     if (_loadingRunning && _running.isEmpty) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const CircularProgressIndicator(), const SizedBox(height: 12), Text(tr('Asking your PC...'), style: const TextStyle(color: AppTheme.textLight))]));
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [const CircularProgressIndicator(), const SizedBox(height: 12), Text(tr('Asking your PC...'), style: TextStyle(color: NeuroColors.muted(context)))]));
     }
     if (_runningError != null && _running.isEmpty) {
       return _message(_runningError!, icon: Icons.desktop_access_disabled_outlined, retry: _refreshRunning);
     }
     if (_runningAt == null) return _message(tr('See which apps are open on your PC.'), retry: _refreshRunning, retryLabel: 'Check now');
+    final shown = _running.where((g) => _showSystem || !_isSystem(g)).toList();
+    final hidden = _running.length - shown.length;
     return RefreshIndicator(
       onRefresh: _refreshRunning,
-      child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text(
-            (_runningError != null ? '${tr('Refresh failed')}: $_runningError · ' : '') +
-                trf('{n} apps with open windows · checked {t}. Apps running only in the background are not shown.', {'n': _running.length, 't': _ago(_runningAt)}),
-            style: TextStyle(color: _runningError != null ? Colors.red : AppTheme.textLight, fontSize: 12),
+      child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+          decoration: BoxDecoration(
+            color: (_runningError != null ? const Color(0xFFDC2626) : const Color(0xFF6366F1)).withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(12),
           ),
+          child: Row(children: [
+            Icon(_runningError != null ? Icons.error_outline : Icons.window_rounded, size: 18, color: _runningError != null ? const Color(0xFFDC2626) : NeuroColors.accent(context)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                (_runningError != null ? '${tr('Refresh failed')}: $_runningError · ' : '') +
+                    trf('{n} apps with open windows · updated {t}', {'n': shown.length, 't': _ago(_runningAt)}),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _runningError != null ? const Color(0xFFDC2626) : NeuroColors.body(context)),
+              ),
+            ),
+            _loadingRunning
+                ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                : IconButton(tooltip: tr('Refresh'), icon: Icon(Icons.refresh_rounded, size: 20, color: NeuroColors.accent(context)), onPressed: _refreshRunning),
+          ]),
         ),
-        if (_running.isEmpty) SizedBox(height: 200, child: _message(tr('No app windows are open on your PC.'))),
-        for (final (i, g) in _running.indexed)
-          FadeSlideIn.stagger(index: i, child: _runningCard(g)),
+        Row(children: [
+          Expanded(child: Text(hidden > 0 && !_showSystem ? trf('{n} system apps hidden', {'n': hidden}) : tr('Apps running only in the background are not shown.'), style: TextStyle(fontSize: 12, color: NeuroColors.muted(context)))),
+          Text(tr('Show system apps'), style: TextStyle(fontSize: 12.5, color: NeuroColors.muted(context))),
+          Switch(value: _showSystem, onChanged: (v) => setState(() => _showSystem = v)),
+        ]),
+        if (shown.isEmpty) SizedBox(height: 200, child: _message(tr('No app windows are open on your PC.'))),
+        for (final (i, g) in shown.indexed)
+          FadeSlideIn.stagger(index: i, step: const Duration(milliseconds: 40), offset: const Offset(0, 12), child: _runningCard(g)),
       ]),
     );
   }
 
-  Widget _runningCard(RunningGroup g) => Card(
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+  Widget _runningCard(RunningGroup g) {
+    final colors = colorsFor(_apps.where((a) => a.id == g.appId).firstOrNull?.category ?? '');
+    final card = Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GlassCard(
+        blur: false,
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 6),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          ListTile(
-            leading: CircleAvatar(
-              backgroundColor: AppTheme.successGreen.withValues(alpha: 0.12),
-              child: const Icon(Icons.window_outlined, color: AppTheme.successGreen, size: 20),
-            ),
-            title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(trf('{n} window(s)', {'n': g.windows.length}) + (g.active ? ' · ${tr('in front')}' : '')),
-          ),
+          Row(children: [
+            IconTile(icon: Icons.window_rounded, colors: colors, size: 42, letter: g.name.isEmpty ? null : g.name[0].toUpperCase()),
+            const SizedBox(width: 12),
+            Expanded(child: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: NeuroColors.title(context)))),
+            _pill(trf('{n} window(s)', {'n': g.windows.length}) + (g.active ? ' · ${tr('in front')}' : ''), const Color(0xFF10B981)),
+          ]),
+          const SizedBox(height: 6),
           for (final w in g.windows) _windowRow(w),
         ]),
+      ),
+    );
+    // swipe left: close every window of the app (each close is still confirmed)
+    return Dismissible(
+      key: ValueKey('run_${g.name}_${g.windows.map((w) => w['hwnd']).join()}'),
+      direction: DismissDirection.endToStart,
+      confirmDismiss: (_) async {
+        for (final w in g.windows) {
+          await _windowAction(w, 'close');
+        }
+        return false; // the refreshed list decides whether it is gone
+      },
+      background: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        decoration: BoxDecoration(color: const Color(0xFFDC2626).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.close_rounded, color: Color(0xFFDC2626)),
+          const SizedBox(width: 6),
+          Text(tr('Close app'), style: const TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700)),
+        ]),
+      ),
+      child: card,
+    );
+  }
+
+  Widget _pill(String text, Color c) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+        child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: isDark(context) ? Color.lerp(c, Colors.white, 0.3) : Color.lerp(c, Colors.black, 0.35))),
       );
 
   Widget _windowRow(Map<String, dynamic> w) {
     final busy = _busyHwnd == '${w['hwnd']}';
     final state = '${w['state']}';
+    final disabled = _busyHwnd != null;
+    Widget act(String tip, IconData icon, VoidCallback? onTap, {bool danger = false}) => Tooltip(
+          message: tr(tip),
+          child: GestureDetector(
+            onTap: disabled ? null : onTap,
+            child: Container(
+              width: 36,
+              height: 36,
+              margin: const EdgeInsets.only(left: 6),
+              decoration: BoxDecoration(
+                color: (danger ? const Color(0xFFDC2626) : const Color(0xFF6366F1)).withValues(alpha: onTap == null || disabled ? 0.05 : 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, semanticLabel: tr(tip), color: (danger ? const Color(0xFFDC2626) : NeuroColors.accent(context)).withValues(alpha: onTap == null || disabled ? 0.4 : 1)),
+            ),
+          ),
+        );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 4, 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${w['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(tr(state), style: const TextStyle(color: AppTheme.textLight, fontSize: 12)),
+            Text('${w['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: NeuroColors.body(context))),
+            const SizedBox(height: 3),
+            _pill(tr(state.isEmpty ? state : state[0].toUpperCase() + state.substring(1)), state == 'minimized' ? const Color(0xFF9CA3AF) : const Color(0xFF6366F1)),
           ]),
         ),
         if (busy)
-          const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+          const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
         else ...[
-          IconButton(tooltip: tr('Bring to front'), icon: const Icon(Icons.open_in_new, size: 20), onPressed: _busyHwnd != null ? null : () => _windowAction(w, 'focus')),
-          IconButton(tooltip: tr('Minimize'), icon: const Icon(Icons.minimize, size: 20), onPressed: _busyHwnd != null || state == 'minimized' ? null : () => _windowAction(w, 'minimize')),
+          act('Bring to front', Icons.open_in_new_rounded, () => _windowAction(w, 'focus')),
+          act('Minimize', Icons.minimize_rounded, state == 'minimized' ? null : () => _windowAction(w, 'minimize')),
           state == 'maximized'
-              ? IconButton(tooltip: tr('Restore'), icon: const Icon(Icons.filter_none, size: 18), onPressed: _busyHwnd != null ? null : () => _windowAction(w, 'restore'))
-              : IconButton(tooltip: tr('Maximize'), icon: const Icon(Icons.crop_square, size: 20), onPressed: _busyHwnd != null ? null : () => _windowAction(w, 'maximize')),
-          IconButton(tooltip: tr('Close'), icon: const Icon(Icons.close_rounded, color: Colors.red, size: 20), onPressed: _busyHwnd != null ? null : () => _windowAction(w, 'close')),
+              ? act('Restore', Icons.filter_none_rounded, () => _windowAction(w, 'restore'))
+              : act('Maximize', Icons.crop_square_rounded, () => _windowAction(w, 'maximize')),
+          act('Close', Icons.close_rounded, () => _windowAction(w, 'close'), danger: true),
         ],
       ]),
+    );
+  }
+}
+
+/// Shimmering placeholder row while the app list loads.
+class _SkeletonRow extends StatefulWidget {
+  const _SkeletonRow();
+
+  @override
+  State<_SkeletonRow> createState() => _SkeletonRowState();
+}
+
+class _SkeletonRowState extends State<_SkeletonRow> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = isDark(context) ? const Color(0xFF211F4A) : const Color(0xFFE9E7FB);
+    final shine = isDark(context) ? const Color(0xFF2E2B5C) : Colors.white;
+    Widget bar(double w, double h) => Container(width: w, height: h, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, child) => ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (r) => LinearGradient(colors: [base, shine, base], stops: const [0.3, 0.5, 0.7], begin: Alignment(-2 + 4 * _c.value, 0), end: Alignment(-1 + 4 * _c.value, 0)).createShader(r),
+          child: child,
+        ),
+        child: Row(children: [
+          Container(width: 42, height: 42, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12))),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [bar(160, 12), const SizedBox(height: 8), bar(100, 10)])),
+          bar(56, 28),
+        ]),
+      ),
     );
   }
 }
@@ -466,7 +689,12 @@ class AppDetailsScreen extends ConsumerStatefulWidget {
   ConsumerState<AppDetailsScreen> createState() => _AppDetailsScreenState();
 }
 
-class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> {
+class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> with TaskOriginScreen<AppDetailsScreen> {
+  @override
+  String get originSurface => 'applications';
+  @override
+  String get originRoute => 'tools/applications/details';
+
   Map<String, dynamic>? _d;
   String? _error;
   bool _busy = false;

@@ -21,7 +21,8 @@ from app.services.notify_service import notify
 from app.services import conversation_service, device_state_service
 from app.services.event_service import emit_event, record_event
 from app.security import permission_service
-from app.services import permission_routing
+from app.services import permission_events, permission_routing
+from app.services.execution_guard import ExecutionBlocked
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 
@@ -46,8 +47,18 @@ def _task_message(command: Command, plan: dict) -> dict:
 async def send_task(command: Command, plan: dict, db: Session = None) -> bool:
     """Sends a (permitted) task to the device. If no desktop is connected the phone is told the
     task is queued instead of leaving it looking stuck. Returns True if a desktop was online."""
-    from app.services import presence_service  # here: presence imports the device state service
+    from app.services import execution_guard, presence_service  # here: presence imports the device state service
 
+    # the last check before anything reaches the PC, whichever way we got here (see services/execution_guard.py)
+    if db is not None:
+        execution_guard.authorize(db, command, plan)
+    else:
+        from app.database.db import SessionLocal
+        guard_db = SessionLocal()
+        try:
+            execution_guard.authorize(guard_db, command, plan)
+        finally:
+            guard_db.close()
     online = manager.has_desktop(command.device_id)
     if online and db is not None and presence_service.is_locked(db, command.device_id):
         # the lock screen is up: hold the task (still "pending") and send it when the PC reports it unlocked
@@ -103,6 +114,11 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
             plan = json.loads(command.execution_plan or "{}")
         except Exception:
             plan = {}
+        from app.services import execution_guard
+        blocked = execution_guard.check(db, command, plan)
+        if blocked:  # e.g. still waiting for approval: it is sent when (and only if) the user approves it
+            log.info("Not re-sending command %s: %s", command.id, blocked)
+            continue
         try:
             await websocket.send_text(json.dumps(_task_message(command, plan)))
             command.status = "queued"
@@ -194,7 +210,7 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
         route = permission_routing.prepare(db, verdict["request"], command, plan, origin, verdict)
         await permission_routing.deliver_request(
             db, verdict["request"], command, plan, route,
-            {"command_text": command_text, "execution_plan": plan},
+            {},
         )
     else:
         permission_service.log_audit(
@@ -202,14 +218,24 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
             category=verdict["category"], command_id=command.id, device_id=device_id,
         )
         await emit_event(db, command, "permission_granted", "Allowed by your settings")
-        await send_task(command, plan, db)
+        try:
+            await send_task(command, plan, db)
+        except ExecutionBlocked as e:  # the settings changed in the instant between deciding and sending
+            command.status = "cancelled"
+            db.commit()
+            await emit_event(db, command, "execution_blocked", e.detail)
+            await finish_in_conversation(db, command, "cancelled", e.detail)
 
     return command
 
 
 async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:
     """A task ended: put the outcome in its chat, update what we know about the PC, and tell the apps."""
-    from app.services import browser_chat, dev_chat, email_chat, file_chat, orchestrator, step_service  # here: orchestrator imports this module
+    from app.services import approval_validator, browser_chat, dev_chat, email_chat, file_chat, orchestrator, step_service  # here: orchestrator imports this module
+
+    if status in ("cancelled", "failed", "interrupted"):
+        for closed in approval_validator.close_open_requests(db, command.id, "cancelled", f"task {status}"):  # never approves; just closes
+            await permission_events.publish(closed, "cancelled", reason=f"task {status}")
 
     try:
         from app.services import app_inventory_service

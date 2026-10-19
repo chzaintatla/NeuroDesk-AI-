@@ -22,7 +22,9 @@ def test_expired_request_cannot_be_allowed(client, auth, db, user, device):
     r = client.post(f"/permissions/requests/{req.id}/respond", json={"decision": "allow_once"}, headers=auth)
     assert r.status_code == 410
     db.refresh(cmd)
-    assert cmd.status == "awaiting_permission"  # not sent to the PC
+    db.refresh(req)
+    # a late answer expires the request on the spot (as the sweeper would) and cancels the task: never sent to the PC
+    assert req.status == "expired" and cmd.status == "cancelled"
     pending = client.get("/permissions/requests/pending", headers=auth).json()
     assert req.id not in [p["id"] for p in pending]
 

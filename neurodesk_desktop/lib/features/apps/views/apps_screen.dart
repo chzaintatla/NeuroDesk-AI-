@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../core/animations.dart';
@@ -13,7 +14,12 @@ class AppsScreen extends ConsumerStatefulWidget {
   ConsumerState<AppsScreen> createState() => _AppsScreenState();
 }
 
-class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProviderStateMixin {
+class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProviderStateMixin, TaskOriginScreen<AppsScreen> {
+  @override
+  String get originSurface => 'applications';
+  @override
+  String get originRoute => '/apps';
+
   late final TabController _tabController;
   String _search = '';
 

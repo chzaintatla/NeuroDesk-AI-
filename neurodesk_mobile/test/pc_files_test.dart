@@ -71,7 +71,9 @@ void main() {
     expect(find.text('Resume.pdf'), findsOneWidget);
 
     await tester.longPress(find.text('Resume.pdf'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select')); // long-press opens the actions; Select starts picking several
+    await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsOneWidget);
     await tester.tap(find.byTooltip('Actions').first);
     await tester.pumpAndSettle();

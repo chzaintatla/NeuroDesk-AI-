@@ -14,6 +14,7 @@ from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 from app.services.dispatch_service import redeliver_pending
+from app.services import permission_routing
 from app.services.permission_routing import OriginMiddleware
 from app.services import dispatch_service, sweeper
 from app.services import conversation_service, device_state_service, presence_service
@@ -149,6 +150,15 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                     await app_inventory_service.refresh_if_stale(db, device_id)
             except Exception:
                 logging.getLogger(__name__).exception("app list refresh on connect failed")
+            finally:
+                db.close()
+        # an app that was closed or restarted is shown the approval questions still open for it (from the database)
+        if client in ("mobile", "desktop"):
+            db = SessionLocal()
+            try:
+                await permission_routing.redeliver_open(db, device_id, client, websocket)
+            except Exception:
+                logging.getLogger(__name__).exception("re-sending open approval requests failed")
             finally:
                 db.close()
         while True:

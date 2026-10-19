@@ -36,7 +36,7 @@ PrivilegesRequired=admin
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"
-Name: "autostart"; Description: "Start the NeuroDesk agent when Windows starts (lets your phone control this PC even when the app is closed)"; GroupDescription: "Background agent:"
+Name: "autostart"; Description: "Also open the NeuroDesk app (minimized) when Windows starts"; GroupDescription: "Startup:"
 
 [Files]
 Source: "..\neurodesk_desktop\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -46,7 +46,8 @@ Source: "..\neurodesk_browser_extension\*"; DestDir: "{app}\browser_extension"; 
 [Registry]
 ; HKLM Run = starts for every user at logon, inside that user's session (not as a
 ; Session 0 service), so opening apps / files / the Desktop works as expected.
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NeuroDeskAgent"; ValueData: """{app}\agent\{#AgentExeName}"" --autostart"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NeuroDeskAgent"; ValueData: """{app}\agent\{#AgentExeName}"" --autostart"; Flags: uninsdeletevalue
+; (always: the phone's tasks need the agent, so it is not tied to the optional "autostart" task)
 ; The desktop app holds the connection to the NeuroDesk server and runs the phone's tasks, so it must start
 ; too: minimized and without taking focus (--background). Both respect the "Start with Windows" switch.
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "NeuroDeskApp"; ValueData: """{app}\{#MyAppExeName}"" --autostart --background"; Flags: uninsdeletevalue; Tasks: autostart
@@ -58,7 +59,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 ; runasoriginaluser: start as the signed-in user, not with the installer's admin rights.
-Filename: "{app}\agent\{#AgentExeName}"; Flags: nowait runasoriginaluser; Tasks: autostart
+; The agent starts right after installing, every time (also on silent installs and upgrades).
+Filename: "{app}\agent\{#AgentExeName}"; Flags: nowait runasoriginaluser
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]

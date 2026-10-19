@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -23,7 +24,12 @@ class PcFilesScreen extends ConsumerStatefulWidget {
   ConsumerState<PcFilesScreen> createState() => _PcFilesScreenState();
 }
 
-class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
+class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginScreen<PcFilesScreen> {
+  @override
+  String get originSurface => 'file_manager';
+  @override
+  String get originRoute => 'tools/file_manager';
+
   final List<String> _stack = []; // empty = This PC
   List<Map<String, dynamic>> _drives = [];
   List<Map<String, dynamic>> _places = [];
@@ -192,7 +198,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
     });
   }
 
-  void _actions(List<Map<String, dynamic>> items) {
+  void _actions(List<Map<String, dynamic>> items, {bool allowSelect = false}) {
     final one = items.length == 1 ? items.first : null;
     final folder = one?['kind'] == 'folder';
     final allFiles = items.every((i) => i['kind'] == 'file');
@@ -244,6 +250,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
               Clipboard.setData(ClipboardData(text: items.map((i) => i['path']).join('\n')));
               showStatusSnackBar(context, tr('Copied.'));
             }),
+            if (allowSelect && one != null) tile(Icons.checklist_rounded, 'Select', () => setState(() => _selected.add(one['path'] as String)), sub: 'Pick more items to act on together'),
             tile(Icons.delete_outline, 'Delete', () => _confirmDelete(items), danger: true),
           ]),
         ),
@@ -257,35 +264,69 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
     final available = d['available'] == true;
     final total = d['total'] as num?;
     final free = d['free'] as num?;
+    final used = total == null || free == null || total == 0 ? null : ((total - free) / total).clamp(0.0, 1.0).toDouble();
     final label = '${(d['label'] as String?)?.isNotEmpty == true ? d['label'] : tr('Local Disk')} (${d['letter']})';
+    // the bar turns amber above 80% and red above 90%
+    final bar = used == null
+        ? kBrandGradient
+        : used > 0.9
+            ? const LinearGradient(colors: NeuroColors.danger)
+            : used > 0.8
+                ? const LinearGradient(colors: NeuroColors.amber)
+                : const LinearGradient(colors: [Color(0xFF22D3EE), Color(0xFF7C3AED)]);
     return FadeSlideIn.stagger(
       key: ValueKey('drive${d['path']}'),
       index: i,
-      offset: const Offset(0, 10),
+      step: const Duration(milliseconds: 40),
+      offset: const Offset(0, 12),
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: SoftCard(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: GlassCard(
+          blur: false,
           onTap: available ? () => _open(d['path'] as String) : null,
           child: Row(children: [
-            GradientIcon(icon: d['type'] == 'removable' ? Icons.usb_rounded : Icons.storage_rounded, colors: const [Color(0xFF94A3B8), Color(0xFF475569)], size: 42),
+            IconTile(icon: d['type'] == 'removable' ? Icons.usb_rounded : Icons.storage_rounded, colors: d['type'] == 'removable' ? NeuroColors.apps : NeuroColors.files, size: 44),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-                const SizedBox(height: 6),
-                if (total != null && free != null) ...[
-                  LinearProgressIndicator(value: total == 0 ? 0 : (total - free) / total, minHeight: 5, borderRadius: BorderRadius.circular(4)),
-                  const SizedBox(height: 4),
-                  Text(trf('{free} free of {total}', {'free': humanSize(free), 'total': humanSize(total)}), style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
+                Row(children: [
+                  Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5, color: NeuroColors.title(context)))),
+                  if (used != null) Text('${(used * 100).round()}%', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: used > 0.9 ? const Color(0xFFDC2626) : (used > 0.8 ? const Color(0xFFD97706) : NeuroColors.accent(context)))),
+                ]),
+                const SizedBox(height: 8),
+                if (used != null) ...[
+                  Container(
+                    height: 6,
+                    decoration: BoxDecoration(color: NeuroColors.border(context), borderRadius: BorderRadius.circular(3)),
+                    child: FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: used,
+                      child: Container(decoration: BoxDecoration(gradient: bar, borderRadius: BorderRadius.circular(3))),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(trf('{free} free of {total}', {'free': humanSize(free), 'total': humanSize(total)}), style: TextStyle(fontSize: 12.5, color: NeuroColors.muted(context))),
                 ] else
-                  Text(tr('Not available'), style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
+                  Text(tr('Not available'), style: TextStyle(fontSize: 12.5, color: NeuroColors.muted(context))),
               ]),
             ),
-            Icon(Icons.chevron_right, color: AppTheme.textLight),
           ]),
         ),
       ),
     );
+  }
+
+  /// Coloured tile per file type.
+  static List<Color> _typeColors(String name, bool folder) {
+    if (folder) return NeuroColors.amber;
+    final n = name.toLowerCase();
+    if (RegExp(r'\.(png|jpe?g|gif|webp|bmp|heic|svg)$').hasMatch(n)) return const [Color(0xFFF472B6), Color(0xFFDB2777)];
+    if (RegExp(r'\.(mp4|mkv|mov|avi|webm|mp3|wav|flac|m4a)$').hasMatch(n)) return const [Color(0xFFA78BFA), Color(0xFF7C3AED)];
+    if (RegExp(r'\.pdf$').hasMatch(n)) return NeuroColors.danger;
+    if (RegExp(r'\.(xlsx?|csv)$').hasMatch(n)) return NeuroColors.files;
+    if (RegExp(r'\.(zip|rar|7z|tar|gz)$').hasMatch(n)) return const [Color(0xFF94A3B8), Color(0xFF475569)];
+    if (RegExp(r'\.(dart|py|js|ts|java|cs|cpp|c|html|css|json)$').hasMatch(n)) return NeuroColors.screen;
+    return NeuroColors.web;
   }
 
   Widget _itemTile(Map<String, dynamic> e, int i) {
@@ -295,36 +336,42 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
     final sub = folder
         ? (_results != null ? path : '${e['modified'] ?? ''}'.replaceFirst('T', ' '))
         : [humanSize(e['size'] as num?), '${e['modified'] ?? ''}'.replaceFirst('T', ' '), if (_results != null) path].where((x) => x.isNotEmpty).join(' · ');
-    return InkWell(
+    return Padding(
       key: ValueKey(path),
-      onTap: () {
-        if (_selected.isNotEmpty) {
-          setState(() => selected ? _selected.remove(path) : _selected.add(path));
-        } else if (folder) {
-          _open(path);
-        } else {
-          _actions([e]);
-        }
-      },
-      onLongPress: () => setState(() => selected ? _selected.remove(path) : _selected.add(path)),
-      child: Container(
-        color: selected ? accentOf(context).withValues(alpha: 0.12) : null,
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GlassCard(
+        blur: false,
+        radius: 16,
+        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+        color: selected ? NeuroColors.accent(context).withValues(alpha: 0.14) : null,
+        borderColor: selected ? NeuroColors.accent(context).withValues(alpha: 0.5) : null,
+        onTap: () {
+          if (_selected.isNotEmpty) {
+            setState(() => selected ? _selected.remove(path) : _selected.add(path));
+          } else if (folder) {
+            _open(path);
+          } else {
+            _actions([e]);
+          }
+        },
+        // long-press: the actions for this item (select more from the sheet's "Select" or the checkboxes)
+        onLongPress: () => _selected.isNotEmpty ? setState(() => selected ? _selected.remove(path) : _selected.add(path)) : _actions([e], allowSelect: true),
         child: Row(children: [
           if (_selected.isNotEmpty)
             Checkbox(value: selected, onChanged: (v) => setState(() => v == true ? _selected.add(path) : _selected.remove(path)))
           else
-            GradientIcon(icon: folder ? Icons.folder_rounded : iconForFile('${e['name']}'),
-                colors: folder ? const [Color(0xFFFBBF24), Color(0xFFF59E0B)] : const [Color(0xFF60A5FA), Color(0xFF3B82F6)], size: 42),
-          const SizedBox(width: 14),
+            IconTile(icon: folder ? Icons.folder_rounded : iconForFile('${e['name']}'), colors: _typeColors('${e['name']}', folder), size: 42),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${e['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-              if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+              Text('${e['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: NeuroColors.title(context))),
+              if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: NeuroColors.muted(context))),
             ]),
           ),
           if (_selected.isEmpty)
-            IconButton(icon: Icon(Icons.more_vert, color: accentOf(context)), tooltip: tr('Actions'), onPressed: () => _actions([e])),
+            folder
+                ? Padding(padding: const EdgeInsets.only(right: 8), child: Icon(Icons.chevron_right_rounded, color: NeuroColors.muted(context)))
+                : IconButton(icon: Icon(Icons.more_vert, color: NeuroColors.accent(context)), tooltip: tr('Actions'), onPressed: () => _actions([e])),
         ]),
       ),
     );
@@ -335,103 +382,88 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
     final list = _results ?? _items;
     final crumbs = <(String, int)>[(tr('This PC'), -1), for (var i = 0; i < _stack.length; i++) (_stack[i].split('\\').where((x) => x.isNotEmpty).last, i)];
     final selectedItems = list.where((i) => _selected.contains(i['path'])).toList();
+    final iconColor = NeuroColors.title(context);
     return PopScope(
       canPop: _stack.isEmpty && _results == null && _selected.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
-      child: Scaffold(
-        body: PageBackground(
-          child: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 6, 8, 0),
-                  child: Row(children: [
-                    IconButton(icon: Icon(_selected.isEmpty ? Icons.arrow_back : Icons.close), tooltip: tr(_selected.isEmpty ? 'Back' : 'Clear selection'), onPressed: _back),
-                    Expanded(
-                      child: Text(_selected.isEmpty ? tr('File Management') : trf('{n} selected', {'n': '${_selected.length}'}),
-                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                    ),
-                    if (_selected.isNotEmpty) ...[
-                      IconButton(tooltip: tr('Select all'), icon: const Icon(Icons.select_all), onPressed: () => setState(() => _selected.addAll(list.map((i) => i['path'] as String)))),
-                      IconButton(tooltip: tr('Actions'), icon: const Icon(Icons.more_horiz), onPressed: () => _actions(selectedItems)),
-                    ] else ...[
-                      if (_current != null)
-                        PopupMenuButton<String>(
-                          tooltip: tr('Sort'),
-                          icon: const Icon(Icons.sort),
-                          onSelected: (v) {
-                            setState(() => _sort = v);
-                            _open(_current, push: false);
-                          },
-                          itemBuilder: (_) => [for (final s in const ['name', 'type', 'size', 'modified']) CheckedPopupMenuItem(value: s, checked: _sort == s, child: Text(tr('Sort: $s')))],
-                        ),
-                      IconButton(tooltip: tr('Refresh'), icon: const Icon(Icons.refresh), onPressed: _loading ? null : () => _open(_current, push: false)),
-                    ],
-                  ]),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
-                  child: TextField(
-                    controller: _search,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _runSearch(),
-                    style: TextStyle(color: AppTheme.textDark),
-                    decoration: InputDecoration(
-                      hintText: tr(_current == null ? (_searchFolders ? 'Find a folder in your user folders' : 'Find a file in your user folders')
-                          : (_searchFolders ? 'Find a folder in this folder' : 'Find a file in this folder')),
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: _runSearch),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: Row(children: [
-                    ChoiceChip(label: Text(tr('Files')), selected: !_searchFolders, onSelected: (_) => setState(() => _searchFolders = false)),
-                    const SizedBox(width: 8),
-                    ChoiceChip(label: Text(tr('Folders')), selected: _searchFolders, onSelected: (_) => setState(() => _searchFolders = true)),
-                    const Spacer(),
-                    if (_results != null) TextButton(onPressed: () => setState(() => _results = null), child: Text(tr('Back to folders'))),
-                  ]),
-                ),
-                if (_results == null)
-                  SizedBox(
-                    height: 40,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      itemCount: crumbs.length,
-                      separatorBuilder: (_, _) => Icon(Icons.chevron_right, size: 18, color: AppTheme.textLight),
-                      itemBuilder: (_, i) => TextButton(
-                        onPressed: i == crumbs.length - 1 || _loading
-                            ? null
-                            : () {
-                                final keep = crumbs[i].$2;
-                                setState(() => _stack.removeRange(keep + 1, _stack.length));
-                                _open(_current, push: false);
-                              },
-                        child: Text(crumbs[i].$1, style: TextStyle(fontWeight: i == crumbs.length - 1 ? FontWeight.w800 : FontWeight.w500)),
-                      ),
-                    ),
-                  ),
-                if (_busy != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
-                    child: Row(children: [
-                      const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(_waitingApproval ? tr('Waiting for your approval…') : _busy!, style: TextStyle(color: AppTheme.textLight))),
-                    ]),
-                  ),
-                Expanded(child: _body(list)),
-              ],
+      child: NeuroScaffold(
+        title: _selected.isEmpty ? tr('File Management') : trf('{n} selected', {'n': '${_selected.length}'}),
+        backIcon: _selected.isEmpty ? Icons.arrow_back_rounded : Icons.close_rounded,
+        onBack: _back,
+        leadingTile: _selected.isEmpty ? const IconTile(icon: Icons.folder_rounded, colors: NeuroColors.files) : null,
+        actions: [
+          if (_selected.isNotEmpty) ...[
+            IconButton(tooltip: tr('Select all'), icon: Icon(Icons.select_all, color: iconColor), onPressed: () => setState(() => _selected.addAll(list.map((i) => i['path'] as String)))),
+            IconButton(tooltip: tr('Actions'), icon: Icon(Icons.more_horiz, color: iconColor), onPressed: () => _actions(selectedItems)),
+          ] else ...[
+            if (_current != null)
+              PopupMenuButton<String>(
+                tooltip: tr('Sort'),
+                icon: Icon(Icons.sort_rounded, color: iconColor),
+                onSelected: (v) {
+                  setState(() => _sort = v);
+                  _open(_current, push: false);
+                },
+                itemBuilder: (_) => [for (final s in const ['name', 'type', 'size', 'modified']) CheckedPopupMenuItem(value: s, checked: _sort == s, child: Text(tr('Sort: $s')))],
+              ),
+            IconButton(tooltip: tr('Refresh'), icon: Icon(Icons.refresh_rounded, color: iconColor), onPressed: _loading ? null : () => _open(_current, push: false)),
+          ],
+        ],
+        body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+            child: GlassSearchField(
+              controller: _search,
+              onSubmitted: (_) => _runSearch(),
+              hint: tr(_current == null ? (_searchFolders ? 'Search folders on your PC' : 'Search files on your PC') : (_searchFolders ? 'Search folders in this folder' : 'Search files in this folder')),
+              trailing: IconButton(tooltip: tr('Search'), icon: Icon(Icons.arrow_forward_rounded, color: NeuroColors.accent(context)), onPressed: _runSearch),
             ),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(children: [
+              SizedBox(
+                width: 220,
+                child: SegmentedPill<bool>(height: 40, options: const [(false, 'Files'), (true, 'Folders')], selected: _searchFolders, onChanged: (v) => setState(() => _searchFolders = v)),
+              ),
+              const Spacer(),
+              if (_results != null) TextButton(onPressed: () => setState(() => _results = null), child: Text(tr('Back to folders'))),
+            ]),
+          ),
+          if (_results == null && _stack.isNotEmpty)
+            SizedBox(
+              height: 44,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+                itemCount: crumbs.length,
+                separatorBuilder: (_, _) => Icon(Icons.chevron_right_rounded, size: 18, color: NeuroColors.muted(context)),
+                itemBuilder: (_, i) => TextButton(
+                  onPressed: i == crumbs.length - 1 || _loading
+                      ? null
+                      : () {
+                          final keep = crumbs[i].$2;
+                          setState(() => _stack.removeRange(keep + 1, _stack.length));
+                          _open(_current, push: false);
+                        },
+                  child: Text(crumbs[i].$1, style: TextStyle(fontWeight: i == crumbs.length - 1 ? FontWeight.w700 : FontWeight.w500, color: i == crumbs.length - 1 ? NeuroColors.title(context) : null)),
+                ),
+              ),
+            ),
+          if (_busy != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Row(children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(_waitingApproval ? tr('Waiting for your approval…') : _busy!, style: TextStyle(color: NeuroColors.muted(context)))),
+              ]),
+            ),
+          const SizedBox(height: 8),
+          Expanded(child: _body(list)),
+        ]),
       ),
     );
   }
@@ -442,7 +474,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const CircularProgressIndicator(),
           const SizedBox(height: 12),
-          Text(tr(_waitingApproval ? 'Waiting for your approval…' : 'Asking your PC...'), style: TextStyle(color: AppTheme.textLight)),
+          Text(tr(_waitingApproval ? 'Waiting for your approval…' : 'Asking your PC...'), style: TextStyle(color: NeuroColors.muted(context))),
         ]),
       );
     }
@@ -451,41 +483,75 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> {
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.cloud_off, size: 46, color: AppTheme.textLight),
-            const SizedBox(height: 10),
-            Text(tr(_error!), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight)),
-            const SizedBox(height: 10),
+            const IconTile(icon: Icons.cloud_off_rounded, colors: NeuroColors.danger, size: 56),
+            const SizedBox(height: 14),
+            Text(tr(_error!), textAlign: TextAlign.center, style: TextStyle(color: NeuroColors.muted(context))),
+            const SizedBox(height: 12),
             OutlinedButton(onPressed: () => _open(_current, push: false), child: Text(tr('Try again'))),
           ]),
         ),
       );
     }
     if (_current == null && _results == null) {
-      return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+      return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+        if (_drives.isNotEmpty) const SectionTitle('Drives'),
         for (var i = 0; i < _drives.length; i++) _driveTile(_drives[i], i),
-        if (_places.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(4, 8, 4, 6), child: Text(tr('Folders'), style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.textDark))),
-        for (final p in _places)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-            leading: GradientIcon(icon: Icons.folder_special_rounded, colors: const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], size: 40),
-            title: Text(tr('${p['name']}'), style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-            onTap: () => _open(p['path'] as String),
+        if (_places.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const SectionTitle('Folders'),
+          GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 2.3,
+            children: [
+              for (final (i, p) in _places.indexed)
+                FadeSlideIn.stagger(
+                  index: i + _drives.length,
+                  step: const Duration(milliseconds: 40),
+                  offset: const Offset(0, 12),
+                  child: GlassCard(
+                    blur: false,
+                    radius: 16,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    onTap: () => _open(p['path'] as String),
+                    child: Row(children: [
+                      IconTile(icon: _placeIcon('${p['name']}'), colors: NeuroColors.amber, size: 38),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(tr('${p['name']}'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: NeuroColors.title(context)))),
+                    ]),
+                  ),
+                ),
+            ],
           ),
+        ],
       ]);
     }
     if (list.isEmpty) {
-      return Center(child: Text(tr(_results != null ? 'Nothing found.' : 'This folder is empty.'), style: TextStyle(color: AppTheme.textLight)));
+      return Center(child: Text(tr(_results != null ? 'Nothing found.' : 'This folder is empty.'), style: TextStyle(color: NeuroColors.muted(context))));
     }
     return RefreshIndicator(
       onRefresh: () => _open(_current, push: false),
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 12, 24),
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         itemCount: list.length + (_results != null && !_complete ? 1 : 0),
-        separatorBuilder: (_, _) => Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.5)),
         itemBuilder: (_, i) => i == list.length
-            ? Padding(padding: const EdgeInsets.all(12), child: Text(tr('The search stopped at its limit; there may be more. Search inside a smaller folder.'), style: TextStyle(color: AppTheme.textLight)))
+            ? Padding(padding: const EdgeInsets.all(12), child: Text(tr('The search stopped at its limit; there may be more. Search inside a smaller folder.'), style: TextStyle(color: NeuroColors.muted(context))))
             : _itemTile(list[i], i),
       ),
     );
   }
+
+  static IconData _placeIcon(String name) => switch (name.toLowerCase()) {
+        'desktop' => Icons.desktop_windows_rounded,
+        'documents' => Icons.description_rounded,
+        'downloads' => Icons.download_rounded,
+        'pictures' => Icons.image_rounded,
+        'music' => Icons.music_note_rounded,
+        'videos' => Icons.movie_rounded,
+        _ => Icons.folder_special_rounded,
+      };
 }

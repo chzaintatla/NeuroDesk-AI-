@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/features/dashboard/widgets/ask_ai_fab.dart' show AiChatIcon;
 import 'package:neurodesk/features/dashboard/widgets/app_drawer.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/features/dashboard/views/home_dashboard.dart';
@@ -53,59 +53,76 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
     super.dispose();
   }
 
-  final List<Widget> _screens = [
-    const HomeDashboard(),
-    const ChatScreen(),
-    const ToolsScreen(),
-    const HistoryScreen(),
-    const ProfileScreen(),
-  ];
+  final List<Widget> _screens = [const HomeDashboard(), const ChatScreen(), const ToolsScreen(), const HistoryScreen(), const ProfileScreen()];
 
   @override
   Widget build(BuildContext context) {
     final currentIndex = ref.watch(mainTabProvider);
     ref.listen(mainTabProvider, (_, _) => _tabFade.forward(from: 0));
     return DoubleBackExitWrapper(
-      child: Scaffold(
-        drawer: const AppDrawer(),
-        drawerEnableOpenDragGesture: currentIndex == 0, // swiping from the edge is for Home only
-        // IndexedStack keeps every tab alive: the chat tab must keep listening for
-        // results from the desktop while another tab is showing.
-        body: FadeTransition(
-          opacity: CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic),
-          child: SlideTransition(
-            position: Tween<Offset>(begin: const Offset(0, 0.03), end: Offset.zero)
-                .animate(CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic)),
-            child: IndexedStack(index: currentIndex, children: _screens),
+      child: SideMenu(
+        edgeSwipe: currentIndex == 0, // swiping from the edge is for Home only
+        child: Scaffold(
+          // IndexedStack keeps every tab alive: the chat tab must keep listening for
+          // results from the desktop while another tab is showing.
+          body: FadeTransition(
+            opacity: CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic),
+            child: SlideTransition(
+              position: Tween<Offset>(begin: const Offset(0, 0.03), end: Offset.zero).animate(CurvedAnimation(parent: _tabFade, curve: Curves.easeOutCubic)),
+              child: IndexedStack(index: currentIndex, children: _screens),
+            ),
           ),
-        ),
-        // Quick way into Chat from Home; it slides away on the other tabs.
-        floatingActionButton: AnimatedScale(
-          scale: currentIndex == 0 ? 1 : 0,
-          duration: kAnimFast,
-          curve: Curves.easeOutBack,
-          child: FloatingActionButton(
-            heroTag: 'home_chat_fab',
-            tooltip: tr('Chat'),
-            backgroundColor: AppTheme.primaryBlue,
-            foregroundColor: Colors.white,
-            onPressed: currentIndex == 0 ? () => ref.read(mainTabProvider.notifier).go(MainTab.chat) : null,
-            child: const Icon(Icons.chat_bubble),
+          // Home draws its own "Ask AI" button (it reacts to Home's scrolling).
+          // Smaller labels so long ones like "Profile" are not clipped.
+          // Hidden while the keyboard is open, so the chat box sits right above it.
+          // Kept mounted (Offstage, not null) so its elements are not torn down mid-frame.
+          bottomNavigationBar: Offstage(
+            offstage: MediaQuery.viewInsetsOf(context).bottom > 0,
+            child: NavigationBarTheme(
+              data: NavigationBarTheme.of(context).copyWith(
+                indicatorColor: Colors.transparent, // the gradient pill is drawn by _navIcon
+                labelTextStyle: WidgetStateProperty.resolveWith(
+                  (s) => TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.1,
+                    color: s.contains(WidgetState.selected) ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFFC4B5FD) : const Color(0xFF7C3AED)) : null,
+                  ),
+                ),
+                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              ),
+              child: NavigationBar(
+                selectedIndex: currentIndex,
+                animationDuration: kAnimMedium,
+                onDestinationSelected: (index) => ref.read(mainTabProvider.notifier).goIndex(index),
+                destinations: [
+                  _dest(Icons.home_outlined, Icons.home, 'Home'),
+                  _dest(Icons.chat_bubble_outline, Icons.chat_bubble, 'Chat', custom: const AiChatIcon(), customSelected: const AiChatIcon(color: Colors.white, active: true)),
+                  _dest(Icons.handyman_outlined, Icons.handyman, 'Tools'),
+                  _dest(Icons.history, Icons.history_toggle_off, 'History'),
+                  _dest(Icons.person_outline, Icons.person, 'Profile'),
+                ],
+              ),
+            ),
           ),
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: currentIndex,
-          animationDuration: kAnimMedium,
-          onDestinationSelected: (index) => ref.read(mainTabProvider.notifier).goIndex(index),
-          destinations: [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: tr('Home')),
-            NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: tr('Chat')),
-            NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: tr('Tools')),
-            NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history_toggle_off), label: tr('History')),
-            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: tr('Profile')),
-          ],
         ),
       ),
     );
   }
+
+  // The label is always visible, so the built-in tooltip (which also showed on a plain tap and covered the
+  // chat box) is off; a long-press still shows one, above the bar.
+  NavigationDestination _dest(IconData icon, IconData selected, String label, {Widget? custom, Widget? customSelected}) => NavigationDestination(
+    tooltip: '',
+    icon: Tooltip(message: tr(label), triggerMode: TooltipTriggerMode.longPress, preferBelow: false, verticalOffset: 34, child: custom ?? Icon(icon)),
+    selectedIcon: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF7C3AED), Color(0xFF4F46E5)]),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: customSelected ?? Icon(selected, color: Colors.white),
+    ),
+    label: tr(label),
+  );
 }

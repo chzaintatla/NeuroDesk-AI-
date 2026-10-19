@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/app_colors.dart';
 import 'package:neurodesk/core/network/api_client.dart';
-import 'package:neurodesk/core/network/network_config.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
@@ -17,33 +15,19 @@ import 'package:neurodesk/features/profile/views/neuro_memory_screen.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart' show errorMessageOf;
 import 'package:neurodesk/core/i18n.dart';
 
-/// Shared frame of the profile sub-screens: back arrow, title, soft background.
+export 'help_screen.dart';
+
+/// Shared frame of the profile sub-screens: the app's gradient background, glass back button and title
+/// in a bar that stays put while the body scrolls.
 class SubScreen extends StatelessWidget {
   final String title;
   final Widget child;
-  const SubScreen({super.key, required this.title, required this.child});
+  final Widget? bottom;
+  final List<Widget> actions;
+  const SubScreen({super.key, required this.title, required this.child, this.bottom, this.actions = const []});
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: PageBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 16, 4),
-                child: Row(children: [
-                  IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
-                  Text(tr(title), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                ]),
-              ),
-              Expanded(child: child),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => NeuroScaffold(title: tr(title), showPc: false, actions: actions, bottom: bottom, body: child);
 }
 
 // ============================================================ Account settings
@@ -473,63 +457,3 @@ class _PreferencesScreenState extends ConsumerState<PreferencesScreen> with Widg
   }
 }
 
-// ============================================================ Help & support
-
-class HelpScreen extends StatelessWidget {
-  const HelpScreen({super.key});
-
-  static const _faq = [
-    ('My PC shows as not connected', 'Make sure the NeuroDesk desktop app is running on your PC and signed in to the same account. The agent starts with Windows, so a restart usually fixes it. Then pull down on Home to refresh.'),
-    ('A task is stuck on "Waiting for your PC"', 'Your PC is offline. The task is kept for 10 minutes and runs as soon as your PC reconnects. After that it is marked failed and you can run it again.'),
-    ('Why does NeuroDesk ask for approval?', 'Tasks that can change your PC need your OK. In Profile > Data & Privacy you can choose which kinds to always allow or block.'),
-    ('How do I find a file on my PC?', 'In Chat, type something like "find zain cv.pdf in downloads". Pick the right match from the list and it is sent to your phone, where you can open it.'),
-    ('How do schedules work?', 'Tools > Schedules (or Create Custom Task > Recurring) runs a task by itself at the time you choose. Your PC must be on and connected.'),
-    ('Notifications do not appear', 'Allow notifications in Profile > Preferences. Alerts arrive while the app is open or in the background; tasks that finish while it is closed are shown when you open it again.'),
-  ];
-
-  Future<void> _diagnostics(BuildContext context) async {
-    final platform = Theme.of(context).platform.name;
-    final url = await getServerUrl();
-    final text = 'NeuroDesk AI mobile\nServer: $url\nTime: ${DateTime.now().toIso8601String()}\nPlatform: $platform';
-    await Clipboard.setData(ClipboardData(text: text));
-    if (context.mounted) showStatusSnackBar(context, tr('Diagnostics copied. Paste them when you report a problem.'));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SubScreen(
-      title: tr('Help & Support'),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
-        children: [
-          for (var i = 0; i < _faq.length; i++)
-            FadeSlideIn.stagger(
-              index: i,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: SoftCard(
-                  padding: EdgeInsets.zero,
-                  child: Theme(
-                    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                    child: ExpansionTile(
-                      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      title: Text(tr(_faq[i].$1), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-                      children: [Align(alignment: Alignment.centerLeft, child: Text(tr(_faq[i].$2), style: TextStyle(height: 1.5, color: AppTheme.textLight, fontSize: 14.5)))],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: () => _diagnostics(context),
-            icon: const Icon(Icons.copy_all_outlined),
-            label: Text(tr('Copy diagnostics to report a problem')),
-          ),
-        ],
-      ),
-    );
-  }
-}

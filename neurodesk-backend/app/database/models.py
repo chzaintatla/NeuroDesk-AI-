@@ -639,3 +639,31 @@ class ClarificationState(Base):
     status = Column(String, default="pending")     # pending | resolved | cancelled | expired | superseded
     expires_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class FormProfileItem(Base):
+    """A detail the user chose to save for future forms (name, phone, school...). Used only with their consent: items
+    marked sensitive (ID numbers, bank details) are never filled without asking, and nothing is ever invented."""
+    __tablename__ = "form_profile_items"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    item_key = Column(String)                 # normalized label
+    label = Column(String)
+    value = Column(Text)
+    source = Column(String, default="user")   # user | form:<domain>
+    sensitive = Column(Boolean, default=False)
+    allow_auto_use = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FormTemplate(Base):
+    """What a recurring form needs: which of its labels the saved details answer, and which documents it asks for.
+    Never the answers themselves: every use re-reads the current form and still needs a fresh approval."""
+    __tablename__ = "form_templates"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    name = Column(String)
+    domain = Column(String, index=True)
+    mappings_json = Column(Text, default="[]")   # [{"label", "vault_key"}] and [{"label", "doc_type"}] for upload fields
+    created_at = Column(DateTime, default=datetime.utcnow)

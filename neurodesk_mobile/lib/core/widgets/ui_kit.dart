@@ -3,33 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/widgets/neuro_kit.dart';
+export 'package:neurodesk/core/widgets/neuro_kit.dart';
 
 bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
 /// Brand purple that stays readable on the dark background.
 Color accentOf(BuildContext c) => isDark(c) ? const Color(0xFFB9A6FF) : AppTheme.primaryBlue;
 
-/// Soft page background used by the main screens: near-white lavender in light mode, deep indigo in dark mode.
+/// The shared gradient background (Home's colours and orbs) behind a screen.
 class PageBackground extends StatelessWidget {
   final Widget child;
   const PageBackground({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    final dark = isDark(context);
-    return Container(
-      width: double.infinity,
-      height: double.infinity,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: dark ? const [Color(0xFF0A0920), Color(0xFF0F0C2E)] : const [Color(0xFFFFFFFF), Color(0xFFF4F1FF)],
-        ),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => Stack(children: [const Positioned.fill(child: NeuroBackground()), Positioned.fill(child: child)]);
 }
 
 /// The NeuroDesk robot in a round badge (chat avatar, headers).
@@ -176,7 +164,7 @@ class FilterPills<T> extends StatelessWidget {
   }
 }
 
-/// A rounded card in the app's surface colour.
+/// A rounded white-glass card (see [GlassCard]).
 class SoftCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -184,26 +172,7 @@ class SoftCard extends StatelessWidget {
   const SoftCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.onTap});
 
   @override
-  Widget build(BuildContext context) {
-    final dark = isDark(context);
-    return Material(
-      color: AppTheme.surface,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppTheme.border),
-            boxShadow: dark ? null : [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 6))],
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => GlassCard(onTap: onTap, padding: padding, blur: false, child: child);
 }
 
 /// Keyword -> the icon and colour used for a task in lists.

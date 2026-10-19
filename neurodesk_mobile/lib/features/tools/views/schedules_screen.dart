@@ -5,6 +5,7 @@ import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/widgets/ui_kit.dart';
 
 const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -139,13 +140,13 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Schedules'))),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _create,
-        icon: const Icon(Icons.add),
-        label: Text(tr('New schedule')),
-      ),
+    return NeuroScaffold(
+      title: tr('Schedules'),
+      subtitle: tr('Run tasks on a timetable'),
+      leadingTile: const IconTile(icon: Icons.schedule_rounded, colors: NeuroColors.schedules),
+      floatingActionButton: _items.isEmpty && !_loading
+          ? null
+          : Padding(padding: const EdgeInsets.only(bottom: 16), child: GradientPillButton(label: 'New schedule', icon: Icons.add_rounded, onTap: _create)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -155,7 +156,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const AnimatedStatusIcon(kind: StatusKind.failed, size: 48),
                       const SizedBox(height: 12),
-                      Text(tr(_error!), textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.textLight)),
+                      Text(tr(_error!), textAlign: TextAlign.center, style: TextStyle(color: NeuroColors.muted(context))),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr('Try again'))),
                     ]),
@@ -164,65 +165,146 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
               : RefreshIndicator(
                   onRefresh: () => _load(quiet: true),
                   child: _items.isEmpty
-                      ? ListView(children: [
-                          SizedBox(
-                            height: 420,
-                            child: Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(32),
-                                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                  Icon(Icons.schedule, size: 56, color: Color(0xFFCBD5E1)),
-                                  SizedBox(height: 12),
-                                  Text(tr('No schedules yet'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
-                                  SizedBox(height: 6),
-                                  Text(tr('Make your PC do things by itself: lock it every night, open your work apps every morning.'),
-                                      textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textLight, height: 1.4)),
-                                ]),
-                              ),
-                            ),
-                          ),
-                        ])
+                      ? _empty()
                       : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 110),
                           itemCount: _items.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 10),
-                          itemBuilder: (context, i) => FadeSlideIn.stagger(index: i, child: _card(_items[i])),
+                          separatorBuilder: (_, _) => const SizedBox(height: 12),
+                          itemBuilder: (context, i) => FadeSlideIn.stagger(index: i, step: const Duration(milliseconds: 40), offset: const Offset(0, 12), child: _card(_items[i])),
                         ),
                 ),
     );
   }
+
+  // one-tap starters: (title, action_id or null, command, kind, time, days)
+  static const _suggestions = <(String, String?, String, String, String, List<int>)>[
+    ('Lock PC every night at 11 PM', 'sys_lock', '', 'daily', '23:00', []),
+    ('Open work apps at 9 AM on weekdays', null, 'Open VS Code and Chrome', 'weekly', '09:00', [0, 1, 2, 3, 4]),
+    ('Show system info every morning at 8 AM', 'sys_info', '', 'daily', '08:00', []),
+  ];
+
+  Future<void> _createSuggested((String, String?, String, String, String, List<int>) s) async {
+    final deviceId = await pairedDeviceId();
+    if (!mounted) return;
+    if (deviceId == null) {
+      showActionResult(context, tr('No PC is paired yet. Pair your desktop first.'), ok: false);
+      return;
+    }
+    setState(() => _busyId = -1);
+    try {
+      await apiClient.post('/schedules/', body: {
+        'device_id': deviceId,
+        'name': s.$1,
+        'command': s.$3,
+        'action_id': s.$2,
+        'params': <String, String>{},
+        'kind': s.$4,
+        'time': s.$5,
+        if (s.$4 == 'weekly') 'days': s.$6,
+        'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
+      });
+      if (mounted) showActionResult(context, tr('Schedule created'));
+      await _load(quiet: true);
+    } catch (e) {
+      if (mounted) showActionResult(context, errorMessageOf(e), ok: false);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Widget _empty() => ListView(padding: const EdgeInsets.fromLTRB(20, 24, 20, 32), children: [
+        Center(
+          child: Container(
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(colors: NeuroColors.schedules, begin: Alignment.topLeft, end: Alignment.bottomRight),
+              boxShadow: [BoxShadow(color: NeuroColors.schedules.last.withValues(alpha: 0.45), blurRadius: 32, spreadRadius: 4)],
+            ),
+            child: const Icon(Icons.alarm_rounded, size: 46, color: Colors.white),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(tr('No schedules yet'), textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20, color: NeuroColors.title(context))),
+        const SizedBox(height: 6),
+        Text(tr('Make your PC do things by itself: lock it every night, open your work apps every morning.'),
+            textAlign: TextAlign.center, style: TextStyle(color: NeuroColors.muted(context), height: 1.4)),
+        const SizedBox(height: 24),
+        SectionTitle('Start with one tap'),
+        for (final (i, s) in _suggestions.indexed) ...[
+          FadeSlideIn.stagger(
+            index: i,
+            step: const Duration(milliseconds: 40),
+            offset: const Offset(0, 12),
+            child: GlassCard(
+              onTap: _busyId != null ? null : () => _createSuggested(s),
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                IconTile(icon: s.$2 == 'sys_lock' ? Icons.lock_rounded : (s.$2 == 'sys_info' ? Icons.memory_rounded : Icons.work_rounded), colors: s.$2 == 'sys_lock' ? NeuroColors.system : NeuroColors.schedules, size: 40),
+                const SizedBox(width: 12),
+                Expanded(child: Text(tr(s.$1), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: NeuroColors.title(context)))),
+                Icon(Icons.add_circle_rounded, color: NeuroColors.accent(context)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 14),
+        Center(child: GradientPillButton(label: 'New schedule', icon: Icons.add_rounded, onTap: _create)),
+      ]);
 
   Widget _card(Map<String, dynamic> s) {
     final enabled = s['enabled'] == true;
     final status = s['last_status'] as String?;
     final warn = status != null && (status.startsWith('Missed') || status.startsWith('Waiting') || status.startsWith('Blocked') || status.startsWith('Not sent') || status.startsWith('Could not') || status.startsWith('Error'));
     final busy = _busyId == s['id'];
+    final days = s['kind'] == 'weekly' ? ((s['days'] as List?) ?? []).map((d) => d as int).toSet() : (s['kind'] == 'daily' ? {0, 1, 2, 3, 4, 5, 6} : <int>{});
+    final dark = isDark(context);
     return AnimatedOpacity(
       duration: kAnimMedium,
-      opacity: enabled ? 1 : 0.55,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
-        decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppTheme.border)),
+      opacity: enabled ? 1 : 0.6,
+      child: GlassCard(
+        blur: false,
+        padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-            child: Icon(s['kind'] == 'once' ? Icons.event_outlined : Icons.repeat_rounded, color: AppTheme.primaryBlue),
-          ),
-          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s['name'] as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+              Text(s['time'] as String? ?? '', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: NeuroColors.title(context))),
               const SizedBox(height: 2),
-              Text(scheduleSummary(s), style: const TextStyle(color: AppTheme.textLight, fontSize: 13)),
-              const SizedBox(height: 6),
-              Text(enabled ? 'Next: ${formatNextRun(s['next_run_at'] as String?)}' : 'Off', style: TextStyle(color: enabled ? AppTheme.primaryBlue : AppTheme.textLight, fontWeight: FontWeight.w600, fontSize: 13)),
+              Text(sentenceCase(s['name'] as String), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: NeuroColors.body(context))),
+              const SizedBox(height: 8),
+              if (s['kind'] == 'once')
+                Text(scheduleSummary(s), style: TextStyle(color: NeuroColors.muted(context), fontSize: 12.5))
+              else
+                Row(children: [
+                  for (var d = 0; d < 7; d++)
+                    Container(
+                      width: 24,
+                      height: 24,
+                      margin: const EdgeInsets.only(right: 4),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: days.contains(d) ? kBrandGradient : null,
+                        color: days.contains(d) ? null : (dark ? const Color(0xFF211F4A) : const Color(0xFFEEF2FF)),
+                      ),
+                      child: Text(tr(_dayNames[d]).substring(0, 1), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: days.contains(d) ? Colors.white : NeuroColors.muted(context))),
+                    ),
+                ]),
+              if (s['kind'] != 'once') ...[
+                const SizedBox(height: 6),
+                Text(scheduleSummary(s), style: TextStyle(color: NeuroColors.muted(context), fontSize: 12.5)),
+              ],
+              const SizedBox(height: 8),
+              Text(enabled ? trf('Next run: {t}', {'t': formatNextRun(s['next_run_at'] as String?)}) : tr('Off'),
+                  style: TextStyle(color: enabled ? NeuroColors.accent(context) : NeuroColors.muted(context), fontWeight: FontWeight.w600, fontSize: 12.5)),
               if (status != null) ...[
                 const SizedBox(height: 4),
                 Row(children: [
                   Icon(warn ? Icons.warning_amber_rounded : Icons.check_circle_outline, size: 14, color: warn ? Colors.orange : AppTheme.successGreen),
                   const SizedBox(width: 4),
-                  Expanded(child: Text('Last run: $status', style: TextStyle(fontSize: 12, color: warn ? Colors.orange.shade800 : AppTheme.textLight))),
+                  Expanded(child: Text('Last run: $status', style: TextStyle(fontSize: 12, color: warn ? Colors.orange.shade800 : NeuroColors.muted(context)))),
                 ]),
               ],
             ]),
@@ -232,11 +314,11 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
                 ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2)))
                 : Switch(value: enabled, onChanged: (v) => _toggle(s, v)),
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_horiz),
+              icon: Icon(Icons.more_horiz, color: NeuroColors.muted(context)),
               onSelected: (v) => v == 'run' ? _runNow(s) : _delete(s),
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'run', child: Text(tr('Run now'))),
-                PopupMenuItem(value: 'delete', child: Text(tr('Delete'), style: TextStyle(color: Colors.red))),
+                PopupMenuItem(value: 'delete', child: Text(tr('Delete'), style: const TextStyle(color: Colors.red))),
               ],
             ),
           ]),
@@ -336,7 +418,7 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tr('New schedule'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          Text(tr('New schedule'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: NeuroColors.title(context))),
           const SizedBox(height: 18),
           Text(tr('What should run?'), style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),

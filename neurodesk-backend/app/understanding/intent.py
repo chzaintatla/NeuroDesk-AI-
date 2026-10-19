@@ -82,6 +82,9 @@ UNSAFE = [
 
 # (pattern, what to say, alternative capability ids, alternative sentence, installed-app regex for a live alternative)
 UNSUPPORTED = [
+    (re.compile(r"\b(?:camera|webcam|web\s+cam)\b|\b(?:take|capture|snap)\s+(?:a\s+|the\s+)?(?:photo|picture|selfie)\b", re.I),
+     "I can't use your PC's camera: NeuroDesk has no camera capture tool, and I won't pass off a screenshot as a camera photo.",
+     ("screenshot.desktop",), "I can take a screenshot of your screen and send it to the chat instead.", None),
     (re.compile(r"\b(?:make|let|get)\s+(?:my\s+)?(?:pc|computer|laptop|machine)\s+fly\b|\bfly\s+(?:my|the)\s+(?:pc|computer|laptop)\b", re.I),
      "I can't make a PC fly. NeuroDesk works through software on your PC and can't change the physical world.", (), None, r"flight|simulator|\bfly"),
     (re.compile(r"\b(?:monitor|screen|display)\b.*\b(?:physically\s+)?(?:bigger|larger|wider|taller)\b|\bphysically\s+(?:bigger|larger)\b", re.I),

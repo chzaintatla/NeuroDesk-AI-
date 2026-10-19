@@ -42,7 +42,7 @@ OPS = {  # op -> (permission action, needs a profile)
     "window": ("window", True), "close_window": ("close_window", True),
     # forms (app/services/form_service.py): read, fill and attach never submit; form_nav "submit" is only sent after approval
     "form_schema": ("read", True), "form_fill": ("type", True), "form_attach": ("type", True), "form_nav": ("click", True),
-    "form_result": ("read", True), "file_check": ("read", False),
+    "form_result": ("read", True), "file_check": ("read", False), "form_pick": ("type", True), "file_find": ("read", False),
 }
 SITES = {"youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "google": "https://www.google.com", "upwork": "https://www.upwork.com",
          "github": "https://github.com", "linkedin": "https://www.linkedin.com", "facebook": "https://www.facebook.com", "twitter": "https://x.com",

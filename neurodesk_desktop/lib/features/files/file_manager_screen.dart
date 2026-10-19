@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,7 +19,12 @@ class FileManagerScreen extends ConsumerStatefulWidget {
   ConsumerState<FileManagerScreen> createState() => _FileManagerScreenState();
 }
 
-class _FileManagerScreenState extends ConsumerState<FileManagerScreen> {
+class _FileManagerScreenState extends ConsumerState<FileManagerScreen> with TaskOriginScreen<FileManagerScreen> {
+  @override
+  String get originSurface => 'file_manager';
+  @override
+  String get originRoute => '/files';
+
   List<Map<String, dynamic>> _drives = [];
   List<Map<String, dynamic>> _places = [];
   String? _path; // null = This PC

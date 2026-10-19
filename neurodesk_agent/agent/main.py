@@ -620,7 +620,9 @@ _BROWSER_OPS = {"state", "list_tabs", "new_tab", "close_tab", "focus_tab", "navi
                 "extract_links", "search_page", "media",
                 # tabs and windows: each a separate action (closing a tab never closes its window)
                 "list_windows", "close_tabs", "duplicate_tab", "pin_tab", "unpin_tab", "restore_closed_tab",
-                "get_window_state", "focus_window", "window", "close_window"}
+                "get_window_state", "focus_window", "window", "close_window",
+                # forms: read / fill / move between pages / submit (submit only after the user's approval, see form_service)
+                "form_schema", "form_fill", "form_attach", "form_nav", "form_result", "form_pick"}
 
 
 class BrowserOpRequest(BaseModel):
@@ -741,8 +743,34 @@ async def browser_op(req: BrowserOpRequest):
         return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
     if req.op == "launch":
         return _bd.launch(str(req.args.get("browser", "")), req.args.get("profile_id"), req.args.get("url"))
+    if req.op == "file_check":  # a PC file the user named for a form: exists, readable, allowed type and size
+        from agent.services import form_files
+        try:
+            return form_files.inspect_pc_file(str((req.args or {}).get("path") or ""))
+        except form_files.FormFileError as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+    if req.op == "file_find":  # a CV / cover letter / transcript / certificate in Documents, Desktop or Downloads (names only)
+        from agent.services import form_files
+        try:
+            return form_files.find_documents(str((req.args or {}).get("doc_type") or ""))
+        except form_files.FormFileError as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
     if req.op not in _BROWSER_OPS or not req.install_id:
         raise HTTPException(status_code=400, detail="Unknown browser operation")
+    if req.op == "form_attach":
+        # the files are read here on the PC (a path) or fetched from the server (a chat file), then handed to the page
+        from agent.services import form_files
+        a = req.args or {}
+        sources = (a.get("sources") or [])[:form_files.MAX_FILES]
+        try:
+            files = [form_files.load(s, req.backend_url or "", req.token or "") for s in sources]
+        except form_files.FormFileError as exc:
+            return {"ok": False, "code": exc.code, "error": exc.message}
+        for f in files:
+            if not form_files.check_accept(f["name"], f["mime"], str(a.get("accept") or "")):
+                return {"ok": False, "code": "not_accepted", "error": f"The form only accepts {a.get('accept')}; {f['name']} is not one of those."}
+        res = await bridge.request(req.install_id, "form_attach", {"key": a.get("key"), "files": files}, timeout=90)
+        return {**res, "sent": [{"name": f["name"], "size": f["size"], "mime": f["mime"]} for f in files]}
     timeout = 120 if req.op in ("web_search", "navigate", "new_tab") else 60
     args = dict(req.args or {})
     local_preview = bool(args.pop("local_preview", False))

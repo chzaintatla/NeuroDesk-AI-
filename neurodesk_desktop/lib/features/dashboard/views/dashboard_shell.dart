@@ -22,6 +22,7 @@ const _nav = <(String, String, String?)>[
   ('Applications', 'assets/images/apps.svg', '/apps'),
   ('Browser Automation', 'assets/images/automation.svg', '/browser'),
   ('Email Assistant', 'assets/images/email.svg', '/email'),
+  ('Fill a Form', 'assets/images/email.svg', '/forms'),
   ('Terminal', 'assets/images/advanced.svg', '/terminal'),
   ('System Control', 'assets/images/agent.svg', '/system'),
   ('LEARNING & MEMORY', '', null),
@@ -112,7 +113,13 @@ class _TopBar extends ConsumerWidget {
               );
             },
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: tr('Show QR code to link your phone again'),
+            icon: Icon(Icons.qr_code_2, color: AppTheme.textDark),
+            onPressed: () => context.go('/connection'),
+          ),
+          const SizedBox(width: 8),
           if (profile != null)
             Tooltip(
               message: profile.email,
@@ -184,6 +191,17 @@ class _Sidebar extends StatelessWidget {
               children: [
                 Divider(color: AppTheme.borderGrey, height: 1),
                 const SizedBox(height: 4),
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    leading: const Icon(Icons.qr_code_2, color: AppTheme.primaryBlue, size: 20),
+                    title: Text(tr('Scan QR again'), style: TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w600, fontSize: 14)),
+                    subtitle: Text(tr('Link your phone again'), style: TextStyle(color: AppTheme.textLight, fontSize: 11)),
+                    onTap: () => context.go('/connection'),
+                  ),
+                ),
                 Material(
                   color: Colors.transparent,
                   child: ListTile(

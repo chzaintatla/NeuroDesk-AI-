@@ -7,6 +7,7 @@
 
 import { searchInPage, threadInPage, replyInPage } from './gmail_page.js';
 import * as page from './page_ops.js';
+import * as form from './form_ops.js';
 
 const AGENT_URL = 'ws://127.0.0.1:8002/ext';
 let ws = null;
@@ -414,6 +415,36 @@ async function browse(op, args) {
       return { ok: false, code: 'screenshot_failed', error: 'The browser did not allow a screenshot of this tab.' };
     }
   }
+  // ---- forms (form_ops.js): read the form, fill it, attach files, move between pages; submit only when the agent
+  // asks after the user's approval of the exact draft
+  if (op === 'form_schema') {
+    let r = { ok: true, fields: [] };
+    for (let i = 0; i < 10; i++) {  // forms often render a moment after the page loads
+      r = await run(t.id, form.formSchema, []);
+      if (!r.ok || (r.fields || []).length || r.login_wall || r.closed) break;
+      await new Promise((done) => setTimeout(done, 700));
+    }
+    return { ...r, tab_id: t.id };
+  }
+  if (op === 'form_fill') return { ...(await run(t.id, form.formFill, [args.values || {}])), tab_id: t.id };
+  if (op === 'form_pick') return { ...(await run(t.id, form.formPick, [String(args.key || ''), String(args.value || '')])), tab_id: t.id };
+  if (op === 'form_attach') {
+    const files = (args.files || []).slice(0, 10);
+    if (files.reduce((n, f) => n + String(f.b64 || '').length * 0.75, 0) > 15 * 1024 * 1024) return { ok: false, code: 'too_large', error: 'Files over 15 MB in total are not attached.' };
+    return { ...(await run(t.id, form.formAttach, [String(args.key || ''), files])), tab_id: t.id };
+  }
+  if (op === 'form_nav') {
+    const which = ['next', 'back', 'submit'].includes(args.which) ? args.which : null;
+    if (!which) return { ok: false, code: 'bad_args', error: 'Unknown form button.' };
+    const r = await run(t.id, form.formNav, [which]);
+    if (!r.ok) return r;
+    await new Promise((done) => setTimeout(done, 1500));
+    const loaded = await waitLoaded(t.id, 30000);
+    await new Promise((done) => setTimeout(done, 800));
+    if (which === 'submit') return { ...(await run(currentId(t.id), form.formResult, [])), clicked: true, load: loaded.ok ? 'loaded' : loaded.code, tab_id: currentId(t.id) };
+    return { ok: true, clicked: which, url: loaded.url, tab_id: currentId(t.id) };
+  }
+  if (op === 'form_result') return { ...(await run(t.id, form.formResult, [])), tab_id: t.id };
   const pageOps = {
     snapshot: [page.snapshot, [max * 10]],
     guard: [page.guard, []],

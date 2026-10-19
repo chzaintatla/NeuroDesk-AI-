@@ -13,6 +13,9 @@ import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:flutter/services.dart';
+import 'package:neurodesk/core/widgets/neuro_kit.dart';
+import 'package:neurodesk/features/profile/widgets/profile_kit.dart';
 
 /// The user's picture and one-line bio. A photo is kept on this phone and uploaded to the account
 /// ([remoteUrl] is the server's copy), so it also shows on other phones; presets and the bio stay local.
@@ -21,19 +24,25 @@ class LocalProfile {
   final String? remoteUrl; // full address of the uploaded picture, if any
   final int preset; // -1 = none
   final String bio;
-  const LocalProfile({this.photoPath, this.remoteUrl, this.preset = -1, this.bio = ''});
+  final String phone; // optional, kept on this phone
+  final String dialCode; // flag + code, e.g. 🇵🇰+92
+  const LocalProfile({this.photoPath, this.remoteUrl, this.preset = -1, this.bio = '', this.phone = '', this.dialCode = '🇵🇰+92'});
 
   LocalProfile copyWith({String? photoPath, int? preset, String? bio, bool clearPhoto = false}) => LocalProfile(
       photoPath: clearPhoto ? null : (photoPath ?? this.photoPath),
       remoteUrl: clearPhoto ? null : remoteUrl,
       preset: preset ?? this.preset,
-      bio: bio ?? this.bio);
+      bio: bio ?? this.bio,
+      phone: phone,
+      dialCode: dialCode);
 }
 
 class LocalProfileController extends Notifier<LocalProfile> {
   static const _photo = 'profile_photo';
   static const _preset = 'profile_preset';
   static const _bio = 'profile_bio';
+  static const _phone = 'profile_phone';
+  static const _dial = 'profile_dial';
 
   @override
   LocalProfile build() {
@@ -45,7 +54,7 @@ class LocalProfileController extends Notifier<LocalProfile> {
     final p = await SharedPreferences.getInstance();
     var photo = p.getString(_photo);
     if (photo != null && !await File(photo).exists()) photo = null;
-    state = LocalProfile(photoPath: photo, preset: p.getInt(_preset) ?? -1, bio: p.getString(_bio) ?? '');
+    state = LocalProfile(photoPath: photo, preset: p.getInt(_preset) ?? -1, bio: p.getString(_bio) ?? '', phone: p.getString(_phone) ?? '', dialCode: p.getString(_dial) ?? '🇵🇰+92');
     await _loadRemote();
   }
 
@@ -55,7 +64,7 @@ class LocalProfileController extends Notifier<LocalProfile> {
       final r = await apiClient.get('/auth/profile');
       final url = r.data is Map ? r.data['avatar_url'] as String? : null;
       final base = await getServerUrl();
-      state = LocalProfile(photoPath: state.photoPath, preset: state.preset, bio: state.bio,
+      state = LocalProfile(photoPath: state.photoPath, preset: state.preset, bio: state.bio, phone: state.phone, dialCode: state.dialCode,
           remoteUrl: (url == null || url.isEmpty) ? null : '$base$url');
     } catch (_) {
       // offline or signed out: the local picture, if any, is shown
@@ -65,6 +74,13 @@ class LocalProfileController extends Notifier<LocalProfile> {
   Future<void> setBio(String bio) async {
     state = state.copyWith(bio: bio);
     await (await SharedPreferences.getInstance()).setString(_bio, bio);
+  }
+
+  Future<void> setPhone(String phone, String dialCode) async {
+    state = LocalProfile(photoPath: state.photoPath, remoteUrl: state.remoteUrl, preset: state.preset, bio: state.bio, phone: phone, dialCode: dialCode);
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_phone, phone);
+    await p.setString(_dial, dialCode);
   }
 
   Future<void> setPreset(int i) async {
@@ -78,7 +94,7 @@ class LocalProfileController extends Notifier<LocalProfile> {
   /// Shows the picture at once, then uploads it to the account. Returns an error message if the upload
   /// failed (the picture is still kept on this phone).
   Future<String?> setPhoto(String path) async {
-    state = LocalProfile(photoPath: path, preset: -1, bio: state.bio);
+    state = LocalProfile(photoPath: path, preset: -1, bio: state.bio, phone: state.phone, dialCode: state.dialCode);
     final p = await SharedPreferences.getInstance();
     await p.setString(_photo, path);
     await p.remove(_preset);
@@ -86,7 +102,7 @@ class LocalProfileController extends Notifier<LocalProfile> {
       final r = await apiClient.postFile('/auth/avatar', path);
       final url = r.data['avatar_url'] as String?;
       final base = await getServerUrl();
-      state = LocalProfile(photoPath: path, preset: -1, bio: state.bio, remoteUrl: url == null ? null : '$base$url');
+      state = LocalProfile(photoPath: path, preset: -1, bio: state.bio, phone: state.phone, dialCode: state.dialCode, remoteUrl: url == null ? null : '$base$url');
       return null;
     } on DioException catch (e) {
       final data = e.response?.data;
@@ -103,7 +119,7 @@ class LocalProfileController extends Notifier<LocalProfile> {
   }
 
   Future<void> removeAvatar() async {
-    state = LocalProfile(bio: state.bio);
+    state = LocalProfile(bio: state.bio, phone: state.phone, dialCode: state.dialCode);
     _deleteRemote();
     final p = await SharedPreferences.getInstance();
     await p.remove(_photo);
@@ -117,21 +133,24 @@ class LocalProfileController extends Notifier<LocalProfile> {
     await p.remove(_photo);
     await p.remove(_preset);
     await p.remove(_bio);
+    await p.remove(_phone);
+    await p.remove(_dial);
   }
 }
 
 final localProfileProvider = NotifierProvider<LocalProfileController, LocalProfile>(LocalProfileController.new);
 
-/// Ready-made pictures for people who do not want to use a photo.
+/// Ready-made pictures for people who do not want to use a photo: the NeuroDesk robot in nine colours.
 const avatarPresets = <({IconData icon, List<Color> colors, bool robot})>[
   (icon: Icons.smart_toy, colors: [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], robot: true),
-  (icon: Icons.rocket_launch, colors: [Color(0xFFFB923C), Color(0xFFEA580C)], robot: false),
-  (icon: Icons.bolt, colors: [Color(0xFFFBBF24), Color(0xFFF59E0B)], robot: false),
-  (icon: Icons.auto_awesome, colors: [Color(0xFFF472B6), Color(0xFFDB2777)], robot: false),
-  (icon: Icons.code, colors: [Color(0xFF38BDF8), Color(0xFF2563EB)], robot: false),
-  (icon: Icons.eco, colors: [Color(0xFF34D399), Color(0xFF059669)], robot: false),
-  (icon: Icons.sports_esports, colors: [Color(0xFFA78BFA), Color(0xFF7C3AED)], robot: false),
-  (icon: Icons.diamond, colors: [Color(0xFF2DD4BF), Color(0xFF0D9488)], robot: false),
+  (icon: Icons.smart_toy, colors: [Color(0xFF22D3EE), Color(0xFF0891B2)], robot: true),
+  (icon: Icons.smart_toy, colors: [Color(0xFFF472B6), Color(0xFFDB2777)], robot: true),
+  (icon: Icons.smart_toy, colors: [Color(0xFFFB923C), Color(0xFFEA580C)], robot: true),
+  (icon: Icons.smart_toy, colors: [Color(0xFF34D399), Color(0xFF059669)], robot: true),
+  (icon: Icons.smart_toy, colors: [Color(0xFFFBBF24), Color(0xFFD97706)], robot: true),
+  (icon: Icons.smart_toy, colors: [Color(0xFF38BDF8), Color(0xFF2563EB)], robot: true),
+  (icon: Icons.smart_toy, colors: [Color(0xFF818CF8), Color(0xFF4338CA)], robot: true),
+  (icon: Icons.smart_toy, colors: [Color(0xFF475569), Color(0xFF1E293B)], robot: true),
 ];
 
 /// The user's picture: their photo, a chosen preset, or their initial.
@@ -221,58 +240,108 @@ Future<void> showAvatarSheet(BuildContext context, WidgetRef ref) async {
     }
   }
 
-  await showModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+  await showGlassSheet<void>(
+    context,
+    scrollable: true,
+    builder: (ctx) => Consumer(builder: (ctx, ref, _) {
+      final lp = ref.watch(localProfileProvider);
+      final hasPicture = lp.photoPath != null || lp.remoteUrl != null || lp.preset >= 0;
+      Widget option(IconData icon, List<Color> colors, String label, VoidCallback onTap) => SettingsRow(icon: icon, colors: colors, title: label, onTap: onTap);
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(tr('Change Avatar'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: NeuroColors.title(ctx))),
+        const SizedBox(height: 12),
+        SettingsGroup(children: [
+          option(Icons.photo_camera_rounded, const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], 'Take photo', () {
+            Navigator.pop(ctx);
+            pick(ImageSource.camera);
+          }),
+          option(Icons.photo_library_rounded, NeuroColors.email, 'Choose from gallery', () {
+            Navigator.pop(ctx);
+            pick(ImageSource.gallery);
+          }),
+        ]),
+        const SizedBox(height: 18),
+        const GroupHeader('NeuroDesk robots'),
+        GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 14,
           children: [
-            Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
-            const SizedBox(height: 16),
-            Text(tr('Profile picture'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-            const SizedBox(height: 12),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: GradientIcon(icon: Icons.photo_camera, colors: const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], size: 42),
-              title: Text(tr('Take a photo'), style: TextStyle(fontWeight: FontWeight.w600)),
-              onTap: () {
-                Navigator.pop(ctx);
-                pick(ImageSource.camera);
-              },
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: GradientIcon(icon: Icons.photo_library, colors: const [Color(0xFFF472B6), Color(0xFFDB2777)], size: 42),
-              title: Text(tr('Choose from gallery'), style: TextStyle(fontWeight: FontWeight.w600)),
-              onTap: () {
-                Navigator.pop(ctx);
-                pick(ImageSource.gallery);
-              },
-            ),
-            const SizedBox(height: 6),
-            Text(tr('Or pick one'), style: TextStyle(color: AppTheme.textLight, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 10),
-            AvatarPresetRow(onPicked: (i) {
-              controller.setPreset(i);
-              Navigator.pop(ctx);
-            }),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: () {
-                controller.removeAvatar();
-                Navigator.pop(ctx);
-              },
-              icon: const Icon(Icons.delete_outline, color: Colors.red),
-              label: Text(tr('Remove picture'), style: TextStyle(color: Colors.red)),
-            ),
+            for (var i = 0; i < avatarPresets.length; i++)
+              _RobotChoice(
+                preset: avatarPresets[i],
+                selected: lp.preset == i && lp.photoPath == null && lp.remoteUrl == null,
+                onTap: () {
+                  controller.setPreset(i);
+                  HapticFeedback.selectionClick();
+                },
+              ),
           ],
         ),
-      ),
-    ),
+        if (hasPicture) ...[
+          const SizedBox(height: 14),
+          TextButton.icon(
+            onPressed: () {
+              controller.removeAvatar();
+              Navigator.pop(ctx);
+              showStatusSnackBar(context, tr('Photo removed.'));
+            },
+            icon: const Icon(Icons.delete_outline_rounded, color: kDangerRed),
+            label: Text(tr('Remove photo'), style: const TextStyle(color: kDangerRed, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ]);
+    }),
   );
+}
+
+/// One robot in the grid: gradient circle, a gradient ring and check badge when selected.
+class _RobotChoice extends StatelessWidget {
+  const _RobotChoice({required this.preset, required this.selected, required this.onTap});
+  final ({IconData icon, List<Color> colors, bool robot}) preset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        selected: selected,
+        button: true,
+        label: tr('Robot avatar'),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Stack(clipBehavior: Clip.none, children: [
+            AnimatedContainer(
+              duration: kAnimFast,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(shape: BoxShape.circle, gradient: selected ? kBrandGradient : null),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C1745) : Colors.white),
+                child: Container(
+                  decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: preset.colors, begin: Alignment.topLeft, end: Alignment.bottomRight)),
+                  padding: const EdgeInsets.all(12),
+                  child: Image.asset('assets/images/Robot.png', fit: BoxFit.contain),
+                ),
+              ),
+            ),
+            PositionedDirectional(
+              end: 2,
+              bottom: 2,
+              child: AnimatedScale(
+                duration: kAnimFast,
+                scale: selected ? 1 : 0,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(gradient: kBrandGradient, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                  child: const Icon(Icons.check_rounded, color: Colors.white, size: 14),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
 }
 
 /// The row of ready-made pictures (selected one is ringed).
@@ -289,23 +358,7 @@ class AvatarPresetRow extends ConsumerWidget {
         scrollDirection: Axis.horizontal,
         itemCount: avatarPresets.length,
         separatorBuilder: (_, _) => const SizedBox(width: 12),
-        itemBuilder: (context, i) {
-          final p = avatarPresets[i];
-          return GestureDetector(
-            onTap: () => onPicked(i),
-            child: AnimatedContainer(
-              duration: kAnimFast,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: selected == i ? AppTheme.primaryBlue : Colors.transparent, width: 2.5)),
-              child: Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: p.colors, begin: Alignment.topLeft, end: Alignment.bottomRight)),
-                child: p.robot ? Padding(padding: const EdgeInsets.all(6), child: Image.asset('assets/images/Robot.png')) : Icon(p.icon, color: Colors.white, size: 24),
-              ),
-            ),
-          );
-        },
+        itemBuilder: (context, i) => SizedBox(width: 58, child: _RobotChoice(preset: avatarPresets[i], selected: selected == i, onTap: () => onPicked(i))),
       ),
     );
   }

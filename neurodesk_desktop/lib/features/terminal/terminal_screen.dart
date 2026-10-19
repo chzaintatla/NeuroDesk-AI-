@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'dart:convert';
 import 'dart:io' show SocketException;
 import 'package:flutter/material.dart';
@@ -93,7 +94,12 @@ class TerminalScreen extends ConsumerStatefulWidget {
   ConsumerState<TerminalScreen> createState() => _TerminalScreenState();
 }
 
-class _TerminalScreenState extends ConsumerState<TerminalScreen> {
+class _TerminalScreenState extends ConsumerState<TerminalScreen> with TaskOriginScreen<TerminalScreen> {
+  @override
+  String get originSurface => 'terminal';
+  @override
+  String get originRoute => '/terminal';
+
   final _tabs = <_Tab>[];
   List<Map<String, dynamic>> _shells = [];
   int _sel = -1;

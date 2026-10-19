@@ -1,4 +1,5 @@
 import 'redact.dart';
+import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,6 +41,8 @@ class ApiClient {
         if (token != null) {
           options.headers['Authorization'] = 'Bearer $token';
         }
+        // where in the app this was started, so an approval is shown on the same screen (routing context only)
+        options.headers.addAll(TaskOrigin.headers(deviceId: prefs.getInt('paired_device_id')));
         return handler.next(options);
       },
       onResponse: (response, handler) {
@@ -92,6 +95,15 @@ class ApiClient {
   /// Multipart upload of one file as the form field [field].
   Future<Response> postFile(String endpoint, String path, {String field = 'file'}) async {
     final form = FormData.fromMap({field: await MultipartFile.fromFile(path, filename: path.split(RegExp(r'[\\/]')).last)});
+    return await _dio.post(endpoint, data: form);
+  }
+
+  /// A form post with text fields and, optionally, one file.
+  Future<Response> postForm(String endpoint, Map<String, dynamic> fields, {String? filePath, String fileField = 'file'}) async {
+    final form = FormData.fromMap({
+      ...fields,
+      if (filePath != null) fileField: await MultipartFile.fromFile(filePath, filename: filePath.split(RegExp(r'[\\/]')).last),
+    });
     return await _dio.post(endpoint, data: form);
   }
 

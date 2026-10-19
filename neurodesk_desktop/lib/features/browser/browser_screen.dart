@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'dart:io' show SocketException;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,7 +53,12 @@ class BrowserScreen extends ConsumerStatefulWidget {
   ConsumerState<BrowserScreen> createState() => _BrowserScreenState();
 }
 
-class _BrowserScreenState extends ConsumerState<BrowserScreen> {
+class _BrowserScreenState extends ConsumerState<BrowserScreen> with TaskOriginScreen<BrowserScreen> {
+  @override
+  String get originSurface => 'browser_automation';
+  @override
+  String get originRoute => '/browser';
+
   static const _prefKey = 'browser_install_id';
   List<Map<String, dynamic>> _browsers = [];
   String? _installId;

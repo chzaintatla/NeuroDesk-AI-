@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/files/file_manager_screen.dart';
 import '../../features/browser/browser_screen.dart';
+import '../../features/browser/form_screen.dart';
 import '../../features/terminal/terminal_screen.dart';
 import '../../features/splash/views/splash_screen.dart';
 import '../../features/auth/views/onboarding_screen.dart';
@@ -65,6 +66,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/files', builder: (_, _) => const FileManagerScreen()),
           GoRoute(path: '/apps', builder: (_, _) => const AppsScreen()),
           GoRoute(path: '/browser', builder: (_, _) => const BrowserScreen()),
+          GoRoute(path: '/forms', builder: (_, _) => const FormScreen()),
           GoRoute(path: '/terminal', builder: (_, _) => const TerminalScreen()),
           GoRoute(path: '/email', builder: (_, _) => const ActionsScreen(groupId: 'email')),
           GoRoute(path: '/system', builder: (_, _) => const ActionsScreen(groupId: 'system')),

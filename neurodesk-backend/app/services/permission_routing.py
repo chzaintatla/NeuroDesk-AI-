@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from sqlalchemy.orm import Session
 
 from app.database.models import Command, Device, PermissionRequest
-from app.services import permission_audit, selection_service
+from app.services import approval_validator, permission_audit, permission_events, selection_service
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 
@@ -204,6 +204,7 @@ def prepare(db: Session, req: PermissionRequest, command: Command, plan: dict, o
     req.request_details = json.dumps(details_of(plan, verdict.get("category", "")))
     req.task_version = 1
     req.routing_status = "unrouted"
+    approval_validator.pin_action(req, plan)  # the exact action being asked about
     db.commit()
     permission_audit.record(db, req, "created", to_status=req.status,
                             detail=f"{req.requested_action}; {route['execution_requirement']}; route {route['ui_route']}")
@@ -265,13 +266,16 @@ def _set_routing(db: Session, req: PermissionRequest, status: str, event: str, d
 async def deliver_request(db: Session, req: PermissionRequest, command: Command, plan: dict, route: dict, extra: dict) -> str:
     """Sends the request to the app the task was started in. Returns the routing status:
     "delivered" | "pending_center" (that app is not connected: it stays pending in the database) | "rerouted"."""
-    payload = {**extra, **request_out(req)}
+    # command_text is what the apps show: the scrubbed summary. The task's script/plan is never sent for review.
+    payload = {**{k: v for k, v in extra.items() if k not in ("execution_plan", "command_text")},
+               **request_out(req), "command_text": req.request_summary or "this action"}
     message = build_message("permission.request", payload, task_id=str(command.id))
     device_id = command.device_id
     targets = _connected(device_id, req.initiating_platform)
     if targets:
         if await _send(targets, device_id, message):
             _set_routing(db, req, "delivered", "delivered", f"to {req.initiating_platform or 'any'} app(s) on the PC's channel")
+            await permission_events.publish(req, "delivered", target_platform=req.initiating_platform)
             return "delivered"
 
     # the app that started the task is not reachable: keep the request, never approve it
@@ -339,3 +343,27 @@ def get_pending_requests(db: Session, user_id: int, device_id: Optional[int] = N
             continue
         out.append(request_out(r))
     return out
+
+
+async def redeliver_open(db: Session, device_id: int, client_kind: str, websocket) -> int:
+    """An app has just (re)connected: show it the questions that are still open for it. This is what brings a
+    request back after the app was closed or restarted, without the app having to ask. (An app can also read
+    GET /permissions/pending.) The same request is never duplicated on screen: apps match on request_id."""
+    platform = "mobile" if client_kind == "mobile" else "desktop"
+    now = datetime.utcnow()
+    rows = (db.query(PermissionRequest).filter(PermissionRequest.execution_device_id == device_id, PermissionRequest.status == "pending")
+            .order_by(PermissionRequest.id).all())
+    sent = 0
+    for r in rows:
+        if r.expires_at is not None and r.expires_at <= now:
+            continue
+        mine = r.initiating_platform in (None, platform)
+        if not mine and selection_service.get_pref(db, r.user_id, PREF_NOTIFY_OTHER) != "on":
+            continue  # another app's question stays with that app unless the user allowed otherwise
+        payload = {**request_out(r), "command_text": r.request_summary or "this action", "resent": True}
+        try:
+            await websocket.send_text(json.dumps(build_message("permission.request", payload, task_id=str(r.command_id))))
+            sent += 1
+        except Exception:
+            break
+    return sent

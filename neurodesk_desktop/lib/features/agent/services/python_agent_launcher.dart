@@ -16,6 +16,14 @@ class PythonAgentLauncher {
 
   Process? _process;
   bool get isManaged => _process != null;
+  Future<bool>? _starting; // one start at a time: callers share it instead of launching twice
+  Timer? _watchdog;
+
+  /// Keeps the agent up while the app is open: checks every 30s and starts it
+  /// again if it stopped (crashed, killed, or never started at logon).
+  void startWatchdog() {
+    _watchdog ??= Timer.periodic(const Duration(seconds: 30), (_) => ensureRunning());
+  }
 
   Future<bool> _isAlreadyRunning() async {
     try {
@@ -38,12 +46,17 @@ class PythonAgentLauncher {
     final envDir = Platform.environment['NEURODESK_AGENT_DIR'];
     if (envDir != null && envDir.isNotEmpty) candidates.add(envDir);
 
-    final exeDir = File(Platform.resolvedExecutable).parent.path;
-    candidates.add(_join(exeDir, 'neurodesk_agent'));
-    candidates.add(_join(_join(exeDir, '..'), 'neurodesk_agent'));
-
-    candidates.add(_join(Directory.current.path, 'neurodesk_agent'));
-    candidates.add(_join(Directory.current.parent.path, 'neurodesk_agent'));
+    // Walk up from the executable and the working directory. A debug build lives at
+    // neurodesk_desktop\build\windows\x64\runner\Debug, five levels below the repo root,
+    // and the working directory is only the project folder when started via `flutter run`.
+    for (final start in [File(Platform.resolvedExecutable).parent, Directory.current]) {
+      var dir = start.absolute;
+      for (var i = 0; i < 8; i++) {
+        candidates.add(_join(dir.path, 'neurodesk_agent'));
+        if (dir.parent.path == dir.path) break; // reached the drive root
+        dir = dir.parent;
+      }
+    }
 
     for (final dir in candidates) {
       if (await File(_join(dir, 'run_agent.py')).exists()) return dir;
@@ -62,7 +75,9 @@ class PythonAgentLauncher {
   /// Starts the agent if it isn't already running (someone may have started
   /// it by hand, or a previous instance of this app may still own it).
   /// Returns true once the agent responds to a health check.
-  Future<bool> ensureRunning() async {
+  Future<bool> ensureRunning() => _starting ??= _ensureRunning().whenComplete(() => _starting = null);
+
+  Future<bool> _ensureRunning() async {
     if (await _isAlreadyRunning()) {
       debugPrint('[PyAgent] Already running on $_baseUrl');
       return true;
@@ -131,6 +146,8 @@ class PythonAgentLauncher {
   /// Stops the process this launcher started. Does nothing if the agent was
   /// already running independently (nothing to own, so nothing to kill).
   void stop() {
+    _watchdog?.cancel();
+    _watchdog = null;
     _process?.kill();
     _process = null;
   }

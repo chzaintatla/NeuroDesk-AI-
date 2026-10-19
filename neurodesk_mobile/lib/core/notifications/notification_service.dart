@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:neurodesk/core/notifications/notification_prefs.dart';
 
 /// Local notifications for task results and approval requests.
 ///
@@ -67,19 +68,26 @@ class NotificationService {
     if (!_ready) return;
     if (onlyInBackground && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
     try {
+      final silent = await NotificationPrefs.sound() == 'Silent';
+      final vibrate = await NotificationPrefs.vibration() != 'Off';
+      final hide = await NotificationPrefs.hideContent();
       await _plugin.show(
         id: _nextId++,
         title: title,
         body: body.length > 200 ? '${body.substring(0, 200)}…' : body,
-        notificationDetails: const NotificationDetails(
+        notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             _channelId,
             'Task updates',
             channelDescription: 'Results of tasks run on your computer and approval requests',
             importance: Importance.high,
             priority: Priority.high,
+            playSound: !silent,
+            enableVibration: vibrate,
+            // on the lock screen: only "NeuroDesk AI" when the user hides the content
+            visibility: hide ? NotificationVisibility.private : NotificationVisibility.public,
           ),
-          iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true, presentBadge: true),
+          iOS: DarwinNotificationDetails(presentAlert: true, presentSound: !silent, presentBadge: true),
         ),
       );
     } catch (e) {

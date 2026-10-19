@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 
 class CommandModel {
   final int id;
-  final int deviceId;
+  final int? deviceId;
   final String command;
   final String status;
   final String createdAt;
@@ -84,6 +84,23 @@ class HistoryViewModel extends Notifier<AsyncValue<List<CommandModel>>> {
   Future<void> refresh() async {
     state = const AsyncValue.loading();
     await _fetchHistory();
+  }
+
+  /// Reloads without showing the loading state (pull to refresh, polling running tasks).
+  Future<void> silentRefresh() => _fetchHistory();
+
+  /// Deletes every task in the history. Returns how many could not be removed.
+  Future<int> clearAll() async {
+    var failed = 0;
+    for (final c in [...?state.value]) {
+      try {
+        await apiClient.delete('/commands/${c.id}');
+      } catch (_) {
+        failed++;
+      }
+    }
+    await _fetchHistory();
+    return failed;
   }
 
   /// Removes one task from the user's history. Returns false if the server refused.

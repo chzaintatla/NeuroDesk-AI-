@@ -251,6 +251,9 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
 
   int _indexOfCommand(int commandId) => state.indexWhere((m) => m.isTask && m.commandId == commandId);
 
+  /// Hides one message from this screen (long-press → Delete).
+  void removeMessage(ChatMessage m) => _removeMessage(m);
+
   void _removeMessage(ChatMessage m) => state = state.where((x) => !identical(x, m)).toList();
 
   /// One card per task: create it the first time we hear about [commandId], update it after that.

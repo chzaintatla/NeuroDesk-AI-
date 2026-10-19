@@ -97,7 +97,7 @@ void main() {
         };
     server.routes['POST /schedules/'] = (o) => schedule(3, 'Lock PC');
 
-    await t.pumpWidget(const MaterialApp(home: SchedulesScreen()));
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: SchedulesScreen())));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.text('Lock the PC'), findsOneWidget);
     expect(find.text('Every day at 09:00'), findsOneWidget);
@@ -137,7 +137,7 @@ void main() {
     addTearDown(t.view.reset);
     server.routes['GET /schedules/'] = (_) => [];
     server.routes['GET /actions/catalog'] = (_) => {'groups': []};
-    await t.pumpWidget(const MaterialApp(home: SchedulesScreen()));
+    await t.pumpWidget(const ProviderScope(child: MaterialApp(home: SchedulesScreen())));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.text('No schedules yet'), findsOneWidget);
     await t.tap(find.text('New schedule'));
@@ -176,7 +176,8 @@ void main() {
     await t.pumpWidget(const ProviderScope(child: MaterialApp(home: AppsScreen())));
     await t.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.text('Visual Studio Code'), findsOneWidget);
-    expect(find.text('1.95 · Microsoft · Development'), findsOneWidget);
+    expect(find.text('1.95 · Microsoft'), findsOneWidget);
+    expect(find.text('Development'), findsWidgets); // category pill (and its filter chip)
     expect(find.textContaining('3 apps · updated'), findsOneWidget);
     expect(server.calls.where((c) => c.contains('discover')), isEmpty, reason: 'a fresh list is not discovered again');
     await t.enterText(find.byType(TextField), 'micro');

@@ -34,7 +34,23 @@ and other users' sessions (404).
 - Backend: `tests/test_form_automation.py` 51 passed (browser simulated). Agent: `test_form_files.py` 4 passed. Desktop: `form_screen_test.dart` 6 passed.
 - Not executed: real third-party forms (Google/Microsoft Forms), a real phone, a real UAC-free end-to-end run through the desktop app.
 
+## Added later
+- **Earlier pages of a multi-page form can be edited**: `set <field> to …` on an earlier page goes back page by page (`form_nav back`), writes only the
+  changed value, reads each page back, comes forward again and returns to the review with a new draft version (the approval is void). If going back fails
+  the session says so and asks for a manual fix + `revalidate`.
+- **Custom widgets**: Google-style drop-downs (`role=listbox/option`, ARIA comboboxes) are read with their options and chosen by their own step (`form_pick`: open,
+  click the option, read back); a date asked as Month / Day / Year boxes is one `date` field (YYYY-MM-DD). Verified in real Chrome on a local page.
+- **Saved details** (`form_profile_items`): `save for forms: Phone number: …`, `show my saved form details`, `forget saved <label>`, `save my details` (after a form),
+  `use saved <label>`; REST `/form-automation/profile`; desktop "Saved details" dialog. Non-sensitive items the user allowed are filled and marked
+  "(from your saved details)"; ID numbers, bank details etc. are flagged sensitive, hidden, and only used when asked for each time.
+- **Templates** (`form_templates`): `save this form as a template <name>` stores which labels the saved details answer and which documents (CV, cover letter…)
+  the form asks for, never answers; the next form on the same site applies it, re-reads the form, and needs review and approval again.
+- **CV / document search**: `find my CV` (also resume, cover letter, transcript, certificate) searches only Documents, Desktop and Downloads (depth 3) by file
+  name, never inside files, lists candidates, and attaches only the one you number (`use 2`), after the normal PC file checks.
+
+## Tests (executed 2026-10-19)
+Real Chrome 13 (incl. custom drop-down + split date), backend 63 form tests (`test_form_automation.py`, `test_form_extras.py`), agent `test_form_files.py` 5, desktop `form_screen_test.dart` 7.
+
 ## Known limits
-Multi-page forms: later pages work, but fields on earlier pages can no longer be edited. Custom widgets (date pickers, Google-style drop-downs) may need manual
-input. Drafts survive in PostgreSQL; the browser tab must still be open (else retry re-reads the form). Reusable profile vault, templates and CV search from the
-prompt are not implemented.
+Date pickers that open a calendar popup (not three boxes or a text box) still need manual input. Custom lists whose options are only created while open may not
+be read. Going back needs the form's own Back button. Templates match by site and label wording. Not tried on real Google/Microsoft Forms.

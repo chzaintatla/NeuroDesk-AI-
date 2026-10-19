@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Command, PermissionDecision as DecisionRow, PermissionRequest
 from app.security import permission_service
-from app.services import permission_audit
+from app.services import permission_audit, permission_events
 
 DECISIONS = {"allow_once": "allowed_once", "allow_session": "allowed_session", "always_allow": "always_allowed", "deny": "denied"}
 APPROVED = ("allowed_once", "allowed_session", "always_allowed")
@@ -126,6 +126,7 @@ async def invalidate_and_reissue(db: Session, req: PermissionRequest, command: C
         return None
     db.refresh(req)
     permission_audit.record(db, req, "invalidated", from_status="pending", to_status="invalidated", detail=reason)
+    await permission_events.publish(req, "invalidated", reason="the task changed after it was shown")
 
     new = PermissionRequest(
         user_id=req.user_id, command_id=req.command_id, category=req.category, risk_level=req.risk_level, reason=req.reason,
@@ -143,7 +144,7 @@ async def invalidate_and_reissue(db: Session, req: PermissionRequest, command: C
     await permission_routing.deliver_request(db, new, command, plan,
                                              {"ui_route": new.preferred_ui_route, "fallback_ui_route": new.fallback_ui_route,
                                               "execution_requirement": new.execution_requirement},
-                                             {"command_text": command.command, "execution_plan": plan, "reissued": True})
+                                             {"reissued": True})
     return new
 
 
@@ -230,5 +231,5 @@ def close_open_requests(db: Session, command_id: int, new_status: str = "cancell
         if res.rowcount == 1:
             db.refresh(req)
             permission_audit.record(db, req, new_status, from_status="pending", to_status=new_status, detail=reason or "task ended")
-            ids.append(req.id)
+            ids.append(req)
     return ids

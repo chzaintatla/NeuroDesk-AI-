@@ -22,7 +22,8 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
-from app.database.models import Attachment, Command, Conversation, FormApproval, FormAttachment, FormField, FormSession, User
+from app.database.models import Attachment, Command, Conversation, FormApproval, FormAttachment, FormField, FormSession, Message, User
+from app.services import form_vault
 from app.websocket.manager import manager
 
 log = logging.getLogger(__name__)
@@ -444,6 +445,10 @@ async def on_result(db: Session, command: Command, plan: dict, status: str, data
             return await _filled(db, user, s, data, purpose)
         if kind == "form_attach":
             return await _attached(db, user, s, data, purpose)
+        if kind == "form_pick":
+            return await _picked(db, user, s, data, purpose)
+        if kind == "file_find":
+            return await _found(db, user, s, data, purpose)
         if kind == "file_check":
             return await _file_checked(db, user, s, data, purpose)
         if kind == "form_nav":
@@ -494,15 +499,38 @@ async def _schema(db, user, s, data, mode):
         return await _discovered(db, user, s, data)
     if mode == "readback":
         return await _readback(db, user, s, data)
+    if mode == "page_read":
+        return await _page_read(db, user, s, data)
     if mode == "submit_check":
         return await _submit_check(db, user, s, data)
     return True
 
 
+def _pj(s: FormSession) -> dict:
+    return _load(s.page_json, {}) or {}
+
+
+def _set_pj(db, s: FormSession, d: dict) -> None:
+    s.page_json = _j(d)
+    db.commit()
+
+
 def _store_page(s: FormSession, data: dict) -> dict:
+    old = _pj(s)
     page = {k: data.get(k) for k in ("has_submit", "has_next", "has_back", "captcha", "login", "login_wall", "closed", "submit_label", "url")}
+    for keep in ("walk", "picks"):  # work in progress that a re-read of the page must not forget
+        if old.get(keep):
+            page[keep] = old[keep]
     s.page_json = _j(page)
     return page
+
+
+def current_page(db, s) -> int:
+    return max([meta_of(f).get("page", 1) for f in fields_of(db, s) if meta_of(f).get("on_page")] + [1])
+
+
+def total_pages(db, s) -> int:
+    return max([meta_of(f).get("page", 1) for f in fields_of(db, s)] + [1])
 
 
 async def _discovered(db, user, s, data):
@@ -568,6 +596,8 @@ async def _discovered(db, user, s, data):
     parsed = parse_answers(s.instructions or "", fields)
     applied = _apply(db, s, parsed["values"], "user_message")
     unsupported = [f.label for f in fields if meta_of(f).get("unsupported")]
+    saved_note = _use_saved_details(db, user, s, fields)
+    unsupported = [f.label for f in fields if meta_of(f).get("unsupported")]
     lines = [f"**{s.form_title or 'Form'}** on {s.domain} — {len(fields)} field(s)" + (", multi-page (next page after this one)" if page.get("has_next") and not page.get("has_submit") else "") + "."]
     flags = _load(s.risk_json, [])
     if flags:
@@ -576,9 +606,44 @@ async def _discovered(db, user, s, data):
         lines += ["", "These controls cannot be filled by NeuroDesk and need you: " + ", ".join(unsupported) + "."]
     if parsed["_unmatched"]:
         lines += ["", "I did not find a field for: " + ", ".join(parsed["_unmatched"]) + "."]
+    if saved_note:
+        lines += ["", saved_note]
     await _say(db, user, s, "\n".join(lines))
     await _next_step(db, user, s)
     return True
+
+
+def _use_saved_details(db, user, s, fields) -> str:
+    """Fills empty fields from the user's saved details (non-sensitive, allowed ones) and from a template for this site; says
+    what came from where, and offers the sensitive ones instead of using them."""
+    note = []
+    if not form_vault.items(db, user):
+        return ""
+    empty = [f for f in fields if value_of(f) in (None, "", []) and f.field_type != "file" and not is_sensitive(f) and not meta_of(f).get("unsupported")]
+
+    def put(f, v, conf):
+        _apply(db, s, {f.stable_key: (v, conf)}, "saved_profile")
+
+    tpls = form_vault.templates_for(db, user, s.domain)
+    if tpls:
+        t = tpls[0]
+        saved = {i.item_key: i for i in form_vault.items(db, user)}
+        used_t = []
+        for mp in json.loads(t.mappings_json or "[]"):
+            it = saved.get(mp.get("vault_key") or "")
+            f = next((x for x in empty if _norm(x.label).rstrip(" *") == _norm(mp["label"]) and value_of(x) in (None, "", [])), None)
+            if it is not None and f is not None and not it.sensitive and it.allow_auto_use:
+                put(f, it.value, "exact")
+                used_t.append(f.label.rstrip(" *"))
+        note.append(f"Using your template **{t.name}** for this site" + (f" ({', '.join(used_t)})" if used_t else "") + ". The form is read fresh and you still review and approve it.")
+        empty = [f for f in empty if value_of(f) in (None, "", [])]
+    res = form_vault.apply_saved(db, user, empty, put)
+    if res["used"]:
+        note.append("From your saved details: " + ", ".join(f"{f.label.rstrip(' *')}" for f, _ in res["used"]) + " (shown as such in the review).")
+    if res["offered"]:
+        note.append("I have saved details that need your OK before use: " + ", ".join(f"{f.label.rstrip(' *')}" for f, _ in res["offered"])
+                    + ". Say `use saved <detail>` for each one you want filled.")
+    return "\n".join(note)
 
 
 def mode_is_next(s: FormSession) -> bool:
@@ -646,15 +711,17 @@ async def _next_step(db, user, s):
     if files:
         await set_status(db, s, "WAITING_FOR_FILES")
         names = ", ".join(f"**{f.label.rstrip(' *')}**" + (f" ({meta_of(f)['accept']})" if meta_of(f).get("accept") else "") for f in files)
+        hint = form_vault.doc_type_for(files[0].label)
         await _say(db, user, s, f"I need a file for: {names}. Give the full path of the file on your PC (`attach C:\\Users\\you\\CV.pdf to {files[0].stable_key}`), "
-                                "or upload it in the chat.", meta={"kind": "form_attachment_required", "fields": [f.stable_key for f in files]})
+                                "or upload it in the chat." + (f" Or say `find my {hint.replace('_', ' ')}` and I will look in your Documents, Desktop and Downloads." if hint else ""),
+                   meta={"kind": "form_attachment_required", "fields": [f.stable_key for f in files]})
         return
     await _fill(db, user, s)
 
 
 async def _fill(db, user, s):
     await set_status(db, s, "FILLING_FORM")
-    values = {}
+    values, picks = {}, []
     for f in fields_of(db, s):
         m = meta_of(f)
         if not m.get("on_page") or is_sensitive(f) or m.get("unsupported") or f.field_type == "file":
@@ -666,8 +733,14 @@ async def _fill(db, user, s):
             continue
         if f.actual_value_json is not None and not f.changed_since_approval:
             continue  # already in the form and unchanged: only new or edited values are written
-        values[m["dom_key"]] = v
-    await event(user.id, s, "form.filling.progress", fields=len(values))
+        if f.field_type == "listbox" or m.get("control") == "aria_list":
+            picks.append({"key": m["dom_key"], "value": v, "label": f.label.rstrip(" *")})
+        else:
+            values[m["dom_key"]] = v
+    await event(user.id, s, "form.filling.progress", fields=len(values) + len(picks))
+    pj = _pj(s)
+    pj["picks"] = picks
+    _set_pj(db, s, pj)
     if not values:
         await _after_fill(db, user, s)
         return
@@ -702,6 +775,13 @@ async def _filled(db, user, s, data, purpose):
 
 
 async def _after_fill(db, user, s):
+    # custom drop-down lists, one at a time (each is opened, then the option is clicked)
+    pj = _pj(s)
+    if pj.get("picks"):
+        nxt = pj["picks"].pop(0)
+        _set_pj(db, s, pj)
+        await _dispatch(db, user, s, "form_pick", {"key": nxt["key"], "value": nxt["value"]}, f"Choose \"{nxt['value']}\" in {nxt['label']}", "form_pick", dom_key=nxt["key"])
+        return
     # files for the fields on this page, one at a time
     for a in attachments_of(db, s):
         if a.upload_status in ("pending", "checked"):
@@ -709,6 +789,41 @@ async def _after_fill(db, user, s):
             return
     await set_status(db, s, "VALIDATING_FORM")
     await _dispatch(db, user, s, "form_schema", {}, "Read the form back", "form_schema", mode="readback")
+
+
+async def _picked(db, user, s, data, purpose):
+    f = next((x for x in fields_of(db, s) if meta_of(x).get("dom_key") == purpose.get("dom_key") and meta_of(x).get("on_page")), None)
+    if f is not None:
+        m = meta_of(f)
+        if data.get("ok"):
+            f.actual_value_json, f.changed_since_approval = _j(data.get("value")), False
+            m.pop("fill_error", None)
+        else:
+            m["fill_error"] = data.get("error") or data.get("code") or "The choice could not be made."
+            await _say(db, user, s, f"I could not choose in **{f.label.rstrip(' *')}**: {m['fill_error']}")
+        f.field_metadata_json = _j(m)
+        db.commit()
+    await _after_fill(db, user, s)
+    return True
+
+
+async def _found(db, user, s, data, purpose):
+    if not data.get("ok"):
+        await _say(db, user, s, f"I could not search for the file: {_fail_text(data, 'the PC did not answer')}")
+        return True
+    cands = data.get("candidates") or []
+    names = {"cv": "CV / resume", "cover_letter": "cover letter", "transcript": "transcript", "certificate": "certificate"}
+    what = names.get(data.get("doc_type"), "document")
+    where = ", ".join(data.get("searched") or [])
+    if not cands:
+        await _say(db, user, s, f"I found no {what} by name in {where or 'your Documents, Desktop or Downloads'}. Give the full path: `attach C:\\path\\file.pdf to <field>`.")
+        return True
+    lines = [f"I found {len(cands)} possible {what} file(s) by name in {where} (I only look at file names, never inside the files):"]
+    for i, c in enumerate(cands, 1):
+        lines.append(f"{i}. **{c['name']}** — {c['size'] // 1024} KB, changed {c['modified']} — `{c['path']}`")
+    lines.append("Say the number to attach one (`use 1`), or give another path.")
+    await _say(db, user, s, "\n".join(lines), meta={"kind": "form_file_candidates", "field": purpose.get("field"), "candidates": cands, "done": False})
+    return True
 
 
 async def _attach(db, user, s, a: FormAttachment):
@@ -759,25 +874,70 @@ async def _readback(db, user, s, data):
     db.commit()
     result = validate(db, s)
     page = _load(s.page_json, {}) or {}
+    walk = page.get("walk")
+    if walk and not (page.get("has_next") and not page.get("has_submit") and walk["cur"] < walk["total"]):
+        page.pop("walk", None)  # back on the last page: the walk is over
+        _set_pj(db, s, page)
+        walk = None
     if page.get("has_next") and not page.get("has_submit"):
         if result["problems"]:
+            page.pop("walk", None)
+            _set_pj(db, s, page)
             await set_status(db, s, "WAITING_FOR_USER_INPUT")
             await _say(db, user, s, "This page has problems to fix before moving on: " + ", ".join(p.rstrip(" *") for p in result["problems"]) + ".")
             return True
-        page["moved_next"] = True
-        s.page_json = _j(page)
-        db.commit()
-        for f in fields_of(db, s):
-            m = meta_of(f)
-            m["on_page"] = False
-            f.field_metadata_json = _j(m)
-        db.commit()
+        if not walk:
+            page["moved_next"] = True
+            _set_pj(db, s, page)
+            for f in fields_of(db, s):
+                m = meta_of(f)
+                m["on_page"] = False
+                f.field_metadata_json = _j(m)
+            db.commit()
         await _dispatch(db, user, s, "form_nav", {"which": "next"}, "Go to the next page of the form", "form_nav", which="next")
         return True
     if mism:
         await _say(db, user, s, "The form shows different values than I entered for: " + ", ".join(mism) + ". They are marked in the review.")
     await _review(db, user, s)
     return True
+
+
+async def _page_read(db, user, s, data):
+    """A page reached while walking back to an earlier page (to edit it) and forward again to the last one."""
+    page = _store_page(s, data)
+    walk = page.get("walk")
+    if not walk:
+        return await _readback(db, user, s, data)
+    cur = walk["cur"]
+    by = {f["key"]: f for f in data.get("fields") or []}
+    for f in fields_of(db, s):
+        m = meta_of(f)
+        m["on_page"] = m.get("page", 1) == cur
+        raw = by.get(m.get("dom_key"))
+        if m["on_page"] and raw is not None and f.field_type != "file" and not is_sensitive(f):
+            f.actual_value_json = _j(raw.get("value"))
+            want = value_of(f)
+            if want not in (None, "", []) and not _same(want, raw.get("value")):
+                m["mismatch"] = True
+            else:
+                m.pop("mismatch", None)
+        f.field_metadata_json = _j(m)
+    db.commit()
+    if walk["dir"] == "back":
+        if cur > walk["target"]:
+            await _dispatch(db, user, s, "form_nav", {"which": "back"}, "Go back a page", "form_nav", which="back")
+            return True
+        walk["dir"] = "fwd"
+        page["walk"] = walk
+        _set_pj(db, s, page)
+        await _fill(db, user, s)  # writes the changed values on this page, then reads back and moves forward again
+        return True
+    if cur < walk["total"] and page.get("has_next"):
+        await _dispatch(db, user, s, "form_nav", {"which": "next"}, "Go to the next page", "form_nav", which="next")
+        return True
+    page.pop("walk", None)
+    _set_pj(db, s, page)
+    return await _readback(db, user, s, data)
 
 
 def _same(a, b) -> bool:
@@ -792,6 +952,21 @@ def _same(a, b) -> bool:
 
 async def _navigated(db, user, s, data, purpose):
     which = purpose.get("which")
+    pj = _pj(s)
+    walk = pj.get("walk")
+    if which in ("next", "back") and walk:
+        if not data.get("ok"):
+            pj.pop("walk", None)
+            _set_pj(db, s, pj)
+            await set_status(db, s, "VALIDATION_FAILED", "Could not move between the form's pages.")
+            await _say(db, user, s, f"I could not move {'back' if which == 'back' else 'forward'} between the form's pages ({_fail_text(data, 'the button did not work')}). "
+                                    "Your change is saved here, but the form on the page may still show the old value: fix it in the browser, then say \"revalidate\".")
+            return True
+        walk["cur"] += -1 if which == "back" else 1
+        pj["walk"] = walk
+        _set_pj(db, s, pj)
+        await _dispatch(db, user, s, "form_schema", {}, "Read the page", "form_schema", mode="page_read")
+        return True
     if which == "next":
         if not data.get("ok"):
             await set_status(db, s, "BLOCKED", _fail_text(data, "Could not go to the next page."))
@@ -799,6 +974,8 @@ async def _navigated(db, user, s, data, purpose):
             return True
         await set_status(db, s, "DISCOVERING_FIELDS")
         await _dispatch(db, user, s, "form_schema", {}, "Read the next page", "form_schema", mode="discover")
+        return True
+    if which == "back":
         return True
     if which in ("submit", "check"):
         return await _submitted(db, user, s, data)
@@ -835,7 +1012,8 @@ async def _review(db, user, s):
     lines = [f"**Review before submitting** — {r['title'] or 'Form'} ({r['domain']}), draft {r['draft_version']}", ""]
     for f in r["fields"]:
         icon = {"valid": "✓", "invalid": "✗", "manual": "✋", "unknown": "•"}.get(f["validation"], "•")
-        lines.append(f"{icon} **{f['label']}**{' *' if f['required'] else ''}: {f['display']}" + (f"  _{f['why']}_" if f["why"] else "")
+        lines.append(f"{icon} **{f['label']}**{' *' if f['required'] else ''}: {f['display']}" + ("  _(from your saved details)_" if f["source"] == "saved_profile" else "")
+                     + (f"  _{f['why']}_" if f["why"] else "")
                      + ("  ⚠️ the form shows a different value" if f["mismatch"] else ""))
     for a in r["attachments"]:
         lines.append(f"📎 **{a['field']}**: {a['name']} ({(a['size'] or 0) // 1024} KB, {'from your PC' if a['source'] == 'pc' else 'from the chat'}) — {a['status']}"
@@ -861,10 +1039,19 @@ async def set_field(db: Session, user: User, s: FormSession, key: str, value, so
         raise FormError("not_found", "No such field in this form.", 404)
     if is_sensitive(f) or meta_of(f).get("unsupported") or f.field_type == "file":
         raise FormError("not_editable", "NeuroDesk does not fill this field; " + ("use the attach command for files." if f.field_type == "file" else "enter it yourself in the browser."), 409)
-    if not meta_of(f).get("on_page"):
-        raise FormError("earlier_page", "That field is on an earlier page of a multi-page form, which can no longer be changed from here.", 409)
+    pg, cur = meta_of(f).get("page", 1), current_page(db, s)
     _apply(db, s, {key: (_coerce(f, value) if isinstance(value, str) else value, "exact")}, source)
     await bump_draft(db, s, f"field {f.label[:40]} changed")
+    if pg < cur or (not meta_of(f).get("on_page") and pg != cur):
+        # an earlier page of a multi-page form: go back to it, write the value, and come forward again
+        if s.workflow_status != "FILLING_FORM":
+            await set_status(db, s, "FILLING_FORM")
+        pj = _pj(s)
+        pj["walk"] = {"target": pg, "cur": cur, "total": total_pages(db, s), "dir": "back"}
+        _set_pj(db, s, pj)
+        await _say(db, user, s, f"Going back to page {pg} to change **{f.label.rstrip(' *')}**, then forward again.")
+        await _dispatch(db, user, s, "form_nav", {"which": "back"}, f"Go back to page {pg}", "form_nav", which="back")
+        return f
     if s.workflow_status in ("READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "VALIDATION_FAILED"):
         await set_status(db, s, "FILLING_FORM") if "FILLING_FORM" in TRANSITIONS[s.workflow_status] else None
         await _fill(db, user, s) if s.workflow_status == "FILLING_FORM" else None
@@ -1108,11 +1295,143 @@ ATTACH = re.compile(r"^\s*(?:attach|upload|use)\s+[\"']?(?P<path>[A-Za-z]:\\[^\"
 ATTACH_CHAT = re.compile(r"^\s*(?:attach|upload|use)\s+(?:the\s+)?(?:chat\s+)?file\s+(?P<id>[0-9a-f-]{36})(?:\s+(?:to|for|as|in)\s+(?:the\s+)?(?P<field>.+?))?\s*[.!]*$", re.I)
 
 
+SAVE_FOR_FORMS = re.compile(r"^\s*(?:save|remember)\s+(?:for|in)\s+(?:my\s+)?(?:future\s+)?forms?\s*[:,-]?\s*(?P<label>[^:=\n]{2,60}?)\s*[:=]\s*(?P<value>.+?)\s*$", re.I)
+SHOW_SAVED = re.compile(r"^\s*(?:show|list|what)\b.*\bsaved\s+form\s+(?:details|info|information|data)\b", re.I)
+FORGET_SAVED = re.compile(r"^\s*(?:forget|delete|remove)\s+(?:my\s+)?saved\s+(?:form\s+)?(?:detail\s+)?(?P<label>.+?)\s*[.!]*$", re.I)
+SAVE_DETAILS = re.compile(r"^\s*save\s+(?:my\s+|these\s+)?(?:form\s+)?details(?:\s+for\s+(?:future\s+)?forms?)?\s*[.!]*$", re.I)
+USE_SAVED = re.compile(r"^\s*use\s+(?:my\s+)?saved\s+(?P<label>.+?)\s*[.!]*$", re.I)
+TEMPLATE_SAVE = re.compile(r"^\s*save\s+this\s+form\s+as\s+(?:a\s+)?template(?:\s+(?:called|named)?\s*(?P<name>.+?))?\s*[.!]*$", re.I)
+TEMPLATE_LIST = re.compile(r"^\s*(?:show|list)\s+(?:my\s+)?form\s+templates\s*[.!?]*$", re.I)
+TEMPLATE_DELETE = re.compile(r"^\s*(?:delete|remove|forget)\s+(?:the\s+)?form\s+template\s+(?P<name>.+?)\s*[.!]*$", re.I)
+FIND_DOC = re.compile(r"^\s*(?:find|search\s+for|look\s+for|locate)\s+(?:my\s+)?(?P<doc>cv|resume|r[eé]sum[eé]|cover\s+letter|transcript|certificates?|diploma)(?:\s+(?:for|in|to)\s+(?:the\s+)?(?P<field>.+?))?\s*[.!?]*$", re.I)
+PICK = re.compile(r"^\s*(?:use|take|attach|choose)?\s*(?:number\s+|no\.?\s*|#)?(?P<n>\d{1,2})\s*[.!]*$", re.I)
+_DOC_KEY = {"cv": "cv", "resume": "cv", "résumé": "cv", "resumé": "cv", "résume": "cv", "cover letter": "cover_letter", "transcript": "transcript", "certificate": "certificate",
+            "certificates": "certificate", "diploma": "certificate"}
+
+
+async def _say_conv(db, user, device_id, conv, text, meta=None):
+    from app.services.email_chat import _say as say
+    return await say(db, user, device_id, conv, text, meta=meta)
+
+
+async def _vault_chat(db, user, device_id, text, conv, s):
+    """Saved details and templates: they work with or without a form in progress."""
+    m = SAVE_FOR_FORMS.match(text)
+    if m:
+        try:
+            it = form_vault.upsert(db, user, m.group("label"), m.group("value"), "user")
+        except ValueError as exc:
+            return await _say_conv(db, user, device_id, conv, str(exc))
+        extra = " It looks sensitive, so I will only use it when you say `use saved " + it.label.lower() + "`." if it.sensitive else " I will fill it into forms that ask for it, and show where it came from."
+        return await _say_conv(db, user, device_id, conv, f"Saved **{it.label}** for future forms.{extra} Say \"show my saved form details\" to review or \"forget saved {it.label.lower()}\" to delete it.")
+    if SHOW_SAVED.match(text):
+        rows = form_vault.items(db, user)
+        if not rows:
+            return await _say_conv(db, user, device_id, conv, "You have no saved form details. Say `save for forms: Phone number: +92 300 1234567`, or finish a form and say \"save my details\".")
+        lines = ["**Your saved form details**"] + [f"- {i.label}: {'(sensitive, hidden)' if i.sensitive else i.value} — {i.source}" + (" — asked each time" if (i.sensitive or not i.allow_auto_use) else "") for i in rows]
+        return await _say_conv(db, user, device_id, conv, "\n".join(lines))
+    m = FORGET_SAVED.match(text)
+    if m:
+        n = form_vault.delete(db, user, m.group("label"))
+        return await _say_conv(db, user, device_id, conv, f"Deleted the saved detail \"{m.group('label')}\"." if n else f"I have no saved detail called \"{m.group('label')}\".")
+    if TEMPLATE_LIST.match(text):
+        ts = form_vault.templates_for(db, user)
+        return await _say_conv(db, user, device_id, conv, "**Form templates**\n" + "\n".join(f"- {t.name} ({t.domain})" for t in ts) if ts else "You have no form templates. Fill a form, then say \"save this form as a template <name>\".")
+    m = TEMPLATE_DELETE.match(text)
+    if m:
+        from app.database.models import FormTemplate
+        rows = [t for t in form_vault.templates_for(db, user) if _norm(t.name) == _norm(m.group("name"))]
+        for t in rows:
+            db.delete(t)
+        db.commit()
+        return await _say_conv(db, user, device_id, conv, f"Deleted the template \"{m.group('name')}\"." if rows else f"No template called \"{m.group('name')}\".")
+    if s is None:
+        return None
+    if SAVE_DETAILS.match(text):
+        saved, skipped = [], []
+        for f in fields_of(db, s):
+            v = value_of(f)
+            if f.value_source not in ("user_message", "user_edit") or v in (None, "", []) or f.field_type in ("file", "checkbox", "checkbox_group") or is_sensitive(f):
+                continue
+            try:
+                it = form_vault.upsert(db, user, f.label.rstrip(" *"), v if isinstance(v, str) else ", ".join(map(str, v)), f"form:{s.domain}")
+                (skipped if it.sensitive else saved).append(it.label)
+            except ValueError:
+                skipped.append(f.label.rstrip(" *"))
+        return await _say(db, user, s, ("Saved for future forms: " + ", ".join(saved) + ". " if saved else "Nothing new to save. ")
+                          + ("These look sensitive and are saved to be asked each time: " + ", ".join(skipped) + "." if skipped else ""))
+    m = USE_SAVED.match(text)
+    if m:
+        rows = [i for i in form_vault.items(db, user) if _norm(m.group("label")) in _norm(i.label)]
+        if len(rows) != 1:
+            return await _say(db, user, s, f"I have {'no' if not rows else len(rows)} saved detail(s) matching \"{m.group('label')}\"." + (" Be more specific." if rows else ""))
+        target = next((x for x in fields_of(db, s) if form_vault.match(rows, x.label)[0] is not None and x.field_type != "file"), None)
+        if target is None:
+            return await _say(db, user, s, f"No field in this form asks for {rows[0].label}.")
+        await set_field(db, user, s, target.stable_key, rows[0].value, source="saved_profile")
+        return await _say(db, user, s, f"Using your saved **{rows[0].label}** for **{target.label.rstrip(' *')}**.")
+    m = TEMPLATE_SAVE.match(text)
+    if m:
+        saved_keys = {}
+        items_by_val = {i.value: i for i in form_vault.items(db, user)}
+        for f in fields_of(db, s):
+            if f.value_source == "saved_profile" and str(value_of(f)) in items_by_val:
+                saved_keys[f.stable_key] = items_by_val[str(value_of(f))].item_key
+        t = form_vault.save_template(db, user, (m.group("name") or s.form_title or s.domain), s.domain, fields_of(db, s), saved_keys)
+        return await _say(db, user, s, f"Saved the template **{t.name}** for {t.domain}: it remembers which saved details answer which questions and which documents the form wants, "
+                                      "never the answers themselves. Next time the form is read fresh and you review and approve it again.")
+    m = FIND_DOC.match(text)
+    if m:
+        doc = _DOC_KEY.get(re.sub(r"\s+", " ", m.group("doc").lower()), "cv")
+        fld = None
+        if m.group("field") or [f for f in fields_of(db, s) if f.field_type == "file"]:
+            try:
+                fld = _file_field(db, s, m.group("field")).stable_key
+            except FormError:
+                fld = None
+        await _dispatch(db, user, s, "file_find", {"doc_type": doc}, f"Look for your {doc.replace('_', ' ')}", "file_find", field=fld)
+        return True
+    return None
+
+
+async def _pick_candidate(db, user, text, conv, s):
+    last = db.query(Message).filter(Message.conversation_id == conv.id, Message.role == "assistant").order_by(Message.id.desc()).first()
+    if last is None or not last.meta:
+        return None
+    meta = _load(last.meta, {}) or {}
+    m = PICK.match(text)
+    if meta.get("kind") != "form_file_candidates" or meta.get("done") or not m:
+        return None
+    n = int(m.group("n"))
+    if not 1 <= n <= len(meta["candidates"]):
+        return await _say(db, user, s, f"Pick a number from 1 to {len(meta['candidates'])}.")
+    meta["done"] = True
+    last.meta = json.dumps(meta)
+    db.commit()
+    c = meta["candidates"][n - 1]
+    key = meta.get("field") or _file_field(db, s, None).stable_key
+    await add_attachment(db, user, s, key, "pc", path=c["path"])
+    return True
+
+
 async def handle(db: Session, user: User, device_id: Optional[int], text: str, conv: Optional[Conversation], source: str):
     """Returns a Command when a task was started, True when the message was answered here, else None."""
     if conv is None or device_id is None:
         return None
     s = active_session(db, conv)
+    try:
+        vr = await _vault_chat(db, user, device_id, text, conv, s)
+    except FormError as exc:
+        return await (_say(db, user, s, exc.message) if s else _say_conv(db, user, device_id, conv, exc.message))
+    if vr is not None:
+        return vr
+    if s is not None:
+        try:
+            picked = await _pick_candidate(db, user, text, conv, s)
+        except FormError as exc:
+            return await _say(db, user, s, exc.message)
+        if picked is not None:
+            return picked
     urls = _URL.findall(text)
     if s is not None and urls and START.match(text):
         return await _say(db, user, s, f"A form is already in progress in this chat ({s.domain}, {s.workflow_status.lower().replace('_', ' ')}). "

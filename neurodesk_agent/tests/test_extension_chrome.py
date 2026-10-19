@@ -214,3 +214,79 @@ def test_live_web_search_up_to_20(ext):
     assert all(x["url"].startswith("http") and x["title"] for x in r["results"])
     assert len({x["url"] for x in r["results"]}) == len(r["results"])  # no repeats across pages
     print(r.get("source_engine"), len(r["results"]), [x["domain"] for x in r["results"]])
+
+
+# ---------------------------------------------------------------- forms (form_ops.js) on a local test form
+
+def _form(ext, site):
+    r = ext("navigate", url=f"{site}/form_test_page.html")
+    assert r["ok"]
+    return ext("form_schema", tab_id=r["tab_id"]), r["tab_id"]
+
+
+def test_form_schema_reads_every_kind_of_field(ext, site):
+    s, _ = _form(ext, site)
+    by = {f["key"]: f for f in s["fields"]}
+    assert s["title"] == "Job Application" and s["has_submit"] and not s["captcha"]
+    assert by["full_name"]["required"] and by["full_name"]["label"].startswith("Full name") and by["full_name"]["section"] == "About you"
+    assert by["email"]["type"] == "email" and by["dob"]["type"] == "date" and by["phone"]["pattern"]
+    assert by["position"]["type"] == "select" and by["position"]["options"] == ["Flutter Developer", "QA Engineer"]
+    assert by["work_type"]["type"] == "radio" and by["work_type"]["options"] == ["Remote", "On-site"]
+    assert by["skills"]["type"] == "checkbox_group" and by["skills"]["options"] == ["Dart", "Python", "SQL"]
+    assert by["cv"]["type"] == "file" and by["cv"]["accept"] == ".pdf" and by["cv"]["required"]
+    assert by["cover_letter"]["max_length"] == 500
+    assert by["password"]["sensitive"]
+    aria = next(f for f in s["fields"] if f["control"] == "aria")
+    assert aria["type"] == "radio" and aria["options"] == ["LinkedIn", "A friend"]
+
+
+def test_form_fill_reads_back_and_never_submits(ext, site):
+    s, tab = _form(ext, site)
+    aria = next(f["key"] for f in s["fields"] if f["control"] == "aria")
+    r = ext("form_fill", tab_id=tab, values={"full_name": "Zain Ul Abidin", "email": "zain@example.com", "dob": "2002-05-14",
+                                            "position": "Flutter Developer", "work_type": "Remote", "skills": ["Dart", "SQL"],
+                                            "agree": True, aria: "A friend", "password": "secret", "cover_letter": "Hello"})
+    res = r["results"]
+    assert all(res[k]["ok"] for k in ("full_name", "email", "dob", "position", "work_type", "skills", "agree", "cover_letter", aria)), res
+    assert res["skills"]["value"] == ["Dart", "SQL"] and res["position"]["value"] == "Flutter Developer"
+    assert res["password"]["code"] == "sensitive_field"
+    after = {f["key"]: f for f in ext("form_schema", tab_id=tab)["fields"]}
+    assert after["full_name"]["value"] == "Zain Ul Abidin" and after["work_type"]["value"] == "Remote" and after["password"]["value"] == ""
+    assert ext("form_result", tab_id=tab)["confirmed"] is False  # still the form, nothing sent
+
+
+def test_form_attach_and_submit_after_fill(ext, site):
+    import base64
+    s, tab = _form(ext, site)
+    ext("form_fill", tab_id=tab, values={"full_name": "Zain", "email": "zain@example.com", "position": "QA Engineer", "agree": True})
+    pdf = base64.b64encode(b"%PDF-1.4 test cv").decode()
+    a = ext("form_attach", tab_id=tab, key="cv", files=[{"name": "CV.pdf", "mime": "application/pdf", "b64": pdf}])
+    assert a["ok"] and a["files"] == [{"name": "CV.pdf", "size": 16}]
+    r = ext("form_nav", tab_id=tab, which="submit")
+    assert r["ok"] and r["confirmed"] and r["reference"] == "APP-48213"
+
+
+def test_form_submit_with_missing_required_is_not_confirmed(ext, site):
+    _, tab = _form(ext, site)
+    r = ext("form_nav", tab_id=tab, which="submit")
+    assert r["ok"] and not r["confirmed"] and r["still_has_submit"]
+
+
+def test_custom_dropdown_and_split_date(ext, site):
+    r = ext("navigate", url=f"{site}/form_test_custom.html")
+    tab = r["tab_id"]
+    s = ext("form_schema", tab_id=tab)
+    by = {f["key"]: f for f in s["fields"]}
+    city = next(f for f in s["fields"] if f["type"] == "listbox")
+    date = next(f for f in s["fields"] if f["control"] == "split_date")
+    assert city["options"] == ["Lahore", "Karachi"] and city["value"] == "" and city["required"] and "unsupported" not in city
+    assert date["type"] == "date" and date["label"] == "Arrival date" and date["value"] == ""
+    p = ext("form_pick", tab_id=tab, key=city["key"], value="Karachi")
+    assert p["ok"] and p["value"] == "Karachi"
+    bad = ext("form_pick", tab_id=tab, key=city["key"], value="Atlantis")
+    assert not bad["ok"] and bad["code"] == "no_option" and "Lahore" in bad["error"]
+    f = ext("form_fill", tab_id=tab, values={date["key"]: "2026-11-05"})["results"][date["key"]]
+    assert f["ok"] and f["value"] == "2026-11-05"
+    after = {x["key"]: x for x in ext("form_schema", tab_id=tab)["fields"]}
+    assert after[city["key"]]["value"] == "Karachi" and after[date["key"]]["value"] == "2026-11-05"
+    assert ext("form_fill", tab_id=tab, values={date["key"]: "05/11/2026"})["results"][date["key"]]["code"] == "bad_date"

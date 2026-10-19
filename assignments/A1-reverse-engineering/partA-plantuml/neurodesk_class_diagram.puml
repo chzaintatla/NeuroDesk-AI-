@@ -1,0 +1,253 @@
+@startuml NeuroDesk_Class_Diagram
+' Reverse-engineered from the NeuroDesk AI source code:
+'   neurodesk-backend/app/database/models.py      (domain classes and their attributes / foreign keys)
+'   neurodesk-backend/app/websocket/manager.py    (ConnectionManager)
+'   neurodesk-backend/app/security/command_risk.py (Risk, analyze)
+'   neurodesk-backend/app/security/permission_service.py (module functions shown as a <<service>>)
+'   neurodesk_agent/agent/services/terminal.py    (Session, TerminalCommand)
+' Every attribute and method below exists in that code; nothing is invented.
+
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+skinparam shadowing false
+skinparam class {
+  BackgroundColor<<Customer>> #E8F5E9
+  BorderColor<<Customer>> #2E7D32
+  BackgroundColor<<Order>> #FFF3E0
+  BorderColor<<Order>> #EF6C00
+  BackgroundColor<<service>> #E3F2FD
+}
+title NeuroDesk AI — Class Diagram (reverse engineered)
+
+package "Domain model (app/database/models.py)" {
+
+  class User <<Customer>> {
+    + id : Integer
+    + name : String
+    + email : String
+    - password : String
+    + is_verified : Integer
+    - otp_code : String
+    + otp_expires_at : DateTime
+    + otp_attempts : Integer
+    - reset_code : String
+    + reset_expires_at : DateTime
+    + created_at : DateTime
+    + avatar_url : String
+    --
+    + devices : List<Device>
+    + commands : List<Command>
+  }
+
+  class Purchase <<Order>> {
+    + id : Integer
+    + user_id : Integer <<FK users.id>>
+    + item_name : String
+  }
+
+  class Booking <<Order>> {
+    + id : Integer
+    + user_id : Integer <<FK users.id>>
+    + details : Text
+  }
+
+  class Device {
+    + id : Integer
+    + user_id : Integer <<FK>>
+    + device_name : String
+    + os : String
+    + status : String
+    + last_seen : DateTime
+    - token_hash : String
+    + token_issued_at : DateTime
+    + revoked_at : DateTime
+    --
+    + owner : User
+  }
+
+  class Command <<Order>> {
+    + id : Integer
+    + user_id : Integer <<FK>>
+    + device_id : Integer <<FK>>
+    + command : Text
+    + status : String = "pending"
+    + execution_plan : Text
+    + created_at : DateTime
+    + conversation_id : Integer
+    --
+    + owner : User
+  }
+
+  class Conversation {
+    + id : Integer
+    + user_id : Integer <<FK>>
+    + title : String
+    + title_state : String
+    + created_at : DateTime
+    + last_message_at : DateTime
+    + is_archived : Integer
+    + is_deleted : Integer
+    + browser_install_id : String
+    + browser_label : String
+  }
+
+  class Message {
+    + id : Integer
+    + conversation_id : Integer <<FK>>
+    + role : String
+    + content : Text
+    + message_type : String
+    + command_id : Integer <<FK>>
+    + meta : Text
+    + created_at : DateTime
+  }
+
+  class TaskExecution {
+    + id : Integer
+    + command_id : Integer <<FK>>
+    + status : String
+    + result : Text
+    + started_at : DateTime
+    + ended_at : DateTime
+  }
+
+  class PermissionRequest {
+    + id : Integer
+    + user_id : Integer <<FK>>
+    + command_id : Integer <<FK>>
+    + category : String
+    + risk_level : String
+    + status : String
+    + expires_at : DateTime
+  }
+
+  class InstalledApplication {
+    + id : Integer
+    + device_id : Integer <<FK>>
+    + app_id : String
+    + name : String
+    + publisher : String
+    + version : String
+    + category : String
+    + launchable : Boolean
+    + last_launched_at : DateTime
+  }
+
+  class AuditLog {
+    + id : Integer
+    + user_id : Integer <<FK>>
+    + device_id : Integer <<FK>>
+    + command_id : Integer <<FK>>
+    + action : String
+    + result : String
+    + created_at : DateTime
+  }
+}
+
+package "Services (behaviour)" {
+
+  class ConnectionManager <<service>> {
+    - active_connections : Dict<int, List<WebSocket>>
+    - user_devices : Dict<int, List<int>>
+    --
+    + connect(websocket, device_id, user_id, client) : void
+    + disconnect(websocket, device_id) : void
+    + send_to_device(message, device_id) : void
+    + broadcast_to_user(message, user_id) : void
+    + has_desktop(device_id) : bool
+    + has_mobile(device_id) : bool
+    + is_device_online(device_id) : bool
+    + online_device_ids() : list
+  }
+
+  class PermissionService <<service>> {
+    .. module functions in permission_service.py ..
+    + category_for_plan(plan) : str
+    + risk_for_plan(plan, category) : str
+    + get_mode(db, user_id, category) : str
+    + set_mode(db, user_id, category, mode, expires_at) : Permission
+    + log_audit(db, user_id, action, ...) : AuditLog
+    + evaluate(db, user_id, plan, command) : dict
+  }
+
+  class Risk {
+    + level : str
+    + reasons : List<str>
+    + needs_admin : bool
+    --
+    + confirm_in_chat() : bool
+    + permission_action() : str
+  }
+
+  class CommandRiskAnalyzer <<service>> {
+    + analyze(command : str) : Risk
+  }
+}
+
+package "Windows agent (neurodesk_agent/agent/services/terminal.py)" {
+  class Session {
+    + id : str
+    + kind : str
+    + cwd : str
+    + created : float
+    - proc : Popen
+    - current : TerminalCommand
+    - history : List<TerminalCommand>
+    --
+    + run(text, timeout, internal) : TerminalCommand
+    + send_input(text) : void
+    + cancel() : dict
+    + alive() : bool
+    + close() : void
+    + info() : dict
+    - _read(stream, which) : void
+    - _watch(cmd) : void
+    - _stop_children() : list
+  }
+
+  class TerminalCommand {
+    .. class "Command" in terminal.py ..
+    + id : str
+    + text : str
+    + timeout : int
+    + stdout : list
+    + stderr : list
+    + exit_code : int
+    + state : str
+    + cancel_requested : bool
+  }
+}
+
+' ---------------- relationships ----------------
+' Customer–Order: a User (customer) places zero or more orders; every order belongs to exactly one User.
+User "1" -- "0..*" Purchase : places >
+User "1" -- "0..*" Booking : makes >
+User "1" -- "0..*" Command : places >
+
+User "1" *-- "0..*" Device : owns >
+User "1" -- "0..*" Conversation : has >
+Conversation "1" *-- "0..*" Message : contains >
+Message "0..*" --> "0..1" Command : refers to >
+Device "1" -- "0..*" Command : runs >
+Command "1" *-- "0..*" TaskExecution : executed as >
+Command "1" -- "0..*" PermissionRequest : needs approval >
+Device "1" *-- "0..*" InstalledApplication : has installed >
+User "1" -- "0..*" AuditLog
+Command "0..1" -- "0..*" AuditLog
+
+PermissionService ..> Command : evaluates >
+PermissionService ..> AuditLog : creates >
+CommandRiskAnalyzer ..> Risk : creates >
+ConnectionManager ..> Device : sends tasks to >
+Session "1" *-- "0..*" TerminalCommand : runs >
+
+note right of Purchase
+  **Customer–Order relationship**
+  User = Customer, Purchase / Booking / Command = Order.
+  Association, multiplicity 1 : 0..*
+  (foreign key user_id → users.id).
+  Command is navigable both ways
+  (User.commands / Command.owner).
+end note
+@enduml

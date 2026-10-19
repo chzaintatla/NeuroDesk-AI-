@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/network/api_client.dart';
@@ -12,6 +13,7 @@ class NotificationModel {
   final String kind; // task | schedule | permission | system
   final bool isRead;
   final DateTime? createdAt;
+  final int? commandId; // the task it is about, when there is one
 
   NotificationModel({
     required this.id,
@@ -20,6 +22,7 @@ class NotificationModel {
     required this.kind,
     required this.isRead,
     required this.createdAt,
+    this.commandId,
   });
 
   /// Tolerant of missing fields: older rows have no title/time, and a bad row must never break the list.
@@ -39,10 +42,22 @@ class NotificationModel {
       kind: (json['kind'] as String?) ?? 'system',
       isRead: read == true || read == 1,
       createdAt: when,
+      commandId: (json['command_id'] as num?)?.toInt(),
     );
   }
 
-  NotificationModel asRead() => NotificationModel(id: id, title: title, message: message, kind: kind, isRead: true, createdAt: createdAt);
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'message': message,
+        'kind': kind,
+        'is_read': isRead,
+        'created_at': createdAt?.toUtc().toIso8601String(),
+        'command_id': commandId,
+      };
+
+  NotificationModel withRead(bool read) => NotificationModel(id: id, title: title, message: message, kind: kind, isRead: read, createdAt: createdAt, commandId: commandId);
+  NotificationModel asRead() => withRead(true);
 
   String get timeAgo {
     final date = createdAt;
@@ -64,10 +79,11 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
     return const AsyncValue.loading();
   }
 
-  Future<List<NotificationModel>> _load() async {
-    final response = await apiClient.get('/notifications/');
+  static const _cacheKey = 'notifications_cache';
+
+  List<NotificationModel> _parse(List rows) {
     final out = <NotificationModel>[];
-    for (final row in (response.data as List)) {
+    for (final row in rows) {
       try {
         out.add(NotificationModel.fromJson(Map<String, dynamic>.from(row as Map)));
       } catch (_) {/* skip one bad row, keep the rest */}
@@ -75,11 +91,42 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
     return out;
   }
 
+  Future<List<NotificationModel>> _load() async {
+    final response = await apiClient.get('/notifications/');
+    final out = _parse(response.data as List);
+    _save(out);
+    return out;
+  }
+
+  /// The last list from the server, shown when it cannot be reached.
+  Future<void> _save(List<NotificationModel> items) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString(_cacheKey, jsonEncode([for (final n in items.take(200)) n.toJson()]));
+    } catch (_) {}
+  }
+
+  Future<List<NotificationModel>?> _cached() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_cacheKey);
+      return raw == null ? null : _parse(jsonDecode(raw) as List);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _fetch() async {
     try {
-      state = AsyncValue.data(await _load());
+      final items = await _load();
+      ref.read(notificationsOfflineProvider.notifier).set(false);
+      state = AsyncValue.data(items);
     } catch (e, stack) {
-      state = AsyncValue.error('Could not load notifications. Pull down to try again.', stack);
+      final saved = state.value ?? await _cached();
+      if (saved != null) {
+        ref.read(notificationsOfflineProvider.notifier).set(true);
+        state = AsyncValue.data(saved);
+      } else {
+        state = AsyncValue.error('Could not load notifications. Pull down to try again.', stack);
+      }
     }
   }
 
@@ -91,7 +138,7 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
     final item = NotificationModel.fromJson({...payload, 'is_read': false, 'created_at': DateTime.now().toUtc().toIso8601String()});
     final current = state.value ?? const <NotificationModel>[];
     if (!current.any((n) => n.id == item.id)) state = AsyncValue.data([item, ...current]);
-    if (await NotificationPrefs.allows(item.kind)) await NotificationService.instance.show(item.title, item.message);
+    if (await NotificationPrefs.allows(item.kind, item.title)) await NotificationService.instance.show(item.title, item.message);
     await _remember(item.id);
   }
 
@@ -114,7 +161,7 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
       }
       final fresh = all.where((n) => n.id > seen && !n.isRead).toList().reversed.take(5);
       for (final n in fresh) {
-        if (await NotificationPrefs.allows(n.kind)) await NotificationService.instance.show(n.title, n.message, onlyInBackground: false);
+        if (await NotificationPrefs.allows(n.kind, n.title)) await NotificationService.instance.show(n.title, n.message, onlyInBackground: false);
       }
       if (all.isNotEmpty && all.first.id > seen) await prefs.setInt('last_notif_seen', all.first.id);
     } catch (_) {}
@@ -126,6 +173,54 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
     try {
       await apiClient.put('/notifications/read?notification_id=$id');
     } catch (_) {/* the next refresh corrects the screen */}
+  }
+
+  Future<void> markAsUnread(int id) async {
+    final current = state.value;
+    if (current != null) state = AsyncValue.data([for (final n in current) n.id == id ? n.withRead(false) : n]);
+    try {
+      await apiClient.put('/notifications/unread?notification_id=$id');
+    } catch (_) {}
+  }
+
+  /// Removes it from the screen now; [commitDelete] tells the server once the Undo window has passed.
+  void hide(Iterable<int> ids) {
+    final current = state.value;
+    if (current != null) state = AsyncValue.data(current.where((n) => !ids.contains(n.id)).toList());
+  }
+
+  /// Puts hidden rows back (Undo), keeping newest first.
+  void restore(Iterable<NotificationModel> items) {
+    final current = state.value ?? const <NotificationModel>[];
+    final merged = [...current, ...items.where((n) => !current.any((c) => c.id == n.id))]..sort((a, b) => b.id.compareTo(a.id));
+    state = AsyncValue.data(merged);
+  }
+
+  Future<void> commitDelete(Iterable<int> ids) async {
+    for (final id in ids) {
+      try {
+        await apiClient.delete('/notifications/$id');
+      } catch (_) {}
+    }
+    _save(state.value ?? const []);
+  }
+
+  Future<void> clearAll() async {
+    state = const AsyncValue.data([]);
+    _save(const []);
+    try {
+      await apiClient.delete('/notifications/');
+    } catch (_) {}
+  }
+
+  Future<void> markManyRead(Iterable<int> ids) async {
+    final current = state.value;
+    if (current != null) state = AsyncValue.data([for (final n in current) ids.contains(n.id) ? n.asRead() : n]);
+    for (final id in ids) {
+      try {
+        await apiClient.put('/notifications/read?notification_id=$id');
+      } catch (_) {}
+    }
   }
 
   Future<void> markAllAsRead() async {
@@ -140,6 +235,18 @@ class NotificationsViewModel extends Notifier<AsyncValue<List<NotificationModel>
 final notificationsViewModelProvider = NotifierProvider<NotificationsViewModel, AsyncValue<List<NotificationModel>>>(() {
   return NotificationsViewModel();
 });
+
+/// True when the list on screen is the saved copy because the server could not be reached.
+class _Offline extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool v) => state = v;
+}
+
+final notificationsOfflineProvider = NotifierProvider<_Offline, bool>(_Offline.new);
+
+/// Badge text: "50+" instead of large numbers.
+String badgeCount(int n) => n > 50 ? '50+' : '$n';
 
 final unreadNotificationsProvider = Provider<int>((ref) {
   final list = ref.watch(notificationsViewModelProvider).value;

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:neurodesk/core/theme.dart';
-import 'package:neurodesk/core/widgets/ui_kit.dart';
-import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen;
+import 'package:flutter/services.dart';
+import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/widgets/neuro_kit.dart';
+import 'package:neurodesk/features/profile/views/help_screen.dart' show openSupportCompose;
+import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen;
+import 'package:neurodesk/features/profile/widgets/profile_kit.dart';
 
 /// This build's version: keep in step with `version:` in pubspec.yaml.
 const appVersion = '1.0.0';
@@ -13,56 +17,78 @@ class AboutScreen extends StatelessWidget {
 
   void _open(BuildContext context, Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
+  void _checkUpdates(BuildContext context) => showGlassSheet<void>(
+        context,
+        builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+          const IconTile(icon: Icons.system_update_rounded, colors: NeuroColors.files, size: 52),
+          const SizedBox(height: 12),
+          Text(trf('You have NeuroDesk AI {v}', {'v': '$appVersion ($appBuild)'}), textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: NeuroColors.title(ctx))),
+          const SizedBox(height: 6),
+          Text(tr('New versions arrive through the place you installed the app from. Turn on automatic updates there to get them first.'), textAlign: TextAlign.center, style: TextStyle(height: 1.4, color: NeuroColors.muted(ctx))),
+          const SizedBox(height: 18),
+          GradientPillButton(label: 'OK', expand: true, onTap: () => Navigator.of(ctx).pop()),
+        ]),
+      );
+
+  Future<void> _share(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: tr('I control my PC from my phone with NeuroDesk AI. Write what you want done, and it happens on your computer.')));
+    if (context.mounted) showStatusSnackBar(context, tr('Invite text copied. Paste it in any chat to share NeuroDesk AI.'));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tiles = <(IconData, String, VoidCallback)>[
-      (Icons.article_outlined, "What's New", () => _open(context, const _TextPage('What\'s New', _changes))),
-      (Icons.description_outlined, 'Terms of Service', () => _open(context, const _TextPage('Terms of Service', _terms))),
-      (Icons.privacy_tip_outlined, 'Privacy Policy', () => _open(context, const _TextPage('Privacy Policy', _privacy))),
-      (Icons.code, 'Open Source Licenses', () => showLicensePage(context: context, applicationName: 'NeuroDesk AI', applicationVersion: '$appVersion ($appBuild)')),
-    ];
     return SubScreen(
-      title: tr('About NeuroDesk AI'),
+      title: 'About',
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          Center(child: Image.asset('assets/images/app_logo.png', height: 72, errorBuilder: (_, _, _) => Icon(Icons.memory, size: 72, color: accentOf(context)))),
           const SizedBox(height: 12),
-          Center(child: Text(tr('NeuroDesk AI'), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
-          Center(child: Text(tr('Think. Command. Done.'), style: TextStyle(color: AppTheme.textLight))),
-          const SizedBox(height: 20),
-          SoftCard(
-            child: Column(children: [
-              _kv('Version', appVersion),
-              const SizedBox(height: 10),
-              _kv('Build', appBuild),
-            ]),
-          ),
-          const SizedBox(height: 14),
-          for (final t in tiles)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: SoftCard(
-                onTap: t.$3,
-                child: Row(children: [
-                  Icon(t.$1, color: accentOf(context)),
-                  const SizedBox(width: 14),
-                  Expanded(child: Text(tr(t.$2), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark))),
-                  Icon(Icons.chevron_right, color: AppTheme.textLight),
-                ]),
+          Center(
+            child: FadeSlideIn(
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 48, spreadRadius: 6)],
+                ),
+                child: Image.asset('assets/images/app_logo.png', height: 84, errorBuilder: (_, _, _) => Icon(Icons.memory, size: 84, color: NeuroColors.accent(context))),
               ),
             ),
+          ),
+          const SizedBox(height: 14),
+          Center(child: Text(tr('NeuroDesk AI'), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: NeuroColors.title(context)))),
+          const SizedBox(height: 2),
+          Center(child: Text(trf('Version {v} · Build {b}', {'v': appVersion, 'b': appBuild}), style: TextStyle(fontSize: 13.5, color: NeuroColors.muted(context)))),
+          const SizedBox(height: 4),
+          Center(child: Text(tr('Think. Command. Done.'), style: TextStyle(fontSize: 13, color: NeuroColors.muted(context)))),
+          const SizedBox(height: 18),
+          Center(child: SizedBox(width: 220, child: GradientPillButton(label: 'Check for updates', icon: Icons.refresh_rounded, height: 46, expand: true, onTap: () => _checkUpdates(context)))),
+          const SizedBox(height: 26),
+          FadeSlideIn.stagger(
+            index: 1,
+            child: SettingsGroup(children: [
+              SettingsRow(icon: Icons.new_releases_rounded, colors: NeuroColors.habits, title: "What's New", onTap: () => _open(context, const _TextPage("What's New", _changes))),
+              SettingsRow(icon: Icons.description_rounded, colors: NeuroColors.web, title: 'Terms of Service', onTap: () => _open(context, const _TextPage('Terms of Service', _terms))),
+              SettingsRow(icon: Icons.privacy_tip_rounded, colors: const [Color(0xFF3B82F6), Color(0xFF2563EB)], title: 'Privacy Policy', onTap: () => _open(context, const _TextPage('Privacy Policy', _privacy))),
+              SettingsRow(icon: Icons.code_rounded, colors: const [Color(0xFF94A3B8), Color(0xFF64748B)], title: 'Open-source licenses', onTap: () => showLicensePage(context: context, applicationName: 'NeuroDesk AI', applicationVersion: '$appVersion ($appBuild)')),
+            ]),
+          ),
           const SizedBox(height: 20),
-          Center(child: Text(tr('© 2026 NeuroDesk AI'), style: TextStyle(color: AppTheme.textLight, fontSize: 13))),
+          FadeSlideIn.stagger(
+            index: 2,
+            child: SettingsGroup(children: [
+              SettingsRow(icon: Icons.star_rounded, colors: NeuroColors.amber, title: 'Rate the app', onTap: () => openSupportCompose(context, 'feedback')),
+              SettingsRow(icon: Icons.share_rounded, colors: NeuroColors.email, title: 'Share the app', onTap: () => _share(context)),
+            ]),
+          ),
+          const SizedBox(height: 28),
+          Center(child: Text(tr('Made with 💜'), style: TextStyle(fontSize: 13, color: NeuroColors.muted(context)))),
+          const SizedBox(height: 4),
+          Center(child: Text(tr('© 2026 NeuroDesk AI'), style: TextStyle(color: NeuroColors.muted(context), fontSize: 12))),
         ],
       ),
     );
   }
-
-  Widget _kv(String k, String v) => Row(children: [
-        Expanded(child: Text(tr(k), style: TextStyle(fontSize: 16, color: AppTheme.textDark, fontWeight: FontWeight.w600))),
-        Text(tr(v), style: TextStyle(fontSize: 15, color: AppTheme.textLight)),
-      ]);
 }
 
 /// A page of headed paragraphs.
@@ -117,5 +143,5 @@ const _privacy = <(String, String)>[
   ('Screenshots and files', 'When a task sends you a screenshot or file, it is uploaded to the NeuroDesk server so your phone can download it, and kept only temporarily. You can turn off the screenshot after each task in Settings > Defaults.'),
   ('The AI', 'To understand a request, the text of the request, recent messages in that conversation, your notes and what NeuroDesk knows is open on your PC are sent to the AI service (Groq). Passwords, browser cookies and saved credentials are never sent.'),
   ('Your PC', 'The NeuroDesk agent on your PC accepts requests only from the NeuroDesk apps on that PC and from the server over your signed-in, encrypted connection. Unpairing a PC revokes its access at once.'),
-  ('Your control', 'Delete conversations and notes at any time, change permissions in Data & Privacy, and see every permission decision in the Activity log. To delete your account, contact the project through Help & Support.'),
+  ('Your control', 'Delete conversations and notes at any time, change permissions in Privacy Settings, and see every permission decision in the Activity log. To delete your account, use Privacy Settings > Delete account.'),
 ];

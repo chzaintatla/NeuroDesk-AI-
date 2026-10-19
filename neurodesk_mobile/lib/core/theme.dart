@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'animations.dart';
 import 'app_colors.dart';
 
 class AppTheme {
   // Brand
-  static const Color primaryBlue = Color(0xFF6D4AFF); // the brand purple (name kept: it is used across the app)
+  static const Color primaryBlue = AccentColor(2); // the brand purple (name kept: it is used across the app)
   static const Color accent = Color(0xFF8B5CF6);
   static const Color successGreen = Color(0xFF1EC971);
   static const Color cardDark = Color(0xFF020B1A);
-  static const LinearGradient brandGradient = LinearGradient(colors: [Color(0xFF6D4AFF), Color(0xFF9B5CFF)], begin: Alignment.centerLeft, end: Alignment.centerRight);
+  static const LinearGradient brandGradient = LinearGradient(colors: [AccentColor(2), AccentColor(3)], begin: Alignment.centerLeft, end: Alignment.centerRight);
 
   // Colours that change with light / dark mode
   static const Color textDark = DynColor(0xFF111827, 0xFFF4F4FF);
@@ -23,6 +24,18 @@ class AppTheme {
 
   /// Tests turn this off (no network fonts); the app always uses Inter.
   static bool useGoogleFonts = true;
+
+  /// Transparent status and navigation bars; dark icons on light screens, light icons on dark ones.
+  static SystemUiOverlayStyle overlayFor(Brightness b) => SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: b == Brightness.dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: b, // iOS: the brightness of what is behind the bar
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: b == Brightness.dark ? Brightness.light : Brightness.dark,
+        systemNavigationBarContrastEnforced: false,
+        systemStatusBarContrastEnforced: false,
+      );
 
   static ThemeData get lightTheme => _build(Brightness.light);
   static ThemeData get darkTheme => _build(Brightness.dark);
@@ -125,8 +138,31 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
+        systemOverlayStyle: overlayFor(b),
         iconTheme: IconThemeData(color: text),
-        titleTextStyle: TextStyle(color: text, fontSize: 18, fontWeight: FontWeight.w600),
+        titleTextStyle: TextStyle(color: dark ? text : const Color(0xFF1E1B4B), fontSize: 20, fontWeight: FontWeight.w700),
+      ),
+      // tooltips only on long-press, never on a normal tap
+      tooltipTheme: const TooltipThemeData(triggerMode: TooltipTriggerMode.longPress, preferBelow: false),
+      // chips: white glass + soft border when off, brand purple when on (never black outlines)
+      chipTheme: ChipThemeData(
+        backgroundColor: (dark ? const Color(0xFF1C1745) : Colors.white).withValues(alpha: 0.85),
+        selectedColor: const Color(0xFF6D4AFF),
+        disabledColor: line,
+        side: WidgetStateBorderSide.resolveWith((s) => s.contains(WidgetState.selected) ? BorderSide.none : BorderSide(color: dark ? const Color(0xFF2E2B5C) : const Color(0xFFE0E7FF))),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        labelStyle: TextStyle(color: dark ? const Color(0xFFD1D5F0) : const Color(0xFF4B5563), fontWeight: FontWeight.w600, fontSize: 13),
+        secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+        checkmarkColor: Colors.white,
+        showCheckmark: false,
+        iconTheme: IconThemeData(color: dark ? const Color(0xFFB9A6FF) : primaryBlue, size: 18),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? primaryBlue : (dark ? const Color(0xFF1C1745) : Colors.white).withValues(alpha: 0.85)),
+          foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : (dark ? const Color(0xFFD1D5F0) : const Color(0xFF4B5563))),
+          side: WidgetStatePropertyAll(BorderSide(color: dark ? const Color(0xFF2E2B5C) : const Color(0xFFE0E7FF))),
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

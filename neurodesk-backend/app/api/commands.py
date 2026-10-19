@@ -202,10 +202,12 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
         # AI Brain: the model picks tools from the registry (it never writes the script that runs).
         # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
         planned = await run_in_threadpool(tool_planner.plan, db, user.id, text, extra_context)
-        if planned is None:
+        failure = None
+        if planned is None or planned["type"] == "failed":
+            failure = planned
             planned = tool_planner.fallback(text)
         if planned is None:
-            return await _not_understood(db, user, device_id, text, conv)
+            return await _not_understood(db, user, device_id, text, conv, (failure or {}).get("code"), (failure or {}).get("reason"))
         if planned["type"] == "answer":
             return await orchestrator.answer(db, user, device_id, text, planned["text"], conv)
         if planned["type"] in ("unsupported", "unsafe"):
@@ -320,13 +322,21 @@ async def _stop_from_chat(db: Session, user: User, device_id: int, text: str, co
     return command
 
 
-async def _not_understood(db: Session, user: User, device_id: int, text: str, conv) -> Command:
+_NOT_UNDERSTOOD = {
+    "ai_unavailable": "My language understanding is not available right now, so I could only handle simple requests such as \"open Chrome\". Please try again in a moment.",
+    "unparseable": "I couldn't read my own plan for that request. Please try again, or say it with the app, file or website you mean.",
+    "no_valid_tool": "I don't have a tool on your PC for that request. I can open apps and websites, work with files, run terminal commands, take screenshots and more. Say which of those you mean.",
+}
+
+
+async def _not_understood(db: Session, user: User, device_id: int, text: str, conv, code: Optional[str] = None, why: Optional[str] = None) -> Command:
+    code = code or "COMMAND_UNDERSTANDING_FAILED"
     command = Command(user_id=user.id, device_id=device_id, command=text, status="failed", conversation_id=conv.id if conv else None,
-                      execution_plan="{}")
+                      execution_plan=json.dumps({"tool": "general", "action": "refused", "error_code": code, "stage": "understanding"}))
     db.add(command)
     db.commit()
     db.refresh(command)
-    reason = "I couldn't turn that into something your PC can run. Try saying it another way, for example \"open Chrome\" or \"install the Python extension in VS Code\"."
+    reason = _NOT_UNDERSTOOD.get(why or "") or "I couldn't turn that into something your PC can run. Try saying it another way, for example \"open Chrome\" or \"install the Python extension in VS Code\"."
     db.add(TaskExecution(command_id=command.id, status="failed", result=reason, ended_at=datetime.utcnow()))
     db.commit()
     if conv:
@@ -367,6 +377,10 @@ async def confirm_command(
     except Exception:
         plan = {}
 
+    # Confirming is not an approval by itself: the task must have been approved (or need none). Checked before
+    # anything changes, so a denied or still-waiting task is left exactly as it was.
+    from app.services import execution_guard
+    execution_guard.authorize(db, command, plan)
     command.status = "pending"
     db.commit()
 

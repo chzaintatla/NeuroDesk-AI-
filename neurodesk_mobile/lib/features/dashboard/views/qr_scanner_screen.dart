@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,8 +11,10 @@ import 'package:neurodesk/core/network/websocket_service.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
-import 'package:neurodesk/core/widgets/ui_kit.dart';
+import 'package:neurodesk/core/widgets/neuro_kit.dart';
+import 'package:neurodesk/core/widgets/success_burst.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
+import 'package:neurodesk/features/profile/widgets/profile_kit.dart';
 import 'package:neurodesk/core/i18n.dart';
 
 /// A NeuroDesk pairing code (version 2) is JSON with a one-time pairing id and code and the server address.
@@ -40,8 +43,9 @@ bool isLegacyPairingCode(String raw) {
   }
 }
 
-/// Pairs the phone with a PC: point the camera at the QR code on the desktop app, then tap Scan.
-/// Only a real NeuroDesk pairing code is accepted; anything else is ignored with a message.
+/// Pairs the phone with a PC: full-screen camera with a framed scan area. Point it at the QR code in the
+/// NeuroDesk desktop app (or paste the copied details with "Enter code manually"). Only a real NeuroDesk
+/// pairing code is accepted, and the PC is linked only after the user confirms it.
 class QRScannerScreen extends ConsumerStatefulWidget {
   const QRScannerScreen({super.key});
 
@@ -50,11 +54,14 @@ class QRScannerScreen extends ConsumerStatefulWidget {
 }
 
 class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
-  static const _scanWindow = Duration(seconds: 12);
+  static const _scanWindow = Duration(seconds: 20);
+  static const _green = Color(0xFF10B981);
 
   final MobileScannerController controller = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
-  bool _scanning = false; // the Scan button was tapped and we are listening for a code
+  bool _scanning = false; // listening for a code
   bool _connecting = false;
+  bool _success = false;
+  bool _torch = false;
   bool? _cameraGranted; // null while we're checking / asking
   Timer? _timeout;
 
@@ -67,7 +74,9 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
 
   Future<void> _requestCamera() async {
     final granted = await PermissionGate.ensure(context, AppPermission.camera);
-    if (mounted) setState(() => _cameraGranted = granted);
+    if (!mounted) return;
+    setState(() => _cameraGranted = granted);
+    if (granted) _startScan();
   }
 
   void _startScan() {
@@ -87,28 +96,52 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   }
 
   void _onDetect(BarcodeCapture capture) {
-    if (!_scanning || _connecting) return; // codes seen before the Scan button is tapped are ignored
+    if (!_scanning || _connecting) return;
     for (final barcode in capture.barcodes) {
       final raw = barcode.rawValue;
       if (raw == null) continue;
-      final code = parsePairingCode(raw);
-      if (code == null) {
-        _stopScan();
-        showStatusSnackBar(
-            context,
-            isLegacyPairingCode(raw)
-                ? 'This QR code is from an older NeuroDesk desktop app. Update the desktop app and show the new code.'
-                : 'That is not a NeuroDesk pairing code. Use the QR code shown in the NeuroDesk desktop app.',
-            kind: StatusKind.failed);
-        return;
-      }
-      _timeout?.cancel();
-      setState(() {
-        _scanning = false;
-        _connecting = true;
-      });
-      _pair(code.pairingId, code.code);
+      _handle(raw);
       return;
+    }
+  }
+
+  void _handle(String raw) {
+    final code = parsePairingCode(raw.trim());
+    if (code == null) {
+      _stopScan();
+      showStatusSnackBar(
+          context,
+          isLegacyPairingCode(raw)
+              ? 'This QR code is from an older NeuroDesk desktop app. Update the desktop app and show the new code.'
+              : 'That is not a NeuroDesk pairing code. Use the QR code shown in the NeuroDesk desktop app.',
+          kind: StatusKind.failed);
+      return;
+    }
+    _timeout?.cancel();
+    setState(() {
+      _scanning = false;
+      _connecting = true;
+    });
+    _pair(code.pairingId, code.code);
+  }
+
+  Future<void> _enterManually() async {
+    final text = TextEditingController();
+    final value = await showGlassSheet<String>(
+      context,
+      builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(tr('Enter code manually'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: NeuroColors.title(ctx))),
+        const SizedBox(height: 4),
+        Text(tr('On your PC, tap "Copy details" under the QR code, send it to this phone, and paste it here.'), style: TextStyle(fontSize: 13, height: 1.4, color: NeuroColors.muted(ctx))),
+        const SizedBox(height: 14),
+        GlassField(label: 'Pairing details', controller: text, maxLines: 4, hint: 'Paste the copied details'),
+        const SizedBox(height: 14),
+        GradientPillButton(label: 'Connect', icon: Icons.link_rounded, expand: true, onTap: () => Navigator.of(ctx).pop(text.text)),
+      ]),
+    );
+    if (value != null && value.trim().isNotEmpty && mounted) {
+      _stopScan();
+      _handle(value);
     }
   }
 
@@ -120,7 +153,8 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       final device = (claim.data['device'] as Map?) ?? const {};
       final deviceId = device['id'] as int?;
       if (deviceId == null || !mounted) throw StateError('no device');
-      final approved = await _confirmPc(device['name']?.toString() ?? 'this PC', device['os']?.toString() ?? '');
+      final name = device['name']?.toString() ?? 'this PC';
+      final approved = await _confirmPc(name, device['os']?.toString() ?? '');
       if (!approved) {
         await api.post('/pairing/requests/$pairingId/reject');
         if (mounted) {
@@ -130,7 +164,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         return;
       }
       await api.post('/pairing/requests/$pairingId/approve');
-      await _connect(deviceId);
+      await _connect(deviceId, name);
     } on DioException catch (e) {
       if (mounted) {
         setState(() => _connecting = false);
@@ -145,30 +179,42 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     }
   }
 
-  Future<bool> _confirmPc(String name, String os) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.computer_rounded),
-        title: Text(tr('Link this PC?')),
-        content: Text('$name${os.isNotEmpty ? ' ($os)' : ''} will be controlled from this phone. '
-            'Only approve a PC you own and are signed in to.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('Cancel'))),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(tr('Approve'))),
-        ],
-      ),
-    );
-    return ok ?? false;
-  }
+  Future<bool> _confirmPc(String name, String os) => confirmAction(
+        context,
+        title: 'Link this PC?',
+        message: '$name${os.isNotEmpty ? ' ($os)' : ''} will be controlled from this phone. Only approve a PC you own and are signed in to.',
+        confirmLabel: 'Approve',
+        danger: false,
+        icon: Icons.computer_rounded,
+      );
 
-  Future<void> _connect(int deviceId) async {
+  Future<void> _connect(int deviceId, String name) async {
     try {
-      await ref.read(webSocketServiceProvider).connect(deviceId);
+      final ws = ref.read(webSocketServiceProvider);
+      if (ws.deviceId != null && ws.deviceId != deviceId) ws.disconnect();
+      await ws.connect(deviceId);
       // Persist pairing so splash skips QR next time
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('paired_device_id', deviceId);
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _connecting = false;
+        _success = true;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (!mounted) return;
+      await showGlassSheet<void>(
+        context,
+        builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+          const SuccessBurst(size: 72),
+          Text(trf('Connected to {n}', {'n': name}), textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: NeuroColors.title(ctx))),
+          const SizedBox(height: 6),
+          Text(tr('You can now run tasks on this PC from your phone.'), textAlign: TextAlign.center, style: TextStyle(color: NeuroColors.muted(ctx))),
+          const SizedBox(height: 18),
+          GradientPillButton(label: 'Continue', expand: true, onTap: () => Navigator.of(ctx).pop()),
+        ]),
+      );
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const MainLayout()), (_) => false);
     } catch (e) {
@@ -186,140 +232,154 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     super.dispose();
   }
 
-  Widget _permissionPanel() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+  Widget _permissionPanel() => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (_cameraGranted == null)
-              const CircularProgressIndicator()
+              const CircularProgressIndicator(color: Colors.white)
             else ...[
-              Icon(Icons.no_photography_outlined, size: 52, color: AppTheme.textLight),
+              const Icon(Icons.no_photography_outlined, size: 52, color: Colors.white70),
               const SizedBox(height: 14),
-              Text(tr('Camera access is needed to scan the QR code'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textDark, fontSize: 16)),
+              Text(tr('Camera access is needed to scan the QR code'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 16)),
               const SizedBox(height: 18),
-              ElevatedButton.icon(onPressed: _requestCamera, icon: const Icon(Icons.photo_camera_outlined), label: Text(tr('Allow camera'))),
+              SizedBox(width: 220, child: GradientPillButton(label: 'Allow camera', icon: Icons.photo_camera_outlined, expand: true, onTap: _requestCamera)),
             ],
-          ],
+          ]),
         ),
-      ),
-    );
-  }
+      );
+
+  Widget _round(IconData icon, String tip, VoidCallback? onTap, {bool on = false}) => Tooltip(
+        message: tr(tip),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: on ? Colors.white : Colors.white.withValues(alpha: 0.16), border: Border.all(color: Colors.white24)),
+            child: Icon(icon, color: on ? Colors.black87 : Colors.white, semanticLabel: tr(tip)),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final dark = isDark(context);
-    const frame = 270.0;
-    return Scaffold(
-      body: PageBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 16, 4),
-                child: Row(children: [
-                  IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).maybePop()),
-                  Text(tr('Scan QR Code'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                ]),
-              ),
-              Expanded(
-                child: _cameraGranted != true
-                    ? _permissionPanel()
-                    : Center(
-                        child: SizedBox(
-                          width: frame + 30,
-                          height: frame + 30,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(26),
-                                child: SizedBox(
-                                  width: frame,
-                                  height: frame,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      MobileScanner(controller: controller, onDetect: _onDetect),
-                                      if (_scanning) const _ScanLine(),
-                                      AnimatedOpacity(
-                                        duration: kAnimFast,
-                                        opacity: _connecting ? 1 : 0,
-                                        child: Container(
-                                          color: Colors.black54,
-                                          child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(color: Colors.white), SizedBox(height: 12), Text(tr('Connecting...'), style: TextStyle(color: Colors.white, fontSize: 16))])),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              IgnorePointer(child: CustomPaint(size: const Size(frame + 30, frame + 30), painter: _CornerPainter(color: AppTheme.primaryBlue))),
-                            ],
+    final size = MediaQuery.sizeOf(context);
+    final frame = (size.width * 0.72).clamp(220.0, 320.0);
+    const lift = -40.0; // the frame sits a little above the middle
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // the camera is dark: light status bar icons on this screen
+      value: AppTheme.overlayFor(Brightness.dark),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(fit: StackFit.expand, children: [
+          if (_cameraGranted == true) MobileScanner(controller: controller, onDetect: _onDetect, fit: BoxFit.cover) else const ColoredBox(color: Color(0xFF0A0618)),
+          if (_cameraGranted == true) ...[
+            IgnorePointer(child: CustomPaint(painter: _OverlayPainter(frame: frame, offsetY: lift))),
+            Center(
+              child: Transform.translate(
+                offset: const Offset(0, lift),
+                child: SizedBox(
+                  width: frame,
+                  height: frame,
+                  child: Stack(fit: StackFit.expand, children: [
+                    if (_scanning) ClipRRect(borderRadius: BorderRadius.circular(24), child: const _ScanLine()),
+                    IgnorePointer(
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: _success ? 1 : 0),
+                        duration: kAnimMedium,
+                        builder: (_, v, _) => CustomPaint(painter: _CornerPainter(green: v)),
+                      ),
+                    ),
+                    if (_connecting) const Center(child: CircularProgressIndicator(color: Colors.white)),
+                    if (_success)
+                      Center(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: 1),
+                          duration: kAnimMedium,
+                          curve: Curves.easeOutBack,
+                          builder: (_, v, _) => Transform.scale(
+                            scale: v,
+                            child: Container(width: 84, height: 84, decoration: const BoxDecoration(color: _green, shape: BoxShape.circle), child: const Icon(Icons.check_rounded, color: Colors.white, size: 50)),
                           ),
                         ),
                       ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                child: SoftCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  child: Column(children: [
-                    Text(tr('Point your camera at a QR code'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                    const SizedBox(height: 6),
-                    Text(tr('Open NeuroDesk on your PC, then tap Scan to connect this phone.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: AppTheme.textLight)),
                   ]),
                 ),
               ),
+            ),
+          ] else
+            _permissionPanel(),
+          SafeArea(
+            child: Column(children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(22, 14, 22, 18),
-                child: SizedBox(
-                  height: 58,
-                  width: double.infinity,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: AppTheme.brandGradient,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: dark ? 0.5 : 0.35), blurRadius: 18, offset: const Offset(0, 8))],
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(18),
-                        onTap: _cameraGranted != true || _connecting ? null : (_scanning ? _stopScan : _startScan),
-                        child: Center(
-                          child: AnimatedSwitcher(
-                            duration: kAnimFast,
-                            child: Row(
-                              key: ValueKey('$_scanning$_connecting'),
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (_scanning || _connecting)
-                                  const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.4))
-                                else
-                                  const Icon(Icons.qr_code_scanner, color: Colors.white, size: 26),
-                                const SizedBox(width: 12),
-                                Text(_connecting ? 'Connecting...' : _scanning ? 'Scanning... (tap to stop)' : 'Scan', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(children: [
+                  _round(Icons.arrow_back_rounded, 'Back', () => Navigator.of(context).maybePop()),
+                  Expanded(child: Text(tr('Scan QR Code'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))),
+                  _round(
+                    _torch ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                    'Flashlight',
+                    _cameraGranted != true
+                        ? null
+                        : () async {
+                            await controller.toggleTorch();
+                            if (mounted) setState(() => _torch = !_torch);
+                          },
+                    on: _torch,
                   ),
+                ]),
+              ),
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  tr(_success
+                      ? 'Connected!'
+                      : _connecting
+                          ? 'Connecting…'
+                          : 'Open NeuroDesk on your PC and scan the QR code'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, height: 1.4),
                 ),
               ),
-            ],
+              const SizedBox(height: 18),
+              if (_cameraGranted == true && !_scanning && !_connecting && !_success)
+                Padding(padding: const EdgeInsets.only(bottom: 10), child: SizedBox(width: 200, child: GradientPillButton(label: 'Scan again', icon: Icons.qr_code_scanner_rounded, height: 48, expand: true, onTap: _startScan))),
+              TextButton(
+                onPressed: _connecting || _success ? null : _enterManually,
+                child: Text(tr('Enter code manually'), style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600, decoration: TextDecoration.underline, decorationColor: Colors.white70)),
+              ),
+              const SizedBox(height: 18),
+            ]),
           ),
-        ),
+        ]),
       ),
     );
   }
 }
 
-/// A line sweeping up and down while the app is listening for a code.
+/// Darkens everything except a rounded square around the scan frame.
+class _OverlayPainter extends CustomPainter {
+  _OverlayPainter({required this.frame, required this.offsetY});
+  final double frame;
+  final double offsetY;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final hole = RRect.fromRectAndRadius(Rect.fromCenter(center: size.center(Offset(0, offsetY)), width: frame, height: frame), const Radius.circular(24));
+    final path = Path()
+      ..addRect(Offset.zero & size)
+      ..addRRect(hole)
+      ..fillType = PathFillType.evenOdd;
+    canvas.drawPath(path, Paint()..color = Colors.black.withValues(alpha: 0.62));
+  }
+
+  @override
+  bool shouldRepaint(_OverlayPainter old) => old.frame != frame || old.offsetY != offsetY;
+}
+
+/// A purple → cyan line sweeping up and down while the app is listening for a code.
 class _ScanLine extends StatefulWidget {
   const _ScanLine();
 
@@ -328,7 +388,7 @@ class _ScanLine extends StatefulWidget {
 }
 
 class _ScanLineState extends State<_ScanLine> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat(reverse: true);
 
   @override
   void dispose() {
@@ -337,36 +397,42 @@ class _ScanLineState extends State<_ScanLine> with SingleTickerProviderStateMixi
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (_, _) => Align(
-        alignment: Alignment(0, -1 + 2 * Curves.easeInOut.transform(_c.value)),
-        child: Container(
-          height: 3,
-          margin: const EdgeInsets.symmetric(horizontal: 18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [Color(0x006D4AFF), Color(0xFF8B5CF6), Color(0x006D4AFF)]),
-            boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.6), blurRadius: 10)],
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, _) => Align(
+          alignment: Alignment(0, -0.92 + 1.84 * Curves.easeInOut.transform(_c.value)),
+          child: Container(
+            height: 3,
+            margin: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(2),
+              gradient: const LinearGradient(colors: [Color(0x007C3AED), Color(0xFF8B5CF6), Color(0xFF22D3EE), Color(0x0022D3EE)]),
+              boxShadow: [BoxShadow(color: const Color(0xFF22D3EE).withValues(alpha: 0.6), blurRadius: 12)],
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
 
+/// Rounded corner brackets in the brand gradient (purple → cyan), turning green as [green] goes to 1.
 class _CornerPainter extends CustomPainter {
-  final Color color;
-  _CornerPainter({required this.color});
+  _CornerPainter({required this.green});
+  final double green;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    const g = Color(0xFF10B981);
     final paint = Paint()
-      ..color = color
       ..strokeWidth = 5
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    const len = 44.0;
+      ..strokeCap = StrokeCap.round
+      ..shader = LinearGradient(
+        colors: [Color.lerp(const Color(0xFF8B5CF6), g, green)!, Color.lerp(const Color(0xFF22D3EE), g, green)!],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(rect);
+    const len = 40.0;
     const r = 22.0;
     final w = size.width;
     final h = size.height;
@@ -379,5 +445,5 @@ class _CornerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CornerPainter old) => old.color != color;
+  bool shouldRepaint(_CornerPainter old) => old.green != green;
 }

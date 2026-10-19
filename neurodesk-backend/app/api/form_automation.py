@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.database.models import Conversation, FormSession, User
-from app.services import form_service as fs
+from app.services import form_service as fs, form_vault
 
 router = APIRouter(prefix="/form-automation", tags=["Form automation"])
 
@@ -183,3 +183,47 @@ def result(session_id: int, user: User = Depends(get_current_user), db: Session 
             "submitted_at": s.submitted_timestamp.isoformat() + "Z" if s.submitted_timestamp else None, "confirmation_reference": s.confirmation_reference,
             "confirmed": s.workflow_status == "COMPLETED", "unknown": s.workflow_status == "RESULT_UNKNOWN",
             "files": [a.original_filename for a in fs.attachments_of(db, s)]}
+
+
+# ---------------------------------------------------------------- saved details and templates (the user's own data)
+
+class ProfileItemIn(BaseModel):
+    label: str = Field(..., max_length=80)
+    value: str = Field(..., max_length=2000)
+    sensitive: Optional[bool] = None
+    allow_auto_use: Optional[bool] = None
+
+
+@router.get("/profile")
+def list_profile(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [form_vault.item_out(i) for i in form_vault.items(db, user)]
+
+
+@router.put("/profile")
+def save_profile_item(body: ProfileItemIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        return form_vault.item_out(form_vault.upsert(db, user, body.label, body.value, "user", body.sensitive, body.allow_auto_use))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": "bad_item", "message": str(exc)})
+
+
+@router.delete("/profile/{item_id}")
+def delete_profile_item(item_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not form_vault.delete(db, user, item_id):
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "No such saved detail."})
+    return {"ok": True}
+
+
+@router.get("/templates")
+def list_templates(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [form_vault.template_out(t) for t in form_vault.templates_for(db, user)]
+
+
+@router.delete("/templates/{template_id}")
+def delete_template(template_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    t = next((x for x in form_vault.templates_for(db, user) if x.id == template_id), None)
+    if t is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "No such template."})
+    db.delete(t)
+    db.commit()
+    return {"ok": True}

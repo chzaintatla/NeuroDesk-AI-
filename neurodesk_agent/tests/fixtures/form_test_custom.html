@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Event Registration</title></head>
+<body>
+<h1>Event Registration</h1>
+<div role="list">
+  <div role="listitem">
+    <div role="heading" aria-level="3">Which city?</div>
+    <div role="listbox" id="city" aria-label="Which city?" aria-required="true">
+      <div role="option" data-value="" aria-selected="true">Choose</div>
+      <div role="option" data-value="Lahore" aria-selected="false">Lahore</div>
+      <div role="option" data-value="Karachi" aria-selected="false">Karachi</div>
+    </div>
+  </div>
+  <div role="listitem">
+    <div role="heading" aria-level="3">Arrival date</div>
+    <input aria-label="Month" type="text"> <input aria-label="Day" type="text"> <input aria-label="Year" type="text">
+  </div>
+</div>
+<button type="button">Submit</button>
+<script>
+  document.querySelectorAll('#city [role=option]').forEach((o) => o.addEventListener('click', () => {
+    document.querySelectorAll('#city [role=option]').forEach((x) => x.setAttribute('aria-selected', 'false'));
+    o.setAttribute('aria-selected', 'true');
+  }));
+</script>
+</body></html>

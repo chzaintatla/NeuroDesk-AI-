@@ -74,6 +74,7 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> with WidgetsBinding
     // isn't already running. Best-effort: single-step commands work fine
     // without it, so a failure here is logged, not fatal.
     unawaited(ref.read(pythonAgentLauncherProvider).ensureRunning());
+    ref.read(pythonAgentLauncherProvider).startWatchdog(); // and restart it if it stops while the app is open
 
     // If already logged in, register device and connect WebSocket
     final prefs = await SharedPreferences.getInstance();

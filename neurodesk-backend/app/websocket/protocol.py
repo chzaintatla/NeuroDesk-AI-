@@ -39,6 +39,15 @@ MESSAGE_TYPES = (
     "agent.stop",
     "agent.resume",
     "task.waiting_selection",
+    "permission.delivered",
+    "permission.displayed",
+    "permission.approved",
+    "permission.rejected",
+    "permission.expired",
+    "permission.cancelled",
+    "permission.invalidated",
+    "permission.routing_fallback",
+    "permission.resolved",
 )
 
 

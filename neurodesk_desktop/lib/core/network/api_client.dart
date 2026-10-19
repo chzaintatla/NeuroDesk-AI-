@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
@@ -12,6 +13,8 @@ class ApiClient {
     
     return {
       if (token != null) 'Authorization': 'Bearer $token',
+      // where in the app a task is started, so its approval is shown on the same screen (routing context only)
+      ...TaskOrigin.headers(deviceId: prefs.getInt('device_id')),
       if (!isFormData) 'Content-Type': 'application/json',
       'Accept': 'application/json',
     };

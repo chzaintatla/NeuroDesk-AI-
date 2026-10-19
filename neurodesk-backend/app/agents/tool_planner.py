@@ -68,13 +68,37 @@ def plan(db, user_id: int, text: str, extra_context: str = "") -> Optional[dict]
     system = _SYSTEM.format(tools=registry.describe_for_llm(), max_calls=MAX_CALLS, context=context)
     raw = ai_service.llm_json([{"role": "system", "content": system}, {"role": "user", "content": text}], max_tokens=1500)
     if not raw:
+        return {"type": "failed", "code": "COMMAND_UNDERSTANDING_FAILED", "reason": "ai_unavailable"}
+    data = parse_reply(raw)
+    if data is None:
+        log.warning("planner returned unusable output: %s", raw[:200])
+        return {"type": "failed", "code": "COMMAND_UNDERSTANDING_FAILED", "reason": "unparseable"}
+    planned = normalise(data)
+    if planned is None:
+        return {"type": "failed", "code": "TOOL_NOT_FOUND", "reason": "no_valid_tool"}
+    return planned
+
+
+def parse_reply(raw) -> Optional[dict]:
+    """The model's JSON object, also when it came wrapped in a Markdown fence or a sentence of prose."""
+    if not isinstance(raw, str) or not raw.strip():
         return None
-    try:
-        data = json.loads(raw)
-    except Exception:
-        log.warning("planner returned non-JSON: %s", raw[:200])
-        return None
-    return normalise(data)
+    text = raw.strip()
+    candidates = [text]
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.S | re.I)
+    if fenced:
+        candidates.append(fenced.group(1).strip())
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        candidates.append(text[start:end + 1])
+    for c in candidates:
+        try:
+            data = json.loads(c)
+        except Exception:
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
 
 
 _RULE_TO_TOOL = {
@@ -126,6 +150,8 @@ def normalise(data) -> Optional[dict]:
     if not isinstance(data, dict):
         return None
     kind = data.get("type")
+    if kind == "tool_calls":
+        kind = "calls"
     if kind == "answer" and isinstance(data.get("text"), str) and data["text"].strip():
         return {"type": "answer", "text": data["text"].strip()[:1500]}
     if kind in ("unsupported", "unsafe"):

@@ -3,15 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:neurodesk/core/animations.dart';
-import 'package:neurodesk/core/network/websocket_service.dart';
-import 'package:neurodesk/core/theme.dart';
-import 'package:neurodesk/core/widgets/ui_kit.dart';
-import 'package:neurodesk/features/dashboard/viewmodels/device_viewmodel.dart';
-import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
-import 'package:neurodesk/features/profile/profile_local.dart';
-import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
-import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen, SubscriptionScreen;
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/widgets/neuro_kit.dart';
+import 'package:neurodesk/features/auth/views/forgot_password_screen.dart';
+import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
+import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
+import 'package:neurodesk/features/profile/views/email_accounts_screen.dart';
+import 'package:neurodesk/features/profile/views/profile_screens.dart' show SubScreen, SubscriptionScreen;
+import 'package:neurodesk/features/profile/widgets/profile_kit.dart';
 
 /// "Today, 09:41 AM" / "Yesterday, 4:05 PM" / "12 Mar 2026".
 String friendlyWhen(DateTime d) {
@@ -24,124 +23,123 @@ String friendlyWhen(DateTime d) {
   return DateFormat('d MMM yyyy').format(d);
 }
 
+DateTime? _when(String raw) => DateTime.tryParse(raw.endsWith('Z') ? raw : '${raw}Z')?.toLocal();
+
 class AccountInfoScreen extends ConsumerWidget {
   const AccountInfoScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(profileViewModelProvider).value;
-    final devices = ref.watch(deviceViewModelProvider).value ?? const [];
     final history = ref.watch(historyViewModelProvider).value ?? const <CommandModel>[];
-    final connected = ref.watch(webSocketServiceProvider).isConnected;
-    final dark = isDark(context);
 
     final id = user == null ? '—' : 'ND-${user.id.toString().padLeft(5, '0')}';
-    final since = user?.createdAt == null ? tr('Not recorded') : DateFormat('MMM d, yyyy').format(user!.createdAt!);
-    DateTime? lastActive;
-    for (final c in history) {
-      final d = DateTime.tryParse(c.createdAt.endsWith('Z') ? c.createdAt : '${c.createdAt}Z')?.toLocal();
-      if (d != null && (lastActive == null || d.isAfter(lastActive))) lastActive = d;
-    }
+    final created = user?.createdAt == null ? tr('Not recorded') : DateFormat('d MMM yyyy').format(user!.createdAt!);
+    final now = DateTime.now();
+    final month = history.where((c) {
+      final d = _when(c.createdAt);
+      return d != null && d.year == now.year && d.month == now.month;
+    }).toList();
+    final done = month.where((c) => c.status == 'completed').length;
 
-    final rows = <({IconData icon, Color color, String label, Widget value})>[
-      (
-        icon: Icons.badge_outlined,
-        color: const Color(0xFF8B5CF6),
-        label: tr('Account ID'),
-        value: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(tr(id), style: TextStyle(color: AppTheme.textLight)),
-          const SizedBox(width: 10),
-          InkWell(
-            onTap: user == null
-                ? null
-                : () async {
-                    await Clipboard.setData(ClipboardData(text: id));
-                    if (context.mounted) showStatusSnackBar(context, tr('Account ID copied.'));
-                  },
-            child: Icon(Icons.copy_rounded, size: 18, color: AppTheme.textLight),
+    Widget info(IconData icon, String label, Widget value) => ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 12, 10),
+            child: Row(children: [
+              Icon(icon, size: 22, color: NeuroColors.accent(context)),
+              const SizedBox(width: 14),
+              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 130), child: Text(tr(label), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: NeuroColors.title(context)))),
+              const SizedBox(width: 12),
+              Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: value)),
+            ]),
+          ),
+        );
+    Text muted(String s) => Text(s, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: NeuroColors.muted(context)));
+
+    final sections = <Widget>[
+      SettingsGroup(header: 'Account', dividerIndent: 52, children: [
+        info(Icons.person_outline_rounded, 'Name', muted(user?.name ?? '—')),
+        info(Icons.mail_outline_rounded, 'Email', SelectableText(user?.email ?? '—', textAlign: TextAlign.end, style: TextStyle(fontSize: 14, color: NeuroColors.muted(context)))),
+        info(
+          Icons.badge_outlined,
+          'User ID',
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: muted(id)),
+            IconButton(
+              tooltip: tr('Copy'),
+              visualDensity: VisualDensity.compact,
+              onPressed: user == null
+                  ? null
+                  : () async {
+                      await Clipboard.setData(ClipboardData(text: id));
+                      if (context.mounted) showStatusSnackBar(context, tr('User ID copied.'));
+                    },
+              icon: const Icon(Icons.copy_rounded, size: 18, color: kChevronGrey),
+            ),
+          ]),
+        ),
+        info(
+          Icons.login_rounded,
+          'Sign-in method',
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.alternate_email_rounded, size: 16, color: kChevronGrey),
+            const SizedBox(width: 6),
+            Flexible(child: muted(tr('Email & password'))),
+          ]),
+        ),
+        info(Icons.calendar_month_outlined, 'Account created', muted(created)),
+      ]),
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(22), boxShadow: [BoxShadow(color: const Color(0xFF4F46E5).withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 8))]),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.workspace_premium_rounded, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(child: Text(tr('Free plan'), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800))),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF4F46E5), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
+              child: Text(tr('Upgrade'), style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Text(tr('Everything is included during early access.'), style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(child: Text(trf('{n} tasks run this month', {'n': month.length}), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+            Text(trf('{n} completed', {'n': done}), style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+          ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: month.isEmpty ? 0 : done / month.length),
+              duration: kAnimSlow,
+              curve: kAnimCurve,
+              builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 8, backgroundColor: Colors.white24, valueColor: const AlwaysStoppedAnimation(Colors.white)),
+            ),
           ),
         ]),
       ),
-      (icon: Icons.calendar_month_outlined, color: const Color(0xFF8B5CF6), label: tr('Member Since'), value: Text(tr(since), style: TextStyle(color: AppTheme.textLight))),
-      (
-        icon: Icons.workspace_premium_outlined,
-        color: const Color(0xFFF59E0B),
-        label: tr('Plan'),
-        value: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(tr('Free Plan'), style: TextStyle(color: AppTheme.textLight)),
-          const SizedBox(width: 14),
-          GestureDetector(
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SubscriptionScreen())),
-            child: Text(tr('Upgrade'), style: TextStyle(color: accentOf(context), fontWeight: FontWeight.w800)),
-          ),
-        ]),
-      ),
-      (icon: Icons.devices_other_outlined, color: const Color(0xFF8B5CF6), label: tr('Devices'), value: Text(tr(devices.isEmpty ? 'None paired' : '${devices.length} paired${connected ? ' • 1 online' : ''}'), style: TextStyle(color: AppTheme.textLight))),
-      (icon: Icons.play_circle_outline, color: const Color(0xFF8B5CF6), label: tr('Total Automations'), value: Text('${history.length}', style: TextStyle(color: AppTheme.textLight))),
-      (icon: Icons.task_alt_outlined, color: AppTheme.successGreen, label: tr('Completed'), value: Text('${history.where((c) => c.status == 'completed').length}', style: TextStyle(color: AppTheme.textLight))),
-      (icon: Icons.access_time, color: const Color(0xFF8B5CF6), label: tr('Last Active'), value: Text(lastActive == null ? '—' : friendlyWhen(lastActive), style: TextStyle(color: AppTheme.textLight))),
+      SettingsGroup(header: 'Security', children: [
+        SettingsRow(icon: Icons.password_rounded, colors: NeuroColors.system, title: 'Change password', subtitle: 'We email you a code to set a new one', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()))),
+        SettingsRow(icon: Icons.link_rounded, colors: NeuroColors.email, title: 'Linked accounts', subtitle: 'Email accounts open in your PC browsers', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EmailAccountsScreen()))),
+      ]),
     ];
 
     return SubScreen(
-      title: tr('Account Information'),
+      title: 'Account Information',
       child: RefreshIndicator(
         onRefresh: () async {
           await ref.read(profileViewModelProvider.notifier).refresh();
           ref.read(historyViewModelProvider.notifier).refresh();
-          ref.read(deviceViewModelProvider.notifier).refresh();
         },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-          children: [
-            FadeSlideIn(
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
-                  gradient: LinearGradient(colors: dark ? const [Color(0xFF1B1945), Color(0xFF14123A)] : const [Color(0xFFE9E5FF), Color(0xFFF3F0FF)]),
-                  border: Border.all(color: AppTheme.border),
-                ),
-                child: Row(children: [
-                  AvatarView(size: 76, name: user?.name ?? '', ring: true),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(user?.name ?? 'Your account', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
-                      Text(user?.email ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppTheme.textLight)),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                        decoration: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(20)),
-                        child: Text(tr('Free Plan'), style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5)),
-                      ),
-                    ]),
-                  ),
-                ]),
-              ),
-            ),
-            const SizedBox(height: 16),
-            FadeSlideIn.stagger(
-              index: 1,
-              child: SoftCard(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(children: [
-                  for (var i = 0; i < rows.length; i++) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                      child: Row(children: [
-                        Icon(rows[i].icon, color: rows[i].color, size: 24),
-                        const SizedBox(width: 16),
-                        Expanded(child: Text(tr(rows[i].label), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark))),
-                        rows[i].value,
-                      ]),
-                    ),
-                    if (i != rows.length - 1) Divider(height: 1, color: AppTheme.border.withValues(alpha: 0.6)),
-                  ],
-                ]),
-              ),
-            ),
-          ],
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [for (var i = 0; i < sections.length; i++) Padding(padding: const EdgeInsets.only(bottom: 20), child: FadeSlideIn.stagger(index: i, child: sections[i]))],
         ),
       ),
     );

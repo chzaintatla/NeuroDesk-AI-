@@ -113,8 +113,20 @@ class ConversationController extends Notifier<ConversationState> {
     id == null ? await p.remove(_lastKey) : await p.setInt(_lastKey, id);
   }
 
+  /// With "Save chat history" off (Privacy Settings), the chat being left is deleted from the account.
+  Future<void> _forgetIfPrivate(int? leaving) async {
+    if (leaving == null) return;
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('privacy_save_chats') ?? true) return;
+    try {
+      await apiClient.delete('/conversations/$leaving');
+      state = state.copyWith(items: state.items.where((c) => c.id != leaving).toList());
+    } catch (_) {}
+  }
+
   /// A fresh, empty chat (it is saved only once something is sent).
-  void startNew() {
+  void startNew({bool forget = true}) {
+    if (forget) _forgetIfPrivate(state.activeId);
     state = state.copyWith(clearActive: true, activeTitle: 'NeuroDesk AI');
     _remember(null);
     ref.read(chatViewModelProvider.notifier).resetLocal();
@@ -122,6 +134,7 @@ class ConversationController extends Notifier<ConversationState> {
 
   Future<void> open(int id) async {
     if (state.activeId == id) return;
+    _forgetIfPrivate(state.activeId);
     final title = state.items.where((c) => c.id == id).map((c) => c.title).firstOrNull ?? state.activeTitle;
     state = state.copyWith(activeId: id, activeTitle: title);
     await _remember(id);
@@ -137,7 +150,9 @@ class ConversationController extends Notifier<ConversationState> {
   /// On opening the chat tab for the first time: go back to where the user left off.
   Future<void> restoreLast() async {
     if (state.activeId != null || ref.read(chatViewModelProvider).isNotEmpty) return;
-    final id = (await SharedPreferences.getInstance()).getInt(_lastKey);
+    final p = await SharedPreferences.getInstance();
+    if (!(p.getBool('privacy_save_chats') ?? true)) return; // nothing is kept between visits
+    final id = p.getInt(_lastKey);
     if (id != null) await open(id);
   }
 
@@ -161,7 +176,7 @@ class ConversationController extends Notifier<ConversationState> {
   Future<bool> setArchived(int id, bool archived) async {
     try {
       await apiClient.patch('/conversations/$id', body: {'is_archived': archived});
-      if (archived && state.activeId == id) startNew();
+      if (archived && state.activeId == id) startNew(forget: false);
       await refreshList();
       return true;
     } catch (_) {
@@ -172,7 +187,7 @@ class ConversationController extends Notifier<ConversationState> {
   Future<bool> delete(int id) async {
     try {
       await apiClient.delete('/conversations/$id');
-      if (state.activeId == id) startNew();
+      if (state.activeId == id) startNew(forget: false);
       state = state.copyWith(items: state.items.where((c) => c.id != id).toList());
       return true;
     } catch (_) {
