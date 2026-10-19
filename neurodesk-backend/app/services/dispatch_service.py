@@ -21,6 +21,7 @@ from app.services.notify_service import notify
 from app.services import conversation_service, device_state_service
 from app.services.event_service import emit_event, record_event
 from app.security import permission_service
+from app.services import permission_routing
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 
@@ -134,6 +135,9 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
     chat-originated commands. Also the single place a Notification row gets
     created for a dispatched command, so chat/automation/workflow commands
     all notify the same way instead of each call site deciding for itself."""
+    # where the user started this task (kept with the plan: follow-on steps and approvals use it)
+    origin = permission_routing.resolve_origin(db, user.id, source=source, conversation_id=conversation_id, plan=plan)
+    plan = {**plan, "origin": origin}
     if conversation_id and "screenshot_target" not in plan:
         from app.tools import registry  # here: registry -> quick_actions -> this module
 
@@ -186,21 +190,11 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
         await emit_event(db, command, "permission_requested", "Waiting for your approval")
         await notify(db, user.id, "Approval needed", f"“{command_text[:80]}” is waiting for your permission.",
                      kind="permission", device_id=device_id, command_id=command.id)
-        await _ask_audience(
-            build_message(
-                "permission.request",
-                {
-                    "command_id": command.id,
-                    "request_id": verdict["request"].id,
-                    "command_text": command_text,
-                    "execution_plan": plan,
-                    "category": verdict["category"],
-                    "risk_level": verdict["risk"],
-                },
-                task_id=str(command.id),
-            ),
-            device_id,
-            source,
+        # show the approval where the task was started (and keep it pending if that app is not connected)
+        route = permission_routing.prepare(db, verdict["request"], command, plan, origin, verdict)
+        await permission_routing.deliver_request(
+            db, verdict["request"], command, plan, route,
+            {"command_text": command_text, "execution_plan": plan},
         )
     else:
         permission_service.log_audit(

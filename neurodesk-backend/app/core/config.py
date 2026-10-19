@@ -47,6 +47,16 @@ class Settings(BaseSettings):
     ATTACHMENT_MAX_MB: int = 100
     ATTACHMENT_RETENTION_DAYS: int = 30
 
+    # Command understanding (app/understanding): confidence thresholds, how long a question stays open, how long
+    # interpretations are kept, and the embedding provider ("local" = hashed character n-grams, "off" = keywords only).
+    UNDERSTANDING_ENABLED: bool = True
+    UNDERSTANDING_HIGH_CONFIDENCE: float = 0.85
+    UNDERSTANDING_LOW_CONFIDENCE: float = 0.55
+    UNDERSTANDING_CLARIFY_TTL_MINUTES: int = 30
+    UNDERSTANDING_RETENTION_DAYS: int = 90
+    UNDERSTANDING_EMBEDDINGS: str = "local"
+    UNDERSTANDING_EMBEDDING_DIM: int = 256
+
     class Config:
         env_file = ".env"
 

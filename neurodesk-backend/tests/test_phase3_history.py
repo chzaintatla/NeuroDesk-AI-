@@ -14,8 +14,15 @@ def test_migrations_applied():
     assert "alembic_version" in insp.get_table_names()
     assert "client_message_id" in {c["name"] for c in insp.get_columns("messages")}
     assert "expires_at" in {c["name"] for c in insp.get_columns("permission_requests")}
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from app.database.migrations import _DIR
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(_DIR))
+    head = ScriptDirectory.from_config(cfg).get_current_head()  # whatever the newest migration is
     with engine.connect() as c:
-        assert c.exec_driver_sql("select version_num from alembic_version").scalar() == "0006"
+        assert c.exec_driver_sql("select version_num from alembic_version").scalar() == head
 
 
 def test_resent_message_runs_once(client, auth, device):

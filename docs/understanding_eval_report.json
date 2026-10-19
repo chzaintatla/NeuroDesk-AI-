@@ -1,0 +1,54 @@
+{
+ "dataset": "tests/eval/commands.json",
+ "cases": 79,
+ "understanding": {
+  "cases": 79,
+  "intent_accuracy": 0.9839,
+  "outcome_accuracy": 1.0,
+  "entity_accuracy": 1.0,
+  "tool_selection_accuracy": 1.0,
+  "unsupported_unsafe_precision": 1.0,
+  "unsupported_unsafe_recall": 1.0,
+  "clarification_rate": 0.2025,
+  "incorrect_action_proposal_rate": 0.0,
+  "false_success_reporting_rate": 0.0,
+  "latency_ms_p50": 346.2,
+  "latency_ms_p95": 517.0
+ },
+ "baseline": {
+  "cases": 79,
+  "intent_accuracy": 0.0,
+  "outcome_accuracy": 0.2405,
+  "entity_accuracy": 0.0,
+  "tool_selection_accuracy": 0.55,
+  "unsupported_unsafe_precision": null,
+  "unsupported_unsafe_recall": 0.0,
+  "clarification_rate": 0.0,
+  "incorrect_action_proposal_rate": 0.1013,
+  "false_success_reporting_rate": 0.0,
+  "latency_ms_p50": 0.0,
+  "latency_ms_p95": 0.0,
+  "note": "keyword fallback planner, as before the understanding layer (never refuses or asks; intent is not produced)"
+ },
+ "retrieval": {
+  "cases": 42,
+  "top_3_relevance": 0.881,
+  "retrieval_latency_ms_p50": 17.75,
+  "retrieval_latency_ms_p95": 35.27
+ },
+ "misses": [
+  {
+   "id": "c010",
+   "message": "v s code open",
+   "expected": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch"
+   },
+   "got": {
+    "intent": "unknown",
+    "outcome": "SUPPORTED",
+    "tool": null
+   }
+  }
+ ]
+}

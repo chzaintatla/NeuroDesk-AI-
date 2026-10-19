@@ -27,7 +27,8 @@ _REMEMBER = re.compile(r"\b(always|remember|from now on|every time|each time|(?:
 PENDING_STATUS = "clarification_needed"
 
 # Preference keys the apps may read and set (see app/api/preferences.py).
-PREF_KEYS = {"preferred_browser", "preferred_device", "auto_screenshot", "preferred_terminal", "preferred_dev_environment"}
+PREF_KEYS = {"preferred_browser", "preferred_device", "auto_screenshot", "preferred_terminal", "preferred_dev_environment",
+             "permission_notify_other_devices", "learn_habits"}
 PROFILE_PREF = "preferred_profile:"  # + browser key
 
 

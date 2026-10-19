@@ -173,33 +173,41 @@ def log_audit(db: Session, user_id: int, action: str, result: str = None, catego
     return entry
 
 
+def policy_decision(db: Session, user_id: int, plan: dict) -> tuple:
+    """What the user's policy says about this plan, with no side effects: ("allow"|"ask"|"deny", category,
+    risk, mode). evaluate() acts on it; the execution guard asks it again just before a task is sent."""
+    category = category_for_plan(plan)
+    risk = risk_for_plan(plan, category)
+    mode = get_mode(db, user_id, category)
+    if plan.get("chained_from_allowed") and mode != "deny":
+        return "allow", category, risk, mode
+    if mode == "deny":
+        return "deny", category, risk, mode
+    # "ask_first": things like installing software always get a question, whatever the category's policy
+    if mode == "always_allow" and risk != "critical" and not plan.get("ask_first"):
+        return "allow", category, risk, mode
+    # ask_every_time, or always_allow escalated by a critical-risk plan
+    return "ask", category, risk, mode
+
+
 def evaluate(db: Session, user_id: int, plan: dict, command: Command) -> dict:
     """Decide what should happen to `command` given the user's permission policy.
 
     Returns {"decision": "allow"|"ask"|"deny", "category": str, "risk": str,
     "request": PermissionRequest | None}.
     """
-    category = category_for_plan(plan)
-    risk = risk_for_plan(plan, category)
-    mode = get_mode(db, user_id, category)
+    decision, category, risk, mode = policy_decision(db, user_id, plan)
 
-    if plan.get("chained_from_allowed") and mode != "deny":
-        log_audit(db, user_id, "permission_check", result="allowed", category=category,
-                   command_id=command.id, detail=f"follow-up of an allowed task risk={risk}")
+    if decision == "allow":
+        detail = f"follow-up of an allowed task risk={risk}" if plan.get("chained_from_allowed") else f"policy=always_allow risk={risk}"
+        log_audit(db, user_id, "permission_check", result="allowed", category=category, command_id=command.id, detail=detail)
         return {"decision": "allow", "category": category, "risk": risk, "request": None}
 
-    if mode == "deny":
+    if decision == "deny":
         log_audit(db, user_id, "permission_check", result="denied", category=category,
                    command_id=command.id, detail=f"policy=deny risk={risk}")
         return {"decision": "deny", "category": category, "risk": risk, "request": None}
 
-    # "ask_first": things like installing software always get a question, whatever the category's policy
-    if mode == "always_allow" and risk != "critical" and not plan.get("ask_first"):
-        log_audit(db, user_id, "permission_check", result="allowed", category=category,
-                   command_id=command.id, detail=f"policy=always_allow risk={risk}")
-        return {"decision": "allow", "category": category, "risk": risk, "request": None}
-
-    # ask_every_time, or always_allow escalated by a critical-risk plan
     request = PermissionRequest(
         user_id=user_id, command_id=command.id, category=category, risk_level=risk,
         reason=f"{plan.get('tool', 'general')}.{plan.get('action', 'execute')} on {plan.get('target', '')}",

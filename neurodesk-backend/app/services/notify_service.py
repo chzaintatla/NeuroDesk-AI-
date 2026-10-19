@@ -14,7 +14,7 @@ from app.websocket.protocol import build_message
 
 async def notify(db: Session, user_id: int, title: str, message: str, kind: str = "system", device_id: int | None = None,
                  command_id: int | None = None) -> Notification:
-    row = Notification(user_id=user_id, title=title[:80], message=message[:500], kind=kind, is_read=0, created_at=datetime.utcnow())
+    row = Notification(user_id=user_id, title=title[:80], message=message[:500], kind=kind, command_id=command_id, is_read=0, created_at=datetime.utcnow())
     db.add(row)
     db.commit()
     db.refresh(row)

@@ -19,6 +19,7 @@ from app.services.notify_service import notify
 from app.services.learning_service import record_outcome
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
+from app.understanding import pipeline as understanding
 
 router = APIRouter(prefix="/commands", tags=["Commands"])
 
@@ -69,6 +70,20 @@ def _connected_pcs() -> list:
 
 
 async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], text: str, source: str = "",
+                            conversation_id: int = None, record: bool = True, client_message_id: Optional[str] = None,
+                            tz_offset_minutes: Optional[int] = None) -> Command:
+    """One typed request, end to end. The understanding layer (app/understanding) reads it first; this wrapper only ties
+    its reading of the message to the task that came of it, for evaluation and outcome learning."""
+    token = understanding.begin()
+    command = None
+    try:
+        command = await _route_request(db, user, device_id, text, source, conversation_id, record, client_message_id, tz_offset_minutes)
+        return command
+    finally:
+        understanding.finish(db, command, token)
+
+
+async def _route_request(db: Session, user: User, device_id: Optional[int], text: str, source: str = "",
                             conversation_id: int = None, record: bool = True, client_message_id: Optional[str] = None,
                             tz_offset_minutes: Optional[int] = None) -> Command:
     """One typed request, end to end: (save it in its chat) -> an answer to a question NeuroDesk asked? carry
@@ -125,10 +140,26 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
 
     # "stop" / "cancel" / "emergency stop": stop what is running now, before anything else
     if STOP_WORDS.match(text):
+        understanding.cancel_pending(db, user, conv)
         return await _stop_from_chat(db, user, device_id, text, conv)
+
+    # Command understanding (app/understanding): typos and voice slips, "it" / "that file", impossible, unsafe or
+    # under-specified requests are settled here; anything else continues below, with the references filled in.
+    understood = await understanding.handle(db, user, device_id, text, conv, source or "mobile")
+    if understood.command is not None:
+        return understood.command
+    text = understood.text
+    if understood.hint:
+        extra_context = (extra_context + "\n\n" if extra_context else "") + understood.hint
 
     # Browser automation in the chosen profile (app/services/browser_chat.py): only when browsing is asked for or a
     # profile is already in use in this chat
+    from app.services import form_service
+    formed = await form_service.handle(db, user, device_id, text, conv, source or "mobile")
+    if formed is True:  # answered in the chat: the newest task of this conversation is the answer / step just made
+        formed = db.query(Command).filter(Command.conversation_id == conv.id).order_by(Command.id.desc()).first()
+    if formed is not None:
+        return formed
     browsed = await browser_chat.handle(db, user, device_id, text, conv, source or "mobile")
     if browsed is not None:
         return browsed
@@ -177,6 +208,13 @@ async def plan_and_dispatch(db: Session, user: User, device_id: Optional[int], t
             return await _not_understood(db, user, device_id, text, conv)
         if planned["type"] == "answer":
             return await orchestrator.answer(db, user, device_id, text, planned["text"], conv)
+        if planned["type"] in ("unsupported", "unsafe"):
+            alt = planned.get("alternative_tool")
+            reason = planned["reason"] + (f" I can use \"{alt}\" instead if that helps." if alt else "")
+            if planned["type"] == "unsafe":
+                permission_service.log_audit(db, user.id, "understanding_refused_unsafe", result="blocked", device_id=device_id, detail="from planner")
+            return await orchestrator.cannot(db, user, device_id, text, reason, conv,
+                                             "UNSAFE_REQUEST" if planned["type"] == "unsafe" else "UNSUPPORTED_REQUEST")
         if planned["type"] == "calls":
             return await orchestrator.run_calls(db, user, device_id, text, planned["calls"], conv, source)
         result = {"type": "clarification", "intent": "clarify", "question": planned["question"],

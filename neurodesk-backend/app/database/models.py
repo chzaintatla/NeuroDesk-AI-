@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Index, UniqueConstraint
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from app.database.db import Base
@@ -181,6 +181,7 @@ class Notification(Base):
     is_read = Column(Integer, default=0)
     title = Column(String)
     kind = Column(String)  # task | schedule | permission | system
+    command_id = Column(Integer, nullable=True)  # the task it is about (Retry / Details)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 class DeviceLog(Base):
@@ -252,6 +253,32 @@ class PermissionRequest(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
     expires_at = Column(DateTime, nullable=True)  # an approval not given by then is no longer valid
+    # --- context-aware routing (see services/permission_routing.py) ---
+    # `status` stays the one authoritative state: pending | allowed_once | allowed_session | always_allowed
+    # (= approved) | denied (= rejected) | expired | cancelled | invalidated. `resolved_at` is the response time.
+    task_id = Column(Integer, nullable=True, index=True)           # the task (command) the approval is for
+    conversation_id = Column(Integer, nullable=True, index=True)
+    initiating_device_id = Column(Integer, nullable=True)          # device the user started the task from
+    initiating_platform = Column(String, nullable=True)            # desktop | mobile
+    initiating_surface = Column(String, nullable=True)             # chat | browser_automation | form_automation | file_manager | terminal | applications | other_tool
+    initiating_route = Column(String, nullable=True)               # screen identifier inside that app
+    execution_device_id = Column(Integer, nullable=True)           # the PC that will run the action
+    execution_requirement = Column(String, nullable=True)          # app_approval | explicit_confirmation | os_elevation | local_confirmation
+    preferred_ui_route = Column(String, nullable=True)             # where the request should be shown
+    fallback_ui_route = Column(String, nullable=True)
+    requested_action = Column(String, nullable=True)               # e.g. file.delete, terminal.execute
+    request_summary = Column(Text, nullable=True)                  # plain-language description (no secrets, no form values)
+    request_details = Column(Text, nullable=True)                  # JSON: affected files / app / destination
+    responded_by_device_id = Column(Integer, nullable=True)
+    approved_action_hash = Column(String(64), nullable=True)       # fingerprint of the exact action that was approved
+    task_version = Column(Integer, default=1)                      # bumped when the task's material details change
+    routing_status = Column(String, default="unrouted")            # unrouted | delivered | displayed | pending_center | rerouted
+
+    __table_args__ = (
+        Index("ix_permreq_user_status", "user_id", "status"),
+        Index("ix_permreq_device_status", "initiating_device_id", "status"),
+        Index("ix_permreq_task_status", "task_id", "status"),
+    )
 
 
 class SystemInventory(Base):
@@ -435,4 +462,180 @@ class Attachment(Base):
     size = Column(Integer)
     sha256 = Column(String(64))
     stored_name = Column(String)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class FormSession(Base):
+    """One run of "fill this web form": the state machine position, the exact draft version, and what was submitted."""
+    __tablename__ = "form_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    conversation_id = Column(Integer, nullable=True, index=True)
+    device_id = Column(Integer, nullable=True)
+    task_id = Column(Integer, nullable=True)            # the command that started it
+    browser_install_id = Column(String(64), nullable=True)  # which browser profile (no cookies or tokens)
+    form_url = Column(Text)
+    final_url = Column(Text, nullable=True)
+    form_title = Column(String, nullable=True)
+    domain = Column(String, nullable=True)
+    workflow_status = Column(String, default="CREATED", index=True)
+    status_reason = Column(Text, nullable=True)
+    schema_version = Column(Integer, default=0)
+    draft_version = Column(Integer, default=1)
+    approved_draft_hash = Column(String(64), nullable=True)
+    approval_timestamp = Column(DateTime, nullable=True)
+    submitted_timestamp = Column(DateTime, nullable=True)
+    confirmation_reference = Column(String, nullable=True)
+    instructions = Column(Text, nullable=True)
+    risk_json = Column(Text, nullable=True)            # warnings about the form (passwords, payment, declarations...)
+    page_json = Column(Text, nullable=True)            # navigation info: has_next, captcha, login
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FormField(Base):
+    __tablename__ = "form_fields"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("form_sessions.id"), index=True)
+    stable_key = Column(String)
+    label = Column(Text)
+    field_type = Column(String)
+    required = Column(Boolean, default=False)
+    proposed_value_json = Column(Text, nullable=True)
+    actual_value_json = Column(Text, nullable=True)     # what the browser form showed after filling
+    value_source = Column(String, nullable=True)        # user_message | user_edit | existing_form | none
+    confidence = Column(String, nullable=True)          # exact | semantic | none (a guide for review, never proof)
+    validation_status = Column(String, default="unknown")  # valid | invalid | unknown | manual
+    user_reviewed = Column(Boolean, default=False)
+    changed_since_approval = Column(Boolean, default=False)
+    field_metadata_json = Column(Text, nullable=True)   # options, accept, max_length, pattern, section, error
+    position = Column(Integer, default=0)
+
+
+class FormAttachment(Base):
+    __tablename__ = "form_attachments"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("form_sessions.id"), index=True)
+    field_key = Column(String)
+    source = Column(String)                    # pc | chat
+    pc_path = Column(Text, nullable=True)      # a path on the user's PC; only the agent ever opens it
+    attachment_id = Column(String(64), nullable=True)  # a chat file (existing attachments table)
+    original_filename = Column(String)
+    file_size = Column(Integer, nullable=True)
+    detected_mime_type = Column(String, nullable=True)
+    upload_status = Column(String, default="pending")  # pending | checked | attached | failed
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class FormApproval(Base):
+    """A one-time, versioned approval of the exact reviewed draft."""
+    __tablename__ = "form_approvals"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("form_sessions.id"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    draft_version = Column(Integer)
+    approved_draft_hash = Column(String(64))
+    approval_status = Column(String, default="active")  # active | used | invalidated | expired
+    final_confirmation = Column(Boolean, default=False)
+    approved_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=True)
+    invalidated_at = Column(DateTime, nullable=True)
+    invalidated_reason = Column(String, nullable=True)
+
+
+class PermissionDecision(Base):
+    """The user's one final decision on a permission request. The unique key on permission_request_id is what
+    guarantees a request can never get two conflicting decisions, whatever the clients do at the same time."""
+    __tablename__ = "permission_decisions"
+    id = Column(Integer, primary_key=True, index=True)
+    permission_request_id = Column(Integer, ForeignKey("permission_requests.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    device_id = Column(Integer, nullable=True)                     # the device that answered
+    decision = Column(String)                                      # allow_once | allow_session | always_allow | deny
+    approved_action_hash = Column(String(64), nullable=True)
+    task_version = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint("permission_request_id", name="uq_permission_decisions_request"),)
+
+
+class PermissionAuditEvent(Base):
+    """Every significant step of a permission request: created, routed, delivered, displayed, answered, expired,
+    cancelled, invalidated, delivery failed. Never holds form values, credentials or file contents."""
+    __tablename__ = "permission_audit_events"
+    id = Column(Integer, primary_key=True, index=True)
+    permission_request_id = Column(Integer, ForeignKey("permission_requests.id"), index=True)
+    user_id = Column(Integer, nullable=True)
+    task_id = Column(Integer, nullable=True)
+    event_type = Column(String)
+    from_status = Column(String, nullable=True)
+    to_status = Column(String, nullable=True)
+    device_id = Column(Integer, nullable=True)
+    detail = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ------------------------------------------------------------------ command understanding (app/understanding)
+
+class CapabilityDocument(Base):
+    """A snapshot of one Tool Registry entry as the understanding layer documents it (see app/understanding/capabilities.py).
+    The registry stays the source of truth: rows are refreshed from it, and a capability that left the registry is
+    marked inactive instead of being trusted."""
+    __tablename__ = "capability_documents"
+    id = Column(Integer, primary_key=True, index=True)
+    capability_id = Column(String, unique=True, index=True)
+    title = Column(String)
+    content = Column(Text)            # the searchable text
+    meta = Column(Text, nullable=True)  # JSON: the full capability record
+    version = Column(String(16))
+    is_active = Column(Boolean, default=True)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CommandExample(Base):
+    """A phrase -> understood intent pair learned from a real outcome. Sanitised (no paths, addresses, numbers) and never
+    used for retrieval until a person verifies it (is_verified)."""
+    __tablename__ = "command_examples"
+    id = Column(Integer, primary_key=True, index=True)
+    example_text = Column(Text)
+    intent = Column(String, index=True)
+    normalized_intent = Column(String, nullable=True)
+    expected_outcome = Column(String)  # an Outcome value, or a result category such as completed / failed
+    meta = Column(Text, nullable=True)
+    is_verified = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CommandInterpretation(Base):
+    """What the understanding layer made of one message, for audit and offline evaluation. Owned by one user."""
+    __tablename__ = "command_interpretations"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    conversation_id = Column(Integer, nullable=True, index=True)
+    message_id = Column(Integer, nullable=True)
+    command_id = Column(Integer, nullable=True, index=True)   # the task the message became, if any
+    original_message = Column(Text)
+    normalized_message = Column(Text)
+    intent = Column(String, index=True)
+    structured_result = Column(Text)  # JSON of the validated StructuredIntent
+    feasibility = Column(String)
+    retrieval_metadata = Column(Text, nullable=True)
+    outcome = Column(String, nullable=True)  # what finally happened: completed, failed, rejected, corrected, ...
+    latency_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class ClarificationState(Base):
+    """A question NeuroDesk asked because a request was ambiguous or incomplete, and what it needs to carry on."""
+    __tablename__ = "clarification_states"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    conversation_id = Column(Integer, nullable=True, index=True)
+    task_id = Column(Integer, nullable=True)
+    pending_question = Column(Text)
+    missing_fields = Column(Text, nullable=True)   # JSON list
+    partial_intent = Column(Text, nullable=True)   # JSON: how the answer completes the request
+    status = Column(String, default="pending")     # pending | resolved | cancelled | expired | superseded
+    expires_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

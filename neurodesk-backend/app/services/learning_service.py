@@ -68,6 +68,9 @@ def record_outcome(db: Session, command: Command, status: str) -> None:
     is what later becomes an example."""
     if (status or "").lower() not in SUCCESS_STATUSES or not command.command:
         return
+    from app.services import selection_service  # imported here: selection_service imports this package's models first
+    if selection_service.get_pref(db, command.user_id, "learn_habits") == "off":
+        return  # the user turned off "Allow AI to learn my habits"
     habit_text = _normalize(command.command)[:255]
     habit = db.query(Habit).filter(Habit.user_id == command.user_id, Habit.habit == habit_text).first()
     if habit:

@@ -70,6 +70,7 @@ class NotificationOut(BaseModel):
     is_read: bool = False
     title: str = "NeuroDesk"
     kind: str = "system"
+    command_id: Optional[int] = None
     created_at: Optional[datetime] = None
 
     @field_validator("message", "title", "kind", mode="before")

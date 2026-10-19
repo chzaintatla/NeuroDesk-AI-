@@ -8,7 +8,7 @@ _NEW_COLUMNS = {
     "devices": {"token_hash": "VARCHAR", "token_issued_at": "TIMESTAMP", "revoked_at": "TIMESTAMP"},
     "commands": {"conversation_id": "INTEGER"},
     "permissions": {"expires_at": "TIMESTAMP"},
-    "notifications": {"title": "VARCHAR", "kind": "VARCHAR", "created_at": "TIMESTAMP"},
+    "notifications": {"title": "VARCHAR", "kind": "VARCHAR", "created_at": "TIMESTAMP", "command_id": "INTEGER"},
     "users": {
         "avatar_url": "VARCHAR",
         "created_at": "TIMESTAMP",

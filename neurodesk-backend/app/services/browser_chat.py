@@ -40,6 +40,9 @@ OPS = {  # op -> (permission action, needs a profile)
     "list_windows": ("read", True), "close_tabs": ("close", True), "duplicate_tab": ("open", True), "pin_tab": ("open", True),
     "unpin_tab": ("open", True), "restore_closed_tab": ("open", True), "get_window_state": ("read", True), "focus_window": ("open", True),
     "window": ("window", True), "close_window": ("close_window", True),
+    # forms (app/services/form_service.py): read, fill and attach never submit; form_nav "submit" is only sent after approval
+    "form_schema": ("read", True), "form_fill": ("type", True), "form_attach": ("type", True), "form_nav": ("click", True),
+    "form_result": ("read", True), "file_check": ("read", False),
 }
 SITES = {"youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "google": "https://www.google.com", "upwork": "https://www.upwork.com",
          "github": "https://github.com", "linkedin": "https://www.linkedin.com", "facebook": "https://www.facebook.com", "twitter": "https://x.com",
@@ -1008,6 +1011,9 @@ async def _on_result(db: Session, command: Command, status: str, output: str) ->
         data = {"ok": False, "error": (output or "No answer from the PC.")[:300]}
     purpose = plan.get("purpose") or {}
     kind = purpose.get("kind")
+    if purpose.get("form_session"):
+        from app.services import form_service
+        return await form_service.on_result(db, command, plan, status, data)
     user = db.query(User).filter(User.id == command.user_id).first()
     conv = db.query(Conversation).filter(Conversation.id == command.conversation_id).first()
     uid = command.user_id

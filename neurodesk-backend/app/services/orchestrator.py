@@ -265,6 +265,8 @@ def tool_result(command: Command, status: str, output: str) -> dict:
 async def on_task_finished(db: Session, command: Command, status: str, output: str) -> None:
     """Called once a task's result is in the chat: start the next step, the profile choice, or the screenshot;
     or explain that the remaining steps were not run."""
+    from app.understanding import learning
+    learning.record_task_outcome(db, command, status, output)  # what happened to how the message was understood
     try:
         plan = json.loads(command.execution_plan or "{}")
     except Exception:

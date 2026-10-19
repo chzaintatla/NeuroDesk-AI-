@@ -288,7 +288,13 @@ def add_result_message(db: Session, command: Command, status: str, output: str, 
         text = clean[:1200] if clean else "Done."
         kind = "result"
     elif status == "failed":
-        text = "That did not work. " + (first_line(clean) or "The task failed.")
+        refused = False
+        try:
+            refused = json.loads(command.execution_plan or "{}").get("action") == "refused"
+        except Exception:
+            pass
+        # a request NeuroDesk declined (impossible, unsafe, nothing to run) is explained as it is, not as a task that broke
+        text = clean[:1200] if (refused and clean) else "That did not work. " + (first_line(clean) or "The task failed.")
         kind = "result"
     elif status == "cancelled":
         text = "Task stopped."

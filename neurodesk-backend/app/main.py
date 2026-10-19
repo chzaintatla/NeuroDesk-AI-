@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences
+from app.api import understanding as understanding_api, form_automation, terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences, support
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -14,6 +14,7 @@ from app.database.models import User, Device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 from app.services.dispatch_service import redeliver_pending
+from app.services.permission_routing import OriginMiddleware
 from app.services import dispatch_service, sweeper
 from app.services import conversation_service, device_state_service, presence_service
 
@@ -24,11 +25,24 @@ Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)  # older additive columns, kept for databases from before versioned migrations
 migrations.upgrade(engine)  # versioned changes: app/database/alembic/versions
 
+def _refresh_understanding() -> None:
+    from app.understanding import capabilities, learning
+    db = SessionLocal()
+    try:
+        capabilities.sync_to_db(db)
+        learning.purge_old(db)
+    except Exception:
+        logging.getLogger("neurodesk.understanding").exception("could not refresh the capability documents")
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(_app):
     log_redaction.install()  # again: Uvicorn sets up its log handlers after importing the app
     task = asyncio.create_task(schedules.scheduler_loop())  # runs due schedules in the background
     sweeper_task = asyncio.create_task(sweeper.sweeper_loop())  # expires old approval questions, times out stuck tasks
+    _refresh_understanding()  # capability documents follow the Tool Registry; old interpretations are deleted
     try:
         yield
     finally:
@@ -45,6 +59,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(OriginMiddleware)  # where the app says a task was started (X-ND-* headers), for approval routing
 
 app.include_router(auth.router)
 app.include_router(commands.router)
@@ -69,9 +84,12 @@ app.include_router(flows.router)
 app.include_router(pairing.router)
 app.include_router(avatar.router)
 app.include_router(preferences.router)
+app.include_router(support.router)
 app.include_router(email_accounts.router)
 app.include_router(applications.router)
 app.include_router(terminal.router)
+app.include_router(form_automation.router)
+app.include_router(understanding_api.router)
 
 
 def _authenticate_ws(token: Optional[str], device_id: int, device_token: Optional[str] = None) -> bool:
