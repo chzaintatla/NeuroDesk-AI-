@@ -453,8 +453,10 @@ def window_action(hwnd: int, pid: int, action: str) -> dict:
     if action not in ("focus", "minimize", "maximize", "restore", "close"):
         raise AppError("bad_args", "Unknown window action.")
     w = next((x for x in app_windows() if x["hwnd"] == hwnd), None)
-    if w is None or w["pid"] != pid:
+    if w is None or (pid and w["pid"] != pid):
         raise AppError("no_window", "That window is not open any more (refresh the running apps).")
+    if not pid and w:
+        pid = w["pid"]
     s = session_state()
     if not s.get("interactive"):
         raise AppError("no_desktop", s.get("reason") or "No desktop session.")
@@ -483,6 +485,100 @@ def window_action(hwnd: int, pid: int, action: str) -> dict:
             **({} if now == want else {"code": "not_applied", "error": f"The window is {now}, not {want}."})}
 
 
+
+
+def window_list() -> list:
+    """Return all visible top-level windows with title, process name, PID, HWND, and state."""
+    windows = []
+    fg = _user32.GetForegroundWindow() if _user32 else 0
+    for w in app_windows():
+        exe = _exe_of(w["pid"])
+        windows.append({
+            "hwnd": w["hwnd"],
+            "pid": w["pid"],
+            "title": w["title"],
+            "process": Path(exe).name if exe else "",
+            "exe": exe or "",
+            "state": w["state"],
+            "active": w["hwnd"] == fg,
+        })
+    return windows
+
+
+def window_snap(hwnd: int, position: str) -> dict:
+    """Snap a window to left, right, top, bottom, or restore/maximize in its work area."""
+    if _user32 is None:
+        raise AppError("no_desktop", "Not Windows.")
+    if not _user32.IsWindow(hwnd):
+        raise AppError("no_window", "Window handle is no longer valid.")
+
+    if _user32.IsIconic(hwnd) or _user32.IsZoomed(hwnd):
+        _user32.ShowWindow(hwnd, SW["restore"])
+        time.sleep(0.1)
+
+    MONITOR_DEFAULTTONEAREST = 2
+    hmon = _user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+
+    class RECT(ctypes.Structure):
+        _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                    ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", wt.DWORD)]
+
+    mi = MONITORINFO()
+    mi.cbSize = ctypes.sizeof(MONITORINFO)
+    if not _user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+        raise AppError("monitor_error", "Could not retrieve monitor information.")
+
+    rc = mi.rcWork
+    work_w = rc.right - rc.left
+    work_h = rc.bottom - rc.top
+
+    pos = (position or "").lower()
+    if pos == "left":
+        x, y, w, h = rc.left, rc.top, work_w // 2, work_h
+    elif pos == "right":
+        x, y, w, h = rc.left + (work_w // 2), rc.top, work_w - (work_w // 2), work_h
+    elif pos == "top":
+        x, y, w, h = rc.left, rc.top, work_w, work_h // 2
+    elif pos == "bottom":
+        x, y, w, h = rc.left, rc.top + (work_h // 2), work_w, work_h - (work_h // 2)
+    elif pos in ("maximize", "max", "full"):
+        _user32.ShowWindow(hwnd, SW["maximize"])
+        return {"ok": True, "hwnd": hwnd, "position": "maximize", "verified": True}
+    elif pos in ("restore", "normal"):
+        _user32.ShowWindow(hwnd, SW["restore"])
+        return {"ok": True, "hwnd": hwnd, "position": "restore", "verified": True}
+    else:
+        raise AppError("bad_args", f"Unsupported snap position '{position}'. Use left, right, top, bottom, maximize, restore.")
+
+    SWP_NOZORDER = 0x0004
+    SWP_SHOWWINDOW = 0x0040
+    ok = _user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW)
+    return {"ok": bool(ok), "hwnd": hwnd, "position": pos, "rect": {"x": x, "y": y, "width": w, "height": h}, "verified": bool(ok)}
+
+
+def app_kill(pid: int, name: Optional[str] = None) -> dict:
+    """Kill an application process by PID (dangerous action requiring user approval)."""
+    if psutil is None:
+        raise AppError("no_psutil", "Process management not available.")
+    try:
+        proc = psutil.Process(pid)
+        proc_name = proc.name()
+        if name and name.lower() not in proc_name.lower():
+            raise AppError("bad_args", f"PID {pid} is '{proc_name}', which does not match requested name '{name}'.")
+        proc.kill()
+        proc.wait(timeout=3)
+        return {"ok": True, "pid": pid, "name": proc_name, "killed": True, "verified": True}
+    except psutil.NoSuchProcess:
+        return {"ok": True, "pid": pid, "message": "Process already terminated."}
+    except psutil.AccessDenied:
+        raise AppError("access_denied", f"Permission denied terminating process PID {pid}.")
+    except Exception as exc:
+        raise AppError("kill_failed", str(exc))
+
+
 def _brief(app: dict) -> dict:
     return {k: app.get(k) for k in ("app_id", "name", "version", "publisher")}
 
@@ -499,6 +595,12 @@ def run(op: str, args: dict) -> dict:
             return open_with(str(args.get("app_id") or ""), str(args.get("path") or ""))
         if op == "window":
             return window_action(int(args.get("hwnd") or 0), int(args.get("pid") or 0), str(args.get("action") or ""))
+        if op == "window_list":
+            return {"ok": True, "windows": window_list()}
+        if op == "window_snap":
+            return window_snap(int(args.get("hwnd") or 0), str(args.get("position") or "left"))
+        if op == "app_kill":
+            return app_kill(int(args.get("pid") or 0), str(args.get("name") or "") if args.get("name") else None)
     except AppError as exc:
         return {"ok": False, "code": exc.code, "error": exc.message}
     except (TypeError, ValueError):

@@ -58,7 +58,20 @@ def allow_all(db, user):
 # ------------------------------------------------------------------ registry
 
 SAMPLES = {
-    "app.open": {"name": "Visual Studio Code"}, "app.close": {"name": "Notepad"}, "app.list": {},
+    "app.open": {"name": "Visual Studio Code"},
+    "window.list": {},
+    "window.restore": {"name": "Chrome"},
+    "window.close": {"name": "Notepad"},
+    "window.snap": {"name": "Chrome", "position": "left"},
+    "app.kill": {"name": "Notepad"},
+    "cursor.open": {"path": r"F:\\Fyp"},
+    "antigravity.open": {"path": r"F:\\Fyp"},
+    "ide.recent_projects": {},
+    "web.search_results": {"query": "flutter release notes"},
+    "software.install": {"name": "AnyDesk.AnyDesk"},
+    "software.uninstall": {"name": "AnyDesk.AnyDesk"},
+    "software.update": {"name": "Git.Git"},
+    "software.profile": {}, "app.close": {"name": "Notepad"}, "app.list": {},
     "window.focus": {"name": "Chrome"}, "window.minimize": {"name": "Chrome"}, "window.maximize": {"name": "Chrome"},
     "vscode.open": {"path": r"F:\Fyp"}, "vscode.install_extension": {"extension": "python"}, "vscode.uninstall_extension": {"extension": "python"},
     "vscode.list_extensions": {}, "claude.open": {"folder": r"F:\Fyp", "prompt": "Build the login screen"},
@@ -84,7 +97,9 @@ SAMPLES = {
 
 # the browser profile chosen in the chat: steps for the NeuroDesk extension (no script)
 BROWSER_SESSION_SAMPLES = {
-    "browser.web_search": {"query": "ai video tools"}, "browser.list_tabs": {}, "browser.new_tab": {"url": "https://example.com"},
+    "browser.web_search": {"query": "ai video tools"},
+    "browser.media_control": {"action": "play"},
+    "browser.page_action": {"action": "click_text", "target": "Submit"}, "browser.list_tabs": {}, "browser.new_tab": {"url": "https://example.com"},
     "browser.navigate_tab": {"url": "https://example.com"}, "browser.focus_tab": {"tab_id": 3}, "browser.duplicate_tab": {"tab_id": 3},
     "browser.pin_tab": {"tab_id": 3}, "browser.unpin_tab": {"tab_id": 3}, "browser.close_tab": {"tab_id": 3}, "browser.restore_closed_tab": {},
     "browser.go_back": {}, "browser.go_forward": {}, "browser.refresh": {}, "browser.screenshot": {}, "browser.list_windows": {},

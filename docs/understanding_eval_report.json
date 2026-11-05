@@ -1,40 +1,40 @@
 {
  "dataset": "tests/eval/commands.json",
- "cases": 79,
+ "cases": 229,
  "understanding": {
-  "cases": 79,
-  "intent_accuracy": 0.9839,
-  "outcome_accuracy": 1.0,
+  "cases": 229,
+  "intent_accuracy": 0.9837,
+  "outcome_accuracy": 0.9956,
   "entity_accuracy": 1.0,
-  "tool_selection_accuracy": 1.0,
+  "tool_selection_accuracy": 0.9667,
   "unsupported_unsafe_precision": 1.0,
-  "unsupported_unsafe_recall": 1.0,
-  "clarification_rate": 0.2025,
+  "unsupported_unsafe_recall": 0.9792,
+  "clarification_rate": 0.2009,
   "incorrect_action_proposal_rate": 0.0,
   "false_success_reporting_rate": 0.0,
-  "latency_ms_p50": 115.9,
-  "latency_ms_p95": 170.5
+  "latency_ms_p50": 107.6,
+  "latency_ms_p95": 204.1
  },
  "baseline": {
-  "cases": 79,
+  "cases": 229,
   "intent_accuracy": 0.0,
-  "outcome_accuracy": 0.2405,
+  "outcome_accuracy": 0.1528,
   "entity_accuracy": 0.0,
-  "tool_selection_accuracy": 0.55,
+  "tool_selection_accuracy": 0.3333,
   "unsupported_unsafe_precision": null,
   "unsupported_unsafe_recall": 0.0,
   "clarification_rate": 0.0,
-  "incorrect_action_proposal_rate": 0.1013,
+  "incorrect_action_proposal_rate": 0.0524,
   "false_success_reporting_rate": 0.0,
   "latency_ms_p50": 0.0,
   "latency_ms_p95": 0.0,
   "note": "keyword fallback planner, as before the understanding layer (never refuses or asks; intent is not produced)"
  },
  "retrieval": {
-  "cases": 42,
-  "top_3_relevance": 0.881,
-  "retrieval_latency_ms_p50": 4.52,
-  "retrieval_latency_ms_p95": 6.18
+  "cases": 120,
+  "top_3_relevance": 0.9333,
+  "retrieval_latency_ms_p50": 4.51,
+  "retrieval_latency_ms_p95": 8.01
  },
  "misses": [
   {
@@ -43,6 +43,48 @@
    "expected": {
     "outcome": "SUPPORTED",
     "intent": "application.launch"
+   },
+   "got": {
+    "intent": "unknown",
+    "outcome": "SUPPORTED",
+    "tool": null
+   }
+  },
+  {
+   "id": "c167",
+   "message": "\u0641\u0627\u0626\u0631 \u0641\u0627\u06a9\u0633 \u06a9\u06be\u0648\u0644\u0648",
+   "expected": {
+    "outcome": "UNSUPPORTED"
+   },
+   "got": {
+    "intent": "unknown",
+    "outcome": "SUPPORTED",
+    "tool": null
+   }
+  },
+  {
+   "id": "c179",
+   "message": "\u0645\u06cc\u0631\u0627 \u06a9\u0645\u067e\u06cc\u0648\u0679\u0631 \u0631\u06cc \u0627\u0633\u0679\u0627\u0631\u0679 \u06a9\u0631\u0648",
+   "expected": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart",
+    "capability": "system.restart"
+   },
+   "got": {
+    "intent": "unknown",
+    "outcome": "SUPPORTED",
+    "tool": null
+   }
+  },
+  {
+   "id": "c182",
+   "message": "\u0644\u06cc\u067e \u0679\u0627\u067e \u0633\u0644\u06cc\u067e \u06a9\u0631\u0648",
+   "expected": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.sleep",
+    "tool": "system.sleep",
+    "capability": "system.sleep"
    },
    "got": {
     "intent": "unknown",

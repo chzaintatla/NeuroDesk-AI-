@@ -364,3 +364,53 @@ export function duckduckgoResults(maxItems) {
   }
   return { ok: true, url: location.href, results: out };
 }
+
+export function hoverRef(ref) {
+  const el = document.querySelector('[data-nd-ref="' + CSS.escape(String(ref)) + '"]');
+  if (!el) return { ok: false, code: 'stale', error: 'That element is no longer on the page.' };
+  el.scrollIntoView({ block: 'center' });
+  const mouseOver = new MouseEvent('mouseover', { bubbles: true, cancelable: true, view: window });
+  const mouseEnter = new MouseEvent('mouseenter', { bubbles: true, cancelable: true, view: window });
+  el.dispatchEvent(mouseOver);
+  el.dispatchEvent(mouseEnter);
+  return { ok: true, hovered: true, ref };
+}
+
+export function clickByText(text, tag) {
+  const query = String(text || '').trim().toLowerCase();
+  if (!query) return { ok: false, code: 'bad_args', error: 'Text to click is required.' };
+  const sel = tag ? String(tag).toLowerCase() : 'button, a, [role="button"], span, div, p';
+  const candidates = [...document.querySelectorAll(sel)];
+  let match = candidates.find((el) => {
+    const t = (el.innerText || el.getAttribute('aria-label') || '').trim().toLowerCase();
+    return t === query;
+  }) || candidates.find((el) => {
+    const t = (el.innerText || el.getAttribute('aria-label') || '').trim().toLowerCase();
+    return t.includes(query);
+  });
+  if (!match) return { ok: false, code: 'not_found', error: 'No element found matching text "' + text + '".' };
+  match.scrollIntoView({ block: 'center' });
+  match.click();
+  return { ok: true, clicked: (match.innerText || '').trim().slice(0, 100), url: location.href };
+}
+
+export function findOnPage(query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return { ok: false, code: 'bad_args', error: 'Query is required.' };
+  const text = (document.body && document.body.innerText || '');
+  const matches = [];
+  let pos = text.toLowerCase().indexOf(q);
+  while (pos !== -1 && matches.length < 50) {
+    const start = Math.max(0, pos - 40);
+    const end = Math.min(text.length, pos + q.length + 40);
+    matches.push(text.slice(start, end).replace(/\s+/g, ' '));
+    pos = text.toLowerCase().indexOf(q, pos + q.length);
+  }
+  return { ok: true, query: q, count: matches.length, matches };
+}
+
+export function zoomPage(level) {
+  const z = Math.max(0.25, Math.min(5.0, Number(level) || 1.0));
+  document.body.style.zoom = String(z);
+  return { ok: true, zoom: z };
+}

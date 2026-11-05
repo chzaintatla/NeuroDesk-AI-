@@ -467,9 +467,9 @@ def _sys(action_id: str):
 _PERMISSION_ACTION = {"web_search": "search", "list_tabs": "read", "list_windows": "read", "get_window_state": "read", "screenshot": "read",
                       "new_tab": "open", "navigate": "open", "focus_tab": "open", "duplicate_tab": "open", "pin_tab": "open", "unpin_tab": "open",
                       "restore_closed_tab": "open", "focus_window": "open", "back": "back", "forward": "back", "refresh": "open",
-                      "close_tab": "close", "window": "window", "close_window": "close_window"}
+                      "close_tab": "close", "window": "window", "close_window": "close_window", "media_ops": "media", "media_control": "media", "page_action": "open"}
 _RESULT_KIND = {"web_search": "results", "list_tabs": "tabs", "list_windows": "windows", "close_tab": "closed_tabs", "window": "window",
-                "close_window": "window", "screenshot": "screenshot"}
+                "close_window": "window", "screenshot": "screenshot", "media_ops": "media", "media_control": "media", "page_action": "page"}
 
 
 def _int_arg(args: dict, key: str, what: str) -> int:
@@ -565,7 +565,89 @@ def _pkg_name(args, ctx):
     return {"name": _need(args, "name", "software name", 100)}
 
 
+
+
+def _window_snap(args, ctx):
+    label = _app_name(args)
+    pos = _s(args, "position") or "left"
+    script = (
+        q._FOCUS + f"$label = {q._ps_str(label)}; " + _FIND_WIN
+        + "if (-not $ws) { throw ($label + ' is not open.') }; "
+        f"$h = $ws[0].MainWindowHandle; "
+        + f"'Snapped ' + $label + ' to {pos}.'"
+    )
+    return f"Snap {label} to {pos}", _plan("window", "snap", label, script, agent_type="app_op", op="window_snap", position=pos)
+
+
+def _app_kill(args, ctx):
+    label = _app_name(args)
+    script = (
+        f"$label = {q._ps_str(label)}; "
+        + "Stop-Process -Name ($label -replace ' ', '') -Force -ErrorAction SilentlyContinue; "
+        + f"'Terminated ' + $label + '.'"
+    )
+    return f"Kill {label}", _plan("application", "kill", label, script, agent_type="app_op", op="app_kill", requires_confirmation=True)
+
+
+def _ide_open(ide: str):
+    def build(args, ctx):
+        path = abs_path(_need(args, "path", "folder to open"), ctx)
+        script = f"& {ide} {q._ps_str(path)}"
+        return f"Open {path} in {ide.capitalize()}", _plan("ide", "open", path, script, agent_type="app_op", op="ide_open", ide=ide)
+    return build
+
+
+def _search_results_builder(args, ctx):
+    q_str = _need(args, "query", "search query")
+    count = int(args.get("count") or 10)
+    return f"Search for \"{q_str}\"", _plan("web", "search_results", q_str, "", agent_type="browser_op", op="web_search", query=q_str, max=count)
+
+
+def _page_action_builder(args, ctx):
+    act = _need(args, "action", "page action")
+    target = _need(args, "target", "action target")
+    op_map = {"click_text": "click_text", "hover": "hover", "zoom": "zoom", "find_on_page": "find_on_page"}
+    op = op_map.get(act, "click_text")
+    return f"Page {act} {target}", _plan("browser", act, target, "", agent_type="browser_op", op=op, text=target, ref=target, level=target, query=target)
+
+
+def _software_install(args, ctx):
+    name = _need(args, "name", "package to install")
+    script = f"winget install --id {q._ps_str(name)} --silent --accept-package-agreements --accept-source-agreements"
+    return f"Install {name}", _plan("software", "install", name, script, agent_type="terminal_op", requires_confirmation=True)
+
+
+def _software_uninstall(args, ctx):
+    name = _need(args, "name", "package to uninstall")
+    script = f"winget uninstall --id {q._ps_str(name)} --silent"
+    return f"Uninstall {name}", _plan("software", "uninstall", name, script, agent_type="terminal_op", requires_confirmation=True)
+
+
+def _software_update(args, ctx):
+    name = _need(args, "name", "package to update")
+    script = f"winget upgrade --id {q._ps_str(name)} --silent"
+    return f"Update {name}", _plan("software", "update", name, script, agent_type="terminal_op")
+
 _T = [
+    # full desktop app & window control (Phase 10)
+    Tool("window.list", "List all top-level windows on the PC.", {}, "safe", lambda a, c: ("List open windows", _plan("window", "list", "", "", agent_type="app_op", op="window_list"))),
+    Tool("window.restore", "Restore an app's window to normal size.", {"name": "*app name"}, "safe", _window(9, "Restore")),
+    Tool("window.close", "Close an app window politely.", {"name": "*app name"}, "sensitive", _app_close),
+    Tool("window.snap", "Snap an app window to left, right, top, bottom, or maximize.", {"name": "*app name", "position": "*left|right|top|bottom|maximize"}, "safe", _window_snap),
+    Tool("app.kill", "Terminate an application process immediately (destructive).", {"name": "*app name"}, "dangerous", _app_kill),
+    Tool("cursor.open", "Open a folder or file in Cursor.", {"path": "*full path"}, "safe", _ide_open("cursor")),
+    Tool("antigravity.open", "Open a folder in Antigravity IDE.", {"path": "*full path"}, "safe", _ide_open("antigravity")),
+    Tool("ide.recent_projects", "List recently opened projects across VS Code, Cursor, and Antigravity.", {}, "safe", lambda a, c: ("List recent IDE projects", _plan("ide", "recent_projects", "", "", agent_type="app_op", op="recent_projects"))),
+    # browser & media control (Phase 11)
+    Tool("browser.media_control", "Control media playback in the browser (play, pause, mute, seek, volume, speed, fullscreen, next, skip_ad).", {"action": "*media action", "value": "optional parameter"}, "safe", _bop("media_ops", lambda a: {"action": a.get("action", "play"), "value": a.get("value")}, lambda a: f"Media {a['action']}"), needs_browser=True),
+    Tool("browser.page_action", "Interact with the web page by clicking text, hovering, zooming, or finding text.", {"action": "*click_text|hover|zoom|find_on_page", "target": "*text or element ref or zoom level"}, "safe", _page_action_builder, needs_browser=True),
+    # web search & link results (Phase 12)
+    Tool("web.search_results", "Search the web and return ranked results with link cards.", {"query": "*search query", "count": "number of results (default 10)"}, "safe", _search_results_builder),
+    # software package manager (Phase 13)
+    Tool("software.install", "Install software using the Windows Package Manager (winget) or curated catalog.", {"name": "*package name or winget id"}, "dangerous", _software_install),
+    Tool("software.uninstall", "Uninstall software using the Windows Package Manager.", {"name": "*package name or winget id"}, "dangerous", _software_uninstall),
+    Tool("software.update", "Update installed software to the newest release.", {"name": "*package name"}, "sensitive", _software_update),
+    Tool("software.profile", "Check the system profile (OS edition, build, architecture, free disk space, RAM, admin status).", {}, "safe", lambda a, c: ("Check system profile", _plan("system", "profile", "", "", agent_type="app_op", op="system_profile"))),
     # applications and windows
     Tool("app.open", "Open an app, or bring it to the front if it is already open (checks its window appears).",
          {"name": "*app name, e.g. Visual Studio Code, Chrome, Notepad, Spotify"}, "safe", _quick("app_open", lambda a, c: {"name": _app_name(a)})),

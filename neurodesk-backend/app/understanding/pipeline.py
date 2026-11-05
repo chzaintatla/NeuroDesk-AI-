@@ -23,7 +23,7 @@ from app.database.models import Command, CommandInterpretation, TaskExecution, U
 from app.security import permission_service
 from app.services import ai_service, conversation_service, orchestrator, selection_service
 from app.tools import registry
-from app.understanding import capabilities, clarification, context_resolver, feasibility, intent, retrieval, validator
+from app.understanding import capabilities, clarification, context_resolver, feasibility, intent, multilingual, retrieval, validator
 from app.understanding.normalizer import normalize
 from app.understanding.schema import Evidence, Outcome, ProposedAction, SourceRef, StructuredIntent
 
@@ -246,9 +246,11 @@ async def _handle(db: Session, user: User, device_id: Optional[int], text: str, 
     if CORRECTION.match(text):
         _mark_previous(db, user, conv, "user_corrected")
 
-    # 2. normalise (the original is kept; this is never an authorisation)
+    # 2. normalise (multilingual detection; original is kept in task log; internal commands in English)
+    lang_prof = multilingual.detect_language(text)
+    base_text = multilingual.normalize_to_english(text, lang_prof) if lang_prof.is_multilingual else text
     names = [n.split()[0] for n in ctx.installed if n]
-    norm = normalize(text, names)
+    norm = normalize(base_text, names)
     working = norm.confirm_phrase if (norm.needs_confirmation and norm.confirm_phrase) else norm.text
     core = intent.core_text(working)
 
@@ -313,7 +315,7 @@ async def _handle(db: Session, user: User, device_id: Optional[int], text: str, 
         original_message=original, normalized_message=ref_text or norm.text, intent=cand.intent, intents=cand.intents or [cand.intent],
         entities=validator.clean_entities({k: v for k, v in cand.entities.items() if k != "installed_app_pattern"}),
         target_resolution={"status": "resolved" if ref_text else ("needs_live_lookup" if cand.tool else "none"), "source": res_ref.source if ref_text else "unknown"},
-        context={"conversation_id": conv.id if conv else None, "task_id": ctx.last_command["id"] if ctx.last_command else None, "device_online": ctx.online},
+        context={"conversation_id": conv.id if conv else None, "task_id": ctx.last_command["id"] if ctx.last_command else None, "device_online": ctx.online, "language": lang_prof.language, "script": lang_prof.script},
         confidence=conf, impact=impact, capability_ids=caps, subtasks=cand.subtasks, retrieval_mode=rres.mode, sources=_sources(rres, _live_labels(ctx)),
         reasoning_summary=f"Read as {cand.intent}" + (f" after correcting {', '.join(c.src + ' -> ' + c.dst for c in norm.changes[:3])}" if corrected else "") + ".",
         proposed_action=proposed,

@@ -281,14 +281,40 @@ def add_result_message(db: Session, command: Command, status: str, output: str, 
     conv = db.query(Conversation).filter(Conversation.id == command.conversation_id).first()
     if not conv:
         return None
-    exists = db.query(Message).filter(Message.command_id == command.id, Message.message_type == "result").first()
+    exists = db.query(Message).filter(Message.command_id == command.id, Message.message_type.in_(["result", "link_results"])).first()
     if exists:
         return None
     clean = (output or "").split("At line:")[0].strip()
     clean = "\n".join(l for l in clean.splitlines() if not l.startswith(("FILE:", "ZIP:"))).strip()
+    meta = {"status": status}
+    if tool_result:
+        meta["tool_result"] = tool_result
     if status == "completed":
         text = clean[:1200] if clean else "Done."
+        try:
+            from app.understanding import multilingual
+            prof = multilingual.detect_language(command.command or "")
+            if prof.is_multilingual:
+                text = multilingual.localize_reply(text, prof)
+        except Exception:
+            pass
         kind = "result"
+        try:
+            from app.services import search_service
+            raw_results = None
+            if tool_result and isinstance(tool_result, dict):
+                raw_results = tool_result.get("results") or (tool_result.get("data") or {}).get("results") or tool_result.get("items")
+            if not raw_results and output and output.startswith("__link_results:"):
+                kind = "link_results"
+            elif raw_results and isinstance(raw_results, list) and len(raw_results) > 0:
+                ranked = search_service.rank_and_dedupe_search_results(command.command or "", raw_results, count=10)
+                if ranked:
+                    link_meta = search_service.format_link_results_meta(command.command or "", ranked)
+                    meta["link_results"] = link_meta
+                    kind = "link_results"
+                    text = f"__link_results:{json.dumps(link_meta)}\n{text}"
+        except Exception:
+            pass
     elif status == "failed":
         refused = False
         try:

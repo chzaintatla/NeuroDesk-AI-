@@ -8,6 +8,7 @@
 import { searchInPage, threadInPage, replyInPage } from './gmail_page.js';
 import * as page from './page_ops.js';
 import * as form from './form_ops.js';
+import * as media from './media_ops.js';
 
 const AGENT_URL = 'ws://127.0.0.1:8002/ext';
 let ws = null;
@@ -456,8 +457,14 @@ async function browse(op, args) {
     extract_text: [page.extractText, [Number(args.max_chars) || 15000]],
     extract_links: [page.extractLinks, [max * 10]],
     search_page: [page.searchPage, [String(args.query || '')]],
+    hover: [page.hoverRef, [String(args.ref || '')]],
+    click_text: [page.clickByText, [String(args.text || ''), String(args.tag || '')]],
+    find_on_page: [page.findOnPage, [String(args.query || '')]],
+    zoom: [page.zoomPage, [Number(args.level || 1.0)]],
   };
   if (op === 'media') return { ...(await run(t.id, page.media, [String(args.action || 'state'), args.value ?? null], 'MAIN')), tab_id: t.id };
+  if (op === 'media_ops' || op === 'media_control') return { ...(await run(t.id, media.mediaControl, [String(args.action || 'status'), args.value ?? null], 'MAIN')), tab_id: t.id };
+  if (op === 'media_status') return { ...(await run(t.id, media.mediaStatus, [], 'MAIN')), tab_id: t.id };
   if (pageOps[op]) {
     const [func, fargs] = pageOps[op];
     const res = await run(t.id, func, fargs);

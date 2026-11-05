@@ -285,6 +285,12 @@ def search(query: str, db: Optional[Session] = None, user_id: Optional[int] = No
            top_k: int = 6, intent_hint: Optional[str] = None, min_score: float = 0.12,
            where: Optional[Callable[[Doc], bool]] = None) -> Result:
     """Metadata filtering is `kinds` and `where`. Memory is only searched when a signed-in user id is given."""
+    from app.understanding import multilingual
+    norm_query = query or ""
+    lang_prof = multilingual.detect_language(norm_query)
+    if lang_prof.is_multilingual:
+        norm_query = multilingual.normalize_to_english(norm_query, lang_prof)
+
     extra: List[Doc] = []
     if db is not None:
         try:
@@ -294,7 +300,7 @@ def search(query: str, db: Optional[Session] = None, user_id: Optional[int] = No
         except Exception as exc:
             log.warning("could not load user knowledge: %s", type(exc).__name__)
     index = _index(extra)
-    q_tokens = tokenize(query)
+    q_tokens = tokenize(norm_query)
     if not q_tokens or not index.docs:
         return Result(mode="empty")
 
@@ -302,7 +308,7 @@ def search(query: str, db: Optional[Session] = None, user_id: Optional[int] = No
     degraded = None
     if index.embedder is not None and index.vectors_ok:
         try:
-            q_vec = index.embedder.embed([query])[0]
+            q_vec = index.embedder.embed([norm_query])[0]
         except Exception as exc:
             degraded = f"embedding failed: {type(exc).__name__}"
             log.warning("embedding provider failed at query time (%s); using keyword search", type(exc).__name__)

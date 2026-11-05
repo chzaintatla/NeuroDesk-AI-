@@ -1,0 +1,45 @@
+{
+  "version": "1.0.0",
+  "ides": {
+    "vscode": {
+      "name": "Visual Studio Code",
+      "executable_candidates": ["code.cmd", "code.exe", "Code.exe"],
+      "cli": "code",
+      "shortcuts": {
+        "new_terminal": "ctrl+shift+`",
+        "save_all": "ctrl+k s",
+        "close_folder": "ctrl+k f",
+        "command_palette": "ctrl+shift+p",
+        "quick_open": "ctrl+p",
+        "toggle_chat": "ctrl+alt+i"
+      }
+    },
+    "cursor": {
+      "name": "Cursor",
+      "executable_candidates": ["cursor.cmd", "cursor.exe", "Cursor.exe"],
+      "cli": "cursor",
+      "shortcuts": {
+        "new_terminal": "ctrl+shift+`",
+        "save_all": "ctrl+k s",
+        "close_folder": "ctrl+k f",
+        "command_palette": "ctrl+shift+p",
+        "quick_open": "ctrl+p",
+        "toggle_chat": "ctrl+l",
+        "toggle_composer": "ctrl+i"
+      }
+    },
+    "antigravity": {
+      "name": "Antigravity IDE",
+      "executable_candidates": ["antigravity.cmd", "antigravity.exe", "Antigravity IDE.exe"],
+      "cli": "antigravity",
+      "shortcuts": {
+        "new_terminal": "ctrl+shift+`",
+        "save_all": "ctrl+k s",
+        "close_folder": "ctrl+k f",
+        "command_palette": "ctrl+shift+p",
+        "quick_open": "ctrl+p",
+        "toggle_chat": "ctrl+alt+a"
+      }
+    }
+  }
+}

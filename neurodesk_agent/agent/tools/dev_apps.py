@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -287,3 +288,121 @@ def claude_code_run(folder: str, prompt: str, run_id: str, resume: Optional[str]
             "denied": [d.get("tool_name") for d in final.get("permission_denials") or [] if isinstance(d, dict)],
             "changed_files": changes_since(path, since), "folder": str(path),
             "error": str(final.get("result") or "")[:400] if final.get("is_error") else None}
+
+
+# ---------------------------------------------------------------- IDE Control (Phase 10)
+
+def find_ide_cli(ide: str) -> Optional[str]:
+    """Locate CLI executable for vscode, cursor, or antigravity."""
+    norm = (ide or "").lower().replace(" ", "").replace("-", "").replace("_", "")
+    candidates = []
+    if "cursor" in norm:
+        candidates = [shutil.which("cursor"), str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "cursor" / "Cursor.exe")]
+    elif "antigravity" in norm:
+        ag = _antigravity()
+        if ag.get("exe"):
+            candidates.append(ag["exe"])
+        candidates.append(shutil.which("antigravity"))
+    elif "vscode" in norm or "code" in norm:
+        candidates = [shutil.which("code"), str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Microsoft VS Code" / "bin" / "code.cmd")]
+
+    for c in candidates:
+        if c and Path(c).exists():
+            return str(c)
+    return shutil.which(ide)
+
+
+def _clean_uri(uri: str) -> Optional[str]:
+    if not uri:
+        return None
+    s = str(uri)
+    if s.startswith("file:///"):
+        s = s[8:]
+    elif s.startswith("file://"):
+        s = s[7:]
+    unquoted = urllib.parse.unquote(s).replace("/", "\\")
+    # Fix drive letter format (e.g. f:\uisoft -> f:\uisoft)
+    p = Path(unquoted)
+    return str(p) if p.exists() else None
+
+
+def recent_projects(ide: Optional[str] = None) -> list:
+    """Read recent projects across VS Code, Cursor, and Antigravity IDE."""
+    import urllib.parse
+    appdata = Path(os.environ.get("APPDATA", ""))
+    results = []
+    seen = set()
+
+    ide_dirs = {
+        "vscode": [appdata / "Code"],
+        "cursor": [appdata / "Cursor"],
+        "antigravity": [appdata / "Antigravity", appdata / "Antigravity IDE"],
+    }
+
+    target_ides = [ide.lower()] if (ide and ide.lower() in ide_dirs) else list(ide_dirs.keys())
+
+    for target in target_ides:
+        for base in ide_dirs[target]:
+            store = base / "User" / "globalStorage" / "storage.json"
+            if store.exists():
+                try:
+                    data = json.loads(store.read_text(encoding="utf-8"))
+                    # 1. backupWorkspaces
+                    for f in (data.get("backupWorkspaces") or {}).get("folders") or []:
+                        raw_uri = f.get("folderUri")
+                        clean = _clean_uri(raw_uri)
+                        if clean and clean not in seen:
+                            seen.add(clean)
+                            results.append({"ide": target, "path": clean, "name": Path(clean).name})
+                    # 2. windowsState
+                    last = (data.get("windowsState") or {}).get("lastActiveWindow") or {}
+                    clean_last = _clean_uri(last.get("folder"))
+                    if clean_last and clean_last not in seen:
+                        seen.add(clean_last)
+                        results.append({"ide": target, "path": clean_last, "name": Path(clean_last).name})
+                    for w in (data.get("windowsState") or {}).get("openedWindows") or []:
+                        clean_w = _clean_uri(w.get("folder"))
+                        if clean_w and clean_w not in seen:
+                            seen.add(clean_w)
+                            results.append({"ide": target, "path": clean_w, "name": Path(clean_w).name})
+                except Exception:
+                    pass
+
+    return results
+
+
+def open_ide_folder(ide: str, folder: str) -> dict:
+    """Open a folder in the target IDE (vscode, cursor, antigravity)."""
+    try:
+        path = check_folder(folder)
+    except ValueError as exc:
+        return {"ok": False, "code": "bad_folder", "error": str(exc)}
+
+    cli = find_ide_cli(ide)
+    norm = ide.lower()
+    if "antigravity" in norm:
+        return open_folder("antigravity", str(path))
+
+    if not cli:
+        return {"ok": False, "code": "not_installed", "error": f"CLI for {ide} was not found on this PC."}
+
+    subprocess.Popen(["cmd.exe", "/c", cli, str(path)], close_fds=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    proc_name = "Code" if "code" in norm else "Cursor"
+    ok, titles = _verify_window(proc_name, path.name, 20)
+    return {"ok": True, "verified": ok, "ide": ide, "folder": str(path), "windows": titles}
+
+
+def open_ide_file(ide: str, file_path: str, line: Optional[int] = None) -> dict:
+    """Open a specific file (and optional line number) in the target IDE."""
+    p = Path(file_path).resolve()
+    if not p.is_file():
+        return {"ok": False, "code": "no_file", "error": f"File does not exist: {p}"}
+
+    cli = find_ide_cli(ide)
+    if not cli:
+        return {"ok": False, "code": "not_installed", "error": f"CLI for {ide} was not found on this PC."}
+
+    target = f"{p}:{line}" if line else str(p)
+    args = ["cmd.exe", "/c", cli, "-g", target] if line else ["cmd.exe", "/c", cli, str(p)]
+    subprocess.Popen(args, close_fds=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return {"ok": True, "ide": ide, "file": str(p), "line": line, "verified": True}

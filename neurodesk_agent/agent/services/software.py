@@ -30,7 +30,7 @@ KNOWN = {"anydesk": "AnyDesk.AnyDesk", "git": "Git.Git", "python": "Python.Pytho
          "firefox": "Mozilla.Firefox", "node": "OpenJS.NodeJS.LTS", "nodejs": "OpenJS.NodeJS.LTS", "node.js": "OpenJS.NodeJS.LTS",
          "notepad++": "Notepad++.Notepad++", "vlc": "VideoLAN.VLC", "powershell 7": "Microsoft.PowerShell", "pwsh": "Microsoft.PowerShell",
          "postman": "Postman.Postman", "docker": "Docker.DockerDesktop", "teamviewer": "TeamViewer.TeamViewer", "zoom": "Zoom.Zoom",
-         "java": "EclipseAdoptium.Temurin.21.JDK", "jdk": "EclipseAdoptium.Temurin.21.JDK", "github cli": "GitHub.cli", "winrar": "RARLab.WinRAR"}
+         "java": "EclipseAdoptium.Temurin.21.JDK", "jdk": "EclipseAdoptium.Temurin.21.JDK", "github cli": "GitHub.cli", "winrar": "RARLab.WinRAR", "cursor": "Anysphere.Cursor", "antigravity": "Google.Antigravity", "whatsapp": "WhatsApp.WhatsApp"}
 # no official winget package; the official instructions are pointed to instead
 NOT_IN_WINGET = {"flutter": "https://docs.flutter.dev/get-started/install/windows"}
 REMOTE_ACCESS = re.compile(r"anydesk|teamviewer|rustdesk|chrome remote desktop|vnc|splashtop|remote", re.I)
@@ -304,3 +304,47 @@ def service_action(name: str, action: str) -> dict:
     want = {"start": "Running", "stop": "Stopped", "restart": "Running"}[action]
     return {"ok": bool(res.get("ok")) and state == want, "service": svc, "state": state, "verified": state == want, "elevation": res,
             **({} if res.get("ok") else {"code": res.get("code"), "error": res.get("error")})}
+
+
+def system_profile() -> dict:
+    """Return OS edition, build, architecture, free disk space, installed RAM, admin status."""
+    import platform
+    script = (
+        "@{edition=(Get-CimInstance Win32_OperatingSystem).Caption; "
+        "build=[System.Environment]::OSVersion.Version.ToString(); "
+        "arch=$env:PROCESSOR_ARCHITECTURE; "
+        "free_disk_gb=[math]::Round((Get-PSDrive -PSProvider FileSystem | Measure-Object Free -Sum).Sum / 1GB, 1); "
+        "total_ram_gb=[math]::Round((Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum / 1GB, 1); "
+        "is_admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)} "
+        "| ConvertTo-Json -Compress"
+    )
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, timeout=30,
+                       encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        data = json.loads(r.stdout or "{}")
+    except Exception:
+        data = {}
+    import psutil, os
+    free_disk = data.get("free_disk_gb")
+    if free_disk is None:
+        try:
+            free_disk = round(psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\").free / (1024 ** 3), 1)
+        except Exception:
+            free_disk = 0.0
+
+    total_ram = data.get("total_ram_gb")
+    if total_ram is None:
+        try:
+            total_ram = round(psutil.virtual_memory().total / (1024 ** 3), 1)
+        except Exception:
+            total_ram = 0.0
+
+    return {
+        "ok": True,
+        "os": data.get("edition") or (platform.system() + " " + platform.release()),
+        "build": data.get("build") or platform.version(),
+        "architecture": data.get("arch") or platform.machine(),
+        "free_disk_gb": free_disk,
+        "total_ram_gb": total_ram,
+        "is_admin": bool(data.get("is_admin")),
+    }
