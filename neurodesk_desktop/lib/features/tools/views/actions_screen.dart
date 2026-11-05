@@ -1,3 +1,4 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -171,7 +172,7 @@ class _ActionsScreenState extends State<ActionsScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SkeletonList()
           : _error != null
               ? Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [

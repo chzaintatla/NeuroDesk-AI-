@@ -1,3 +1,4 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -364,7 +365,7 @@ class _ConnectionSectionState extends ConsumerState<_ConnectionSection> {
       const SizedBox(height: 28),
       _title('Your devices'),
       if (_error != null) Text(trf('Could not load devices: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
-      if (_devices == null && _error == null) const Center(child: CircularProgressIndicator()),
+      if (_devices == null && _error == null) const SkeletonList(),
       for (final d in _devices ?? const <Map<String, dynamic>>[])
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -397,6 +398,8 @@ class _PermissionsSection extends StatefulWidget {
 class _PermissionsSectionState extends State<_PermissionsSection> {
   Map<String, String>? _modes;
   String? _error;
+  bool _notify = true; // make notifications for approval requests
+  bool _elsewhere = false; // show approvals on my other device when the app that started the task is not connected
 
   @override
   void initState() {
@@ -410,6 +413,14 @@ class _PermissionsSectionState extends State<_PermissionsSection> {
       if (res.statusCode != 200) throw _detail(res.body) ?? 'HTTP ${res.statusCode}';
       final m = {for (final p in jsonDecode(res.body) as List) p['category'] as String: p['mode'] as String};
       if (mounted) setState(() => _modes = m);
+      final prefsRes = await apiClient.get('/preferences');
+      if (prefsRes.statusCode == 200 && mounted) {
+        final prefs = (jsonDecode(prefsRes.body) as Map);
+        setState(() {
+          _notify = prefs['permission_notifications'] != 'off';
+          _elsewhere = prefs['permission_notify_other_devices'] == 'on';
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
@@ -425,11 +436,20 @@ class _PermissionsSectionState extends State<_PermissionsSection> {
     }
   }
 
+  Future<void> _setPref(String key, bool on, void Function(bool) apply) async {
+    apply(on);
+    final res = await apiClient.put('/preferences', body: {'key': key, 'value': on ? 'on' : 'off'});
+    if (res.statusCode != 200 && mounted) {
+      apply(!on);
+      _snack(context, _detail(res.body) ?? tr('Could not save it.'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _title('Permissions', 'What NeuroDesk may do without asking. Critical actions (shut down, restart, deleting) are always asked about.'),
         if (_error != null) Text(trf('Could not load permissions: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
-        if (_modes == null && _error == null) const Center(child: CircularProgressIndicator()),
+        if (_modes == null && _error == null) const SkeletonList(),
         for (final e in (_modes ?? const <String, String>{}).entries)
           _row(e.key[0].toUpperCase() + e.key.substring(1), DropdownButton<String>(
             value: e.value,
@@ -440,6 +460,12 @@ class _PermissionsSectionState extends State<_PermissionsSection> {
             ],
             onChanged: (v) => v == null ? null : _set(e.key, v),
           ), help: _categoryHelp[e.key]),
+        const SizedBox(height: 12),
+        _title('Approval requests', 'Where and how you are told that NeuroDesk needs your OK.'),
+        _row('Notify me about approval requests', Switch(value: _notify, onChanged: (v) => _setPref('permission_notifications', v, (x) => setState(() => _notify = x))),
+            help: 'Turning this off only stops the notification. The request still waits in the pending list and nothing is approved for you.'),
+        _row('Show approvals on my other device', Switch(value: _elsewhere, onChanged: (v) => _setPref('permission_notify_other_devices', v, (x) => setState(() => _elsewhere = x))),
+            help: 'If the app you started a task in is not connected, also ask on your other NeuroDesk device. Off by default: the request waits for the right app.'),
       ]);
 }
 
@@ -492,7 +518,7 @@ class _DefaultsSectionState extends State<_DefaultsSection> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _title('Defaults', 'Set these and NeuroDesk stops asking which browser, profile or PC to use. Clear one to be asked again.'),
       if (_error != null) Text(trf('Could not load your defaults: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
-      if (p == null && _error == null) const Center(child: CircularProgressIndicator()),
+      if (p == null && _error == null) const SkeletonList(),
       if (p != null) ...[
         _row('Default browser', DropdownButton<String?>(
           value: p['preferred_browser'] as String?,
@@ -576,7 +602,7 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
             help: 'The key this PC uses to connect. Replace it if you think it was copied.'),
         const SizedBox(height: 20),
         _title('Recent decisions', 'Every permission check and approval, newest first.'),
-        if (_log == null) const Center(child: CircularProgressIndicator()),
+        if (_log == null) const SkeletonList(),
         if (_log != null && _log!.isEmpty) Text(tr('Nothing yet.'), style: TextStyle(color: AppTheme.textLight)),
         for (final e in _log ?? const <Map<String, dynamic>>[])
           ListTile(
@@ -626,7 +652,7 @@ class _AccountSectionState extends ConsumerState<_AccountSection> {
   Widget build(BuildContext context) {
     final async = ref.watch(profileProvider);
     return async.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => const SkeletonList(),
       error: (e, _) => Text(trf('Could not load your account: {e}', {'e': e}), style: const TextStyle(color: AppTheme.errorRed)),
       data: (p) {
         if (p == null) return Text(tr('You are not signed in.'));

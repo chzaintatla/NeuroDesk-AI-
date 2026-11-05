@@ -5,11 +5,14 @@ import 'package:neurodesk/core/i18n.dart';
 /// The answers to "may NeuroDesk do this?", as full-width buttons with room for the text.
 class PermissionActions extends StatelessWidget {
   final VoidCallback onAllowOnce;
-  final VoidCallback onAlways;
+  /// Always allow this kind of task; hidden when null (a critical action is asked about every time).
+  final VoidCallback? onAlways;
   final VoidCallback onDeny;
   /// Allow this kind of task until the session ends (8 hours); hidden when null.
   final VoidCallback? onSession;
-  const PermissionActions({super.key, required this.onAllowOnce, required this.onAlways, required this.onDeny, this.onSession});
+  /// An answer is on its way: every button is off, so a second tap cannot send a second answer.
+  final bool busy;
+  const PermissionActions({super.key, required this.onAllowOnce, this.onAlways, required this.onDeny, this.onSession, this.busy = false});
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +26,7 @@ class PermissionActions extends StatelessWidget {
           icon: const Icon(Icons.check_circle_outline, size: 20),
           label: Text(tr('Allow once'), style: label),
           style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape),
-          onPressed: onAllowOnce,
+          onPressed: busy ? null : onAllowOnce,
         ),
         if (onSession != null) ...[
           const SizedBox(height: 10),
@@ -31,22 +34,24 @@ class PermissionActions extends StatelessWidget {
             icon: const Icon(Icons.timelapse, size: 20),
             label: Text(tr('Allow for this session'), style: label),
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape),
-            onPressed: onSession,
+            onPressed: busy ? null : onSession,
           ),
         ],
+        if (onAlways != null) ...[
         const SizedBox(height: 10),
         OutlinedButton.icon(
           icon: const Icon(Icons.verified_user_outlined, size: 20),
           label: Text(tr('Always allow this kind of task'), style: label),
           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: shape, foregroundColor: AppTheme.primaryBlue, side: const BorderSide(color: AppTheme.primaryBlue)),
-          onPressed: onAlways,
+          onPressed: busy ? null : onAlways,
         ),
+        ],
         const SizedBox(height: 10),
         TextButton.icon(
           icon: const Icon(Icons.block, size: 20),
           label: Text(tr('Deny'), style: label),
           style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: shape, foregroundColor: Colors.red),
-          onPressed: onDeny,
+          onPressed: busy ? null : onDeny,
         ),
       ],
     );

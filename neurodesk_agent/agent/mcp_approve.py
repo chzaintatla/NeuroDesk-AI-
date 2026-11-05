@@ -13,6 +13,8 @@ import sys
 
 import requests
 
+from agent import agent_key
+
 AGENT = "http://127.0.0.1:8002"
 TOOL = {
     "name": "approve",
@@ -29,7 +31,8 @@ def decide(args: dict) -> dict:
     tool_input = args.get("input") or {}
     try:
         r = requests.post(f"{AGENT}/dev/approval", json={"run_id": os.environ.get("NEURODESK_RUN_ID", ""), "tool_name": args.get("tool_name", ""),
-                                                         "input": tool_input}, timeout=16 * 60)
+                                                         "input": tool_input}, timeout=16 * 60,
+                          headers={agent_key.HEADER: agent_key.key()})
         decision = r.json() if r.status_code == 200 else {}
     except (requests.RequestException, ValueError):
         decision = {}

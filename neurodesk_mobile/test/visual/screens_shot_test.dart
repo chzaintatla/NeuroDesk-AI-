@@ -1,5 +1,6 @@
 // Renders the redesigned screens in light and dark mode to PNG files and fails on any layout error.
 // Output folder: the SHOT_DIR environment variable (default: build/shots).
+import 'package:neurodesk/core/permissions/pending_approvals.dart';
 import 'package:neurodesk/core/network/pc_status.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -108,6 +109,8 @@ void main() {
     server.routes['GET /commands/1/result'] = (o) => {'command_id': 1, 'status': 'completed', 'output': '', 'started_at': ts(3), 'ended_at': DateTime.now().toUtc().subtract(const Duration(minutes: 2)).subtract(const Duration(seconds: 36)).toIso8601String()};
     server.routes['GET /commands/1'] = (o) => {'id': 1, 'command': 'Open VS Code and create project'};
     server.routes['GET /commands/2/result'] = (o) => {'command_id': 2, 'status': 'running', 'output': ''};
+    server.routes['GET /commands/3/result'] = (o) => {'command_id': 3, 'status': 'completed', 'output': ''}; // the home screen's newest task
+    server.routes['GET /habits/summary'] = (o) => {'top_habits': []};
     server.routes['GET /commands/2'] = (o) => {'id': 2, 'command': 'Open VS Code and create a new project folder'};
     server.routes['GET /preferences'] = (o) => {'auto_screenshot': 'on', 'preferred_browser': 'chrome', 'preferred_profile:chrome': 'Profile 2'};
     server.routes['GET /memory/'] = (o) => [{'id': 1, 'key': '', 'content': r'My FYP project is in F:\Fyp', 'tags': []}];
@@ -125,7 +128,7 @@ void main() {
     addTearDown(t.view.reset);
     final key = GlobalKey();
     // a fixed PC status: screenshots stay the same, and no status poll outlives the test
-    final container = ProviderContainer(overrides: [pcStatusProvider.overrideWith(_FixedPcStatus.new)]);
+    final container = ProviderContainer(overrides: [pcStatusProvider.overrideWith(_FixedPcStatus.new), pendingApprovalsProvider.overrideWith(_NoApprovals.new)]);
     addTearDown(container.dispose);
     await t.pumpWidget(UncontrolledProviderScope(
       container: container,
@@ -236,4 +239,12 @@ void main() {
 class _FixedPcStatus extends PcStatusController {
   @override
   PcStatus build() => const PcStatus('online');
+}
+
+/// No approvals waiting, and no network or timers: the screens are photographed as they look when idle.
+class _NoApprovals extends PendingApprovals {
+  @override
+  PendingState build() => const PendingState();
+  @override
+  Future<void> refresh() async {}
 }

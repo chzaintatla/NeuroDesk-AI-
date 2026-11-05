@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:neurodesk/features/tools/views/form_fill_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:flutter/material.dart';
@@ -612,6 +613,8 @@ class _ActionsScreenState extends State<ActionsScreen> with TaskOriginScreen<Act
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          // Web Automation: filling a web form is part of it (NeuroDesk fills, you review and approve in the chat)
+          if (widget.group['id'] == 'browser') ...[enter(_formCard()), const SizedBox(height: 16)],
           if (shot.isNotEmpty) ...[enter(_screenshotCard(shot.first)), const SizedBox(height: 12)],
           if (volume.isNotEmpty) ...[enter(_volumeCard(volume)), const SizedBox(height: 24)],
           if (favorites.isNotEmpty) ...[
@@ -642,6 +645,32 @@ class _ActionsScreenState extends State<ActionsScreen> with TaskOriginScreen<Act
       ),
     );
   }
+
+  Widget _formCard() => SizedBox(
+        height: 96,
+        child: GlassCard(
+          key: const ValueKey('fill-a-web-form'),
+          gradient: const LinearGradient(colors: NeuroColors.web, begin: Alignment.topLeft, end: Alignment.bottomRight),
+          padding: const EdgeInsets.all(14),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FormFillScreen())),
+          child: Row(children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.assignment_rounded, color: Colors.white, size: 26),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('Fill a web form'), style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                Text(tr('NeuroDesk fills it, you review and approve'), maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.92), fontSize: 12.5, height: 1.3)),
+              ]),
+            ),
+            const Icon(Icons.chevron_right, color: Colors.white),
+          ]),
+        ),
+      );
 
   Widget _tile(Map<String, dynamic> a) => ActionCard(
         icon: _icons[a['icon']] ?? Icons.bolt,

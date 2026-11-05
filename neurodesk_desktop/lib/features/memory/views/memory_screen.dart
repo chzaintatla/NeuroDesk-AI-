@@ -1,3 +1,4 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -185,7 +186,7 @@ class _PreferencesTabState extends State<_PreferencesTab> {
       Text(tr('Choices NeuroDesk remembers so it does not ask again. Saying "always ..." in the chat adds one.'), style: TextStyle(color: AppTheme.textLight)),
       const SizedBox(height: 16),
       if (_error != null) Text(trf('Could not load: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
-      if (p == null && _error == null) const Center(child: CircularProgressIndicator()),
+      if (p == null && _error == null) const SkeletonList(),
       if (p != null)
         for (final e in p.entries)
           ListTile(
@@ -279,7 +280,7 @@ class _NotesTabState extends State<_NotesTab> {
         ),
         const SizedBox(height: 12),
         if (_error != null) Text(trf('Could not load notes: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
-        if (_notes == null && _error == null) const Center(child: CircularProgressIndicator()),
+        if (_notes == null && _error == null) const SkeletonList(),
         if (_notes != null && _notes!.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text(tr('No notes yet.'), style: TextStyle(color: AppTheme.textLight))),
         for (final n in _notes ?? const <Map<String, dynamic>>[])
           ListTile(

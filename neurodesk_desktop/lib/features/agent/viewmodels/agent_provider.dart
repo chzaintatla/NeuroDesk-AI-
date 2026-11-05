@@ -6,9 +6,9 @@ import 'package:encrypt/encrypt.dart' as enc;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io' show SocketException;
+import '../../../core/config/agent_key.dart';
 import '../services/agent_server_service.dart';
 import '../services/python_agent_launcher.dart';
-import 'approval_provider.dart';
 import '../../../core/network/websocket_service.dart';
 import '../../../core/network/device_credential.dart';
 import '../../../core/config/app_config.dart';
@@ -115,7 +115,7 @@ class AgentNotifier extends Notifier<AgentState> {
     state = state.copyWith(stopped: true);
     debugPrint('[Agent] Emergency stop engaged${fromRemote ? ' (remote)' : ''}');
     try {
-      await http.post(Uri.parse('$_pythonAgentUrl/agent/stop')).timeout(const Duration(seconds: 5));
+      await http.post(Uri.parse('$_pythonAgentUrl/agent/stop'), headers: AgentKey.headers()).timeout(const Duration(seconds: 5));
     } catch (e) {
       debugPrint('[Agent] Could not reach Python agent to stop it: $e');
     }
@@ -125,7 +125,7 @@ class AgentNotifier extends Notifier<AgentState> {
     state = state.copyWith(stopped: false);
     debugPrint('[Agent] Resumed${fromRemote ? ' (remote)' : ''}');
     try {
-      await http.post(Uri.parse('$_pythonAgentUrl/agent/resume')).timeout(const Duration(seconds: 5));
+      await http.post(Uri.parse('$_pythonAgentUrl/agent/resume'), headers: AgentKey.headers()).timeout(const Duration(seconds: 5));
     } catch (e) {
       debugPrint('[Agent] Could not reach Python agent to resume it: $e');
     }
@@ -142,15 +142,7 @@ class AgentNotifier extends Notifier<AgentState> {
       await resumeAgent(fromRemote: true);
       return;
     }
-    if (type == 'permission.request') {
-      // Shown as a dialog by ApprovalHost, from whatever screen the user is on.
-      try {
-        ref.read(approvalQueueProvider.notifier).add(PermissionAsk.fromPayload((msg['payload'] as Map).cast<String, dynamic>()));
-      } catch (e) {
-        debugPrint('[Agent] Could not read permission request: $e');
-      }
-      return;
-    }
+    if (type.startsWith('permission.')) return; // approval questions and their outcome: core/permissions/pending_approvals.dart
     if (type != 'task.execute') return;
 
     final payload = (msg['payload'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -338,7 +330,7 @@ class AgentNotifier extends Notifier<AgentState> {
       response = await http
           .post(
             Uri.parse('$_pythonAgentUrl/plan/execute'),
-            headers: {'Content-Type': 'application/json'},
+            headers: AgentKey.headers({'Content-Type': 'application/json'}),
             body: jsonEncode({
               'steps': steps,
               'command_id': commandId,
@@ -470,7 +462,7 @@ class AgentNotifier extends Notifier<AgentState> {
   /// POSTs to the local agent. If it is not running (connection refused), starts it and tries once more,
   /// so File Management / browser / email tasks do not fail just because the agent was not started yet.
   Future<http.Response> _postAgent(String path, {Map<String, String>? headers, Object? body}) async {
-    Future<http.Response> send() => http.post(Uri.parse('$_pythonAgentUrl$path'), headers: headers, body: body);
+    Future<http.Response> send() => http.post(Uri.parse('$_pythonAgentUrl$path'), headers: AgentKey.headers(headers ?? const {}), body: body);
     try {
       return await send();
     } on SocketException {

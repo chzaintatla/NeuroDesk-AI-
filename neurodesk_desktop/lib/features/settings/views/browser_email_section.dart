@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../../../core/theme.dart';
 import '../../../core/i18n.dart';
+import '../../../core/config/agent_key.dart';
 
 /// Settings → Browser email: connect the Chrome / Edge profiles whose Gmail NeuroDesk may read and reply to.
 /// Everything shown comes from the agent on this PC, which only knows what the extension in each profile reports
@@ -40,8 +41,8 @@ class _BrowserEmailSectionState extends State<BrowserEmailSection> {
       _error = null;
     });
     try {
-      final code = await http.get(Uri.parse('$_agent/mail/pair-code?renew=$renew')).timeout(const Duration(seconds: 5));
-      final sessions = await http.get(Uri.parse('$_agent/mail/sessions')).timeout(const Duration(seconds: 30));
+      final code = await http.get(Uri.parse('$_agent/mail/pair-code?renew=$renew'), headers: AgentKey.headers()).timeout(const Duration(seconds: 5));
+      final sessions = await http.get(Uri.parse('$_agent/mail/sessions'), headers: AgentKey.headers()).timeout(const Duration(seconds: 30));
       if (!mounted) return;
       setState(() {
         _code = (jsonDecode(code.body) as Map)['code'] as String?;

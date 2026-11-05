@@ -1,4 +1,5 @@
 import 'dart:ui' show ImageFilter;
+import 'package:neurodesk/core/widgets/approval_card.dart';
 import 'package:flutter/material.dart';
 import 'package:neurodesk/features/dashboard/widgets/app_drawer.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -229,6 +230,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                           ),
                         ),
                         const Spacer(),
+                        const PendingApprovalsButton(),
                         Stack(
                           clipBehavior: Clip.none,
                           children: [

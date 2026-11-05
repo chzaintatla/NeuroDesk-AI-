@@ -14,7 +14,7 @@ from app.schemas.permission_schema import (
 from fastapi.responses import JSONResponse
 from app.database.models import Device, PermissionDecision as DecisionRow
 from app.security import permission_service
-from app.services import approval_validator, permission_audit, permission_events, permission_routing
+from app.services import approval_validator, conversation_service, permission_audit, permission_events, permission_routing
 from app.services.execution_guard import ExecutionBlocked
 from app.services.dispatch_service import send_task, finish_in_conversation
 from app.websocket.manager import manager
@@ -156,7 +156,30 @@ async def _answer(db: Session, current_user: User, request_id: int, decision: st
         await finish_in_conversation(db, command, "cancelled", e.detail)
         return JSONResponse(status_code=409, content={"detail": e.detail, "code": e.code})
     await permission_events.publish(request, "approved", responded_by_device_id=device_id, decision=out.decision)
+    await _announce_local_step(db, current_user, command, request)
     return {"message": "Permission request resolved", "status": request.status, "request": permission_routing.request_out(request)}
+
+
+async def _announce_local_step(db: Session, user: User, command: Command, request: PermissionRequest) -> None:
+    """Approving in NeuroDesk is not the same as Windows allowing it. When the task also needs the person at the PC
+    (the UAC administrator prompt, or another confirmation only the PC can take), say so now: otherwise the task
+    would look stuck, or look as if approving here had already granted the rights."""
+    text = {
+        "os_elevation": "Approved here. Windows will now show its administrator prompt (UAC) on the PC. Someone at the PC has to accept it; "
+                        "approving here does not give administrator rights, and nothing runs with them until it is accepted. "
+                        "If it is declined or ignored, the task does not run.",
+        "local_confirmation": "Approved here. This step also needs a confirmation on the PC itself; nothing continues until it is given there.",
+    }.get(request.execution_requirement or "")
+    if text is None:
+        return
+    await emit_event(db, command, "waiting_local_confirmation", text)
+    await manager.send_to_device(build_message("task.progress", {"command_id": command.id, "status": "running", "progress": text,
+                                                                 "conversation_id": command.conversation_id}, task_id=str(command.id)), command.device_id)
+    if command.conversation_id:
+        conv = conversation_service.get_owned(db, user.id, command.conversation_id)
+        if conv is not None:
+            msg = conversation_service.add_message(db, conv, "assistant", text, "text", command.id, {"status": "waiting_local_confirmation"})
+            await conversation_service.push_message(db, user.id, msg)
 
 
 @router.get("/audit-log", response_model=list[AuditLogOut])

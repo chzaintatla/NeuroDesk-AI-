@@ -62,6 +62,8 @@ def conversation_out(db: Session, c: Conversation) -> dict:
         "updated_at": iso(c.updated_at),
         "last_message_at": iso(c.last_message_at),
         "is_archived": bool(c.is_archived),
+        # the browser profile this chat automates (chosen with "browser automation"), or null: forms need one
+        "browser_label": c.browser_label if c.browser_install_id else None,
     }
 
 
@@ -297,7 +299,8 @@ def add_result_message(db: Session, command: Command, status: str, output: str, 
         text = clean[:1200] if (refused and clean) else "That did not work. " + (first_line(clean) or "The task failed.")
         kind = "result"
     elif status == "cancelled":
-        text = "Task stopped."
+        # a plain stop says so; a task closed for a reason (expired, cancelled request, blocked) says why
+        text = clean[:600] if clean else "Task stopped."
         kind = "result"
     else:  # denied
         text = "Blocked by your permission settings."

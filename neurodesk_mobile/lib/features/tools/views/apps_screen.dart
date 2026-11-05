@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:neurodesk/core/widgets/approval_card.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -285,6 +286,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with TaskOriginScreen<A
       body: _unpaired
           ? _message(tr('No PC is paired yet. Pair your desktop from the Home screen first.'), icon: Icons.link_off)
           : Column(children: [
+              const PendingApprovalsBanner(surface: 'applications'), // questions for tasks started on this screen
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                 child: SegmentedPill<int>(options: const [(0, 'Installed'), (1, 'Running now')], selected: _tab, onChanged: _setTab),

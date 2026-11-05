@@ -6,6 +6,7 @@ from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from app.api import understanding as understanding_api, form_automation, terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences, support
+from app.core.config import settings
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
 from app.database.migrate import add_missing_columns
@@ -55,8 +56,8 @@ app = FastAPI(title="NeuroDesk AI", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip() and o.strip() != "*"],
+    allow_credentials=False,  # sign-in is a bearer token, never a cookie
     allow_methods=["*"],
     allow_headers=["*"],
 )

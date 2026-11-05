@@ -1,3 +1,4 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -365,7 +366,7 @@ class GradientButton extends StatelessWidget {
     return PressScale(
       child: Opacity(
         opacity: onPressed == null && !loading ? 0.55 : 1,
-        child: Container(
+        child: Shimmer(active: loading, child: Container(
           height: 56,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
@@ -390,7 +391,7 @@ class GradientButton extends StatelessWidget {
               ),
             ),
           ),
-        ),
+        )),
       ),
     );
   }

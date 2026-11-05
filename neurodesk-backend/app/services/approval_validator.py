@@ -34,6 +34,10 @@ DECISIONS = {"allow_once": "allowed_once", "allow_session": "allowed_session", "
 APPROVED = ("allowed_once", "allowed_session", "always_allowed")
 CLOSED = ("denied", "expired", "cancelled", "invalidated") + APPROVED
 
+# A task whose details keep changing after each review is not being reviewed, it is being worn down: after this
+# many versions the task is cancelled instead of asking again.
+MAX_VERSIONS = 3
+
 # Fields of a plan that do not change WHAT is done, only how it is routed or sequenced. Everything else is
 # material: the script, the target, the tool, its arguments, the PC. Changing any of it needs a new approval.
 _NOT_MATERIAL = {"origin", "sequence", "calls", "next_index", "chained_from", "chained_from_allowed",
@@ -130,7 +134,7 @@ async def invalidate_and_reissue(db: Session, req: PermissionRequest, command: C
 
     new = PermissionRequest(
         user_id=req.user_id, command_id=req.command_id, category=req.category, risk_level=req.risk_level, reason=req.reason,
-        expires_at=datetime.utcnow() + permission_service.REQUEST_TTL,
+        expires_at=datetime.utcnow() + permission_service.expiry_for(req.risk_level),
     )
     db.add(new)
     db.commit()
@@ -146,6 +150,21 @@ async def invalidate_and_reissue(db: Session, req: PermissionRequest, command: C
                                               "execution_requirement": new.execution_requirement},
                                              {"reissued": True})
     return new
+
+
+async def _cancel_for_changes(db: Session, req: PermissionRequest, command: Command) -> None:
+    from app.services.dispatch_service import finish_in_conversation  # here: dispatch imports this module's neighbours
+
+    res = db.execute(update(PermissionRequest).where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
+                     .values(status="invalidated", resolved_at=datetime.utcnow()))
+    db.commit()
+    if res.rowcount == 1:
+        db.refresh(req)
+        permission_audit.record(db, req, "invalidated", from_status="pending", to_status="invalidated", detail="too many changes; task cancelled")
+        await permission_events.publish(req, "invalidated", reason="the task changed too many times")
+    command.status = "cancelled"
+    db.commit()
+    await finish_in_conversation(db, command, "cancelled", "This task kept changing after it was shown to you, so it was cancelled and not run.")
 
 
 async def decide(db: Session, user_id: int, request_id: int, decision: str, device_id: Optional[int] = None) -> Outcome:
@@ -194,6 +213,9 @@ async def decide(db: Session, user_id: int, request_id: int, decision: str, devi
             if not _is_latest_version(db, req):
                 raise DecisionError(409, "A newer request replaced this one.", "SUPERSEDED")
             if req.approved_action_hash and req.approved_action_hash != action_fingerprint(plan):
+                if (req.task_version or 1) >= MAX_VERSIONS:
+                    await _cancel_for_changes(db, req, command)
+                    raise DecisionError(409, "This task kept changing after it was shown to you, so it was cancelled. Ask again if you still want it.", "TOO_MANY_CHANGES")
                 new = await invalidate_and_reissue(db, req, command, plan, "the task changed after the request was shown")
                 raise DecisionError(409, "The task changed after it was shown to you, so that approval was not used. A new request was sent for you to review.",
                                     "ACTION_CHANGED", new_request_id=new.id if new else None)

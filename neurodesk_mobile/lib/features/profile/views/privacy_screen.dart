@@ -30,6 +30,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
   bool _saveChats = true;
   bool _learnHabits = true;
   bool? _confirmSystem; // null while loading from the server
+  bool _approvalsElsewhere = false; // show approvals on my other device when the app that started the task is not connected
   bool _hideContent = false;
   bool _pinOn = false;
   String? _busy; // which data action is running
@@ -52,7 +53,12 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
     });
     try {
       final prefs = (await apiClient.get('/preferences')).data;
-      if (mounted) setState(() => _learnHabits = (prefs is Map ? prefs['learn_habits'] : null) != 'off');
+      if (mounted) {
+        setState(() {
+          _learnHabits = (prefs is Map ? prefs['learn_habits'] : null) != 'off';
+          _approvalsElsewhere = (prefs is Map ? prefs['permission_notify_other_devices'] : null) == 'on';
+        });
+      }
     } catch (_) {}
     try {
       final r = await apiClient.get('/permissions/settings');
@@ -229,6 +235,21 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
           description: 'Ask before shutting down, deleting or closing things. Critical actions always ask.',
           value: _confirmSystem ?? true,
           onChanged: _confirmSystem == null ? null : _setConfirmSystem,
+        ),
+        ToggleRow(
+          title: 'Show approvals on my other device',
+          description: 'If the app you started a task in is not connected, also ask on your other NeuroDesk device. Off by default: the request waits for the right app.',
+          value: _approvalsElsewhere,
+          onChanged: (v) async {
+            setState(() => _approvalsElsewhere = v);
+            try {
+              await apiClient.put('/preferences', body: {'key': 'permission_notify_other_devices', 'value': v ? 'on' : 'off'});
+            } catch (e) {
+              if (!mounted) return;
+              setState(() => _approvalsElsewhere = !v);
+              showStatusSnackBar(this.context, errorMessageOf(e), kind: StatusKind.failed);
+            }
+          },
         ),
         ToggleRow(
           title: 'Hide notification content on lock screen',

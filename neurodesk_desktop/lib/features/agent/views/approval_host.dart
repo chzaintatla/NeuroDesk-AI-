@@ -1,105 +1,68 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/animations.dart';
-import '../../../core/network/api_client.dart';
-import '../../../core/theme.dart';
-import '../../../core/i18n.dart';
-import '../viewmodels/approval_provider.dart';
+import 'package:go_router/go_router.dart';
 
-/// Wraps the signed-in app and shows an Allow once / Always allow / Deny dialog whenever the server
-/// asks for approval, from whatever screen the user is on.
-class ApprovalHost extends ConsumerStatefulWidget {
+import '../../../core/i18n.dart';
+import '../../../core/permissions/pending_approvals.dart';
+import '../../../core/theme.dart';
+import '../../../core/widgets/approval_card.dart';
+import '../../chat/viewmodels/chat_viewmodel.dart';
+
+/// The screen a path belongs to, as the server names the places a task can start from.
+String? surfaceOfPath(String path) {
+  if (path.startsWith('/files')) return 'file_manager';
+  if (path.startsWith('/apps')) return 'applications';
+  if (path.startsWith('/browser')) return 'browser_automation';
+  if (path.startsWith('/forms')) return 'form_automation';
+  if (path.startsWith('/terminal')) return 'terminal';
+  if (path.startsWith('/chat')) return 'chat';
+  return null;
+}
+
+/// Approval questions no longer pop up over whatever screen is open. Each one appears on the screen its task was
+/// started from (a card at the top of that screen). Here, anything that is NOT visible on the current screen
+/// is kept reachable: a small badge that opens the list of everything waiting, with a button to open each task.
+class ApprovalHost extends ConsumerWidget {
   final Widget child;
   const ApprovalHost({super.key, required this.child});
 
   @override
-  ConsumerState<ApprovalHost> createState() => _ApprovalHostState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(pendingApprovalsProvider).items;
+    final path = GoRouterState.of(context).uri.path;
+    final here = surfaceOfPath(path);
+    final openChat = ref.watch(chatViewModelProvider.select((s) => s.activeId));
+    // on the chat screen only the open conversation's questions are on screen
+    bool onScreen(PermissionItem i) => i.surface == here && (here != 'chat' || i.conversationId == null || i.conversationId == openChat);
+    final elsewhere = items.where((i) => !onScreen(i)).length;
 
-class _ApprovalHostState extends ConsumerState<ApprovalHost> {
-  bool _dialogOpen = false;
-
-  Future<void> _maybeShow() async {
-    if (_dialogOpen || !mounted) return;
-    final queue = ref.read(approvalQueueProvider);
-    if (queue.isEmpty) return;
-    _dialogOpen = true;
-    final ask = queue.first;
-    final decision = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ApprovalDialog(ask: ask),
-    );
-    _dialogOpen = false;
-    if (decision != null) {
-      final error = await _respond(ask, decision);
-      if (mounted && error != null) showStatusSnackBar(context, error, kind: StatusKind.failed);
-    }
-    ref.read(approvalQueueProvider.notifier).remove(ask.requestId);
-    if (mounted) _maybeShow();
-  }
-
-  /// Returns an error message, or null. "Already resolved" (the phone answered first) is not an error.
-  Future<String?> _respond(PermissionAsk ask, String decision) async {
-    try {
-      final res = await apiClient.post('/permissions/requests/${ask.requestId}/respond', body: {'decision': decision});
-      if (res.statusCode == 200 || res.statusCode == 409) return null;
-      final detail = (jsonDecode(res.body) as Map)['detail'];
-      return detail is String ? detail : 'Could not send your answer';
-    } catch (_) {
-      return 'Could not reach the server to send your answer';
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen<List<PermissionAsk>>(approvalQueueProvider, (_, _) => WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShow()));
-    return widget.child;
-  }
-}
-
-class _ApprovalDialog extends StatelessWidget {
-  final PermissionAsk ask;
-  const _ApprovalDialog({required this.ask});
-
-  @override
-  Widget build(BuildContext context) {
-    final critical = ask.risk == 'critical' || ask.risk == 'high';
-    final color = critical ? AppTheme.errorRed : AppTheme.warningYellow;
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: Row(children: [
-        Icon(critical ? Icons.warning_amber_rounded : Icons.shield_outlined, color: color, size: 28),
-        const SizedBox(width: 12),
-        Expanded(child: Text(tr('Allow this task?'), style: const TextStyle(fontWeight: FontWeight.w800))),
-      ]),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('"${ask.text}"', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, children: [
-          Chip(label: Text(tr(ask.category)), visualDensity: VisualDensity.compact),
-          Chip(
-            label: Text(trf('{risk} risk', {'risk': tr(ask.risk)}), style: TextStyle(color: color, fontWeight: FontWeight.w700)),
-            backgroundColor: color.withValues(alpha: 0.12),
-            visualDensity: VisualDensity.compact,
+    return Stack(children: [
+      child,
+      if (elsewhere > 0)
+        Positioned(
+          right: 20,
+          bottom: 20,
+          child: Material(
+            elevation: 6,
+            color: AppTheme.errorRed,
+            borderRadius: BorderRadius.circular(28),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(28),
+              onTap: () => showPendingApprovalsDialog(context, ref: ref),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.gpp_maybe_outlined, color: Colors.white, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    elsewhere == 1 ? tr('1 approval waiting') : trf('{n} approvals waiting', {'n': '$elsewhere'}),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                  ),
+                ]),
+              ),
+            ),
           ),
-        ]),
-        const SizedBox(height: 8),
-        Text(tr(critical ? 'It will run on this PC as soon as you allow it. Critical tasks are asked about every time.' : 'It will run on this PC as soon as you allow it.'), style: TextStyle(color: AppTheme.textLight)),
-      ]),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, 'deny'), child: Text(tr('Deny'), style: const TextStyle(color: AppTheme.errorRed))),
-        // "always" and "this session" are not offered for critical tasks: the server asks about those every time
-        if (!critical) OutlinedButton(onPressed: () => Navigator.pop(context, 'always_allow'), child: Text(tr('Always allow'))),
-        if (!critical)
-          Tooltip(
-            message: tr('Allow this kind of task for the next 8 hours'),
-            child: OutlinedButton(onPressed: () => Navigator.pop(context, 'allow_session'), child: Text(tr('Allow for this session'))),
-          ),
-        ElevatedButton(onPressed: () => Navigator.pop(context, 'allow_once'), child: Text(tr('Allow once'))),
-      ],
-    );
+        ),
+    ]);
   }
 }

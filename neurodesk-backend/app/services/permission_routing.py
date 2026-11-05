@@ -294,6 +294,25 @@ async def deliver_request(db: Session, req: PermissionRequest, command: Command,
     return "pending_center"
 
 
+def find_duplicate(db: Session, req: PermissionRequest) -> Optional[PermissionRequest]:
+    """An older question that is still open for exactly the same action, asked from the same place (same app, same
+    conversation, same PC). Asking again would give the user two prompts for one decision."""
+    if not req.approved_action_hash:
+        return None
+    q = db.query(PermissionRequest).filter(
+        PermissionRequest.id != req.id, PermissionRequest.user_id == req.user_id, PermissionRequest.status == "pending",
+        PermissionRequest.approved_action_hash == req.approved_action_hash, PermissionRequest.execution_device_id == req.execution_device_id,
+        PermissionRequest.category == req.category,
+    )
+    q = q.filter(PermissionRequest.conversation_id.is_(None) if req.conversation_id is None else PermissionRequest.conversation_id == req.conversation_id)
+    q = q.filter(PermissionRequest.initiating_platform.is_(None) if req.initiating_platform is None else PermissionRequest.initiating_platform == req.initiating_platform)
+    now = datetime.utcnow()
+    for r in q.order_by(PermissionRequest.id).all():
+        if r.expires_at is None or r.expires_at > now:
+            return r
+    return None
+
+
 def record_delivery_status(db: Session, request_id: int, status: str, device_id: Optional[int] = None) -> Optional[PermissionRequest]:
     """A client says it received or displayed the request. Only moves forward, only while pending, and never
     counts as an approval."""

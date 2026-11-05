@@ -1,4 +1,6 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'package:flutter/material.dart';
+import '../../core/widgets/approval_card.dart';
 import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -255,6 +257,7 @@ class _FileManagerScreenState extends ConsumerState<FileManagerScreen> with Task
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const PendingApprovalsBanner(surface: 'file_manager'),
           Text(tr('File Management'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
           const SizedBox(height: 4),
           Text(tr('The drives and folders on this PC. Select items to send them to the chat, zip, copy, move, rename or delete them.'),
@@ -403,7 +406,7 @@ class _FileManagerScreenState extends ConsumerState<FileManagerScreen> with Task
   }
 
   Widget _body() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const SkeletonList();
     if (_error != null) {
       return Center(
         child: Padding(

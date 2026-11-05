@@ -118,7 +118,8 @@ void main() {
           'has_more': false,
           'messages': [serverMsg(1, 'user', 'shut down'), serverMsg(2, 'assistant', 'On it: shut down', type: 'task', commandId: 12, status: 'awaiting_permission', meta: {'command': 'shut down'})],
         };
-    server.routes['GET /permissions/requests/pending'] = (o) => [{'id': 44, 'command_id': 12, 'category': 'system', 'risk_level': 'critical'}];
+    // the open questions come from the database list the pending-approvals screen also uses
+    server.routes['GET /permissions/pending'] = (o) => [{'request_id': 44, 'task_id': 12, 'command_id': 12, 'category': 'system', 'risk_level': 'critical'}];
     await convs.open(5);
     final card = shown().last;
     expect(card.taskStatus, 'Permission Required');

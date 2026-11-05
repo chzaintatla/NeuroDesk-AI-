@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     BREVO_API_KEY: Optional[str] = None
     SMTP_PASSWORD: Optional[str] = None
 
+    # Web origins allowed to call the API from a browser, comma separated. Empty: none (the apps are not browsers).
+    CORS_ORIGINS: str = ""
+
     OTP_EXPIRE_MINUTES: int = 5
     OTP_MAX_ATTEMPTS: int = 5
     OTP_RESEND_COOLDOWN_SECONDS: int = 60

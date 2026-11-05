@@ -227,7 +227,7 @@ class _Sidebar extends StatelessWidget {
       child: AnimatedContainer(
         duration: kAnimFast,
         curve: Curves.easeOut,
-        decoration: BoxDecoration(color: isSelected ? AppTheme.secondaryBlue : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+        decoration: BoxDecoration(color: isSelected ? AppTheme.secondaryBlue : Colors.transparent, borderRadius: BorderRadius.circular(14), border: isSelected ? Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.25)) : null),
         child: Material(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(8),

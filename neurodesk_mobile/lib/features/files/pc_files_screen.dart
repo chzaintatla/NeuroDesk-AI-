@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/approval_card.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -412,6 +413,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
           ],
         ],
         body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const PendingApprovalsBanner(surface: 'file_manager'), // questions for tasks started on this screen
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             child: GlassSearchField(

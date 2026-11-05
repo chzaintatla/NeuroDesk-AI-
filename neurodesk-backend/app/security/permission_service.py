@@ -15,7 +15,22 @@ CATEGORIES = ["files", "applications", "browser", "email", "terminal", "system"]
 VALID_MODES = {"ask_every_time", "always_allow", "deny"}
 # Allow for this session: "always allow" that lapses on its own (ALLOW_SESSION).
 SESSION_LENGTH = timedelta(hours=8)
-REQUEST_TTL = timedelta(minutes=15)  # an approval question not answered by then expires; the task is cancelled
+REQUEST_TTL = timedelta(minutes=15)  # the default: an approval question not answered by then expires; the task is cancelled
+
+# The riskier the action, the less time a question stays open, and the less time an approval stays usable.
+# (A forgotten question about shutting the PC down should not be answerable half an hour later.)
+EXPIRY_BY_RISK = {"safe": timedelta(minutes=30), "sensitive": timedelta(minutes=15), "dangerous": timedelta(minutes=10), "critical": timedelta(minutes=5)}
+# After approval a task may wait for the PC (offline, locked) for up to 10 minutes; a critical one only 5.
+APPROVAL_VALID_FOR = {"critical": timedelta(minutes=5)}
+APPROVAL_VALID_DEFAULT = timedelta(minutes=10)
+
+
+def expiry_for(risk: str) -> timedelta:
+    return EXPIRY_BY_RISK.get((risk or "").lower(), REQUEST_TTL)
+
+
+def approval_valid_for(risk: str) -> timedelta:
+    return APPROVAL_VALID_FOR.get((risk or "").lower(), APPROVAL_VALID_DEFAULT)
 
 # Sensible defaults for a freshly-installed device: file/browser/email/terminal/system
 # access is opt-in (ask), while opening/closing known applications is low-risk.
@@ -211,7 +226,7 @@ def evaluate(db: Session, user_id: int, plan: dict, command: Command) -> dict:
     request = PermissionRequest(
         user_id=user_id, command_id=command.id, category=category, risk_level=risk,
         reason=f"{plan.get('tool', 'general')}.{plan.get('action', 'execute')} on {plan.get('target', '')}",
-        expires_at=datetime.utcnow() + REQUEST_TTL,
+        expires_at=datetime.utcnow() + expiry_for(risk),
     )
     db.add(request)
     log_audit(db, user_id, "permission_check", result="asked", category=category,

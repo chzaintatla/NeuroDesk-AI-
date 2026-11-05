@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/config/agent_key.dart';
 
 /// One recent task, for the dashboard's list.
 class RecentTask {
@@ -72,7 +73,7 @@ class DashboardViewModel extends AsyncNotifier<DashboardStats> {
   Future<DashboardStats> _fetch() async {
     Map<String, dynamic>? local;
     try {
-      final r = await http.get(Uri.parse('http://127.0.0.1:8002/status')).timeout(const Duration(seconds: 3));
+      final r = await http.get(Uri.parse('http://127.0.0.1:8002/status'), headers: AgentKey.headers()).timeout(const Duration(seconds: 3));
       if (r.statusCode == 200) local = jsonDecode(r.body) as Map<String, dynamic>;
     } catch (_) {}
 

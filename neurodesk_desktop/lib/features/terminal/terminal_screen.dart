@@ -1,7 +1,9 @@
 import 'dart:async';
+import '../../core/widgets/approval_card.dart';
 import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'dart:convert';
 import 'dart:io' show SocketException;
+import '../../core/config/agent_key.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +28,7 @@ class TerminalAgent {
 
   Future<Map<String, dynamic>> op(String op, [Map<String, dynamic> args = const {}]) async {
     Future<http.Response> send() => _client
-        .post(Uri.parse(_url), headers: {'Content-Type': 'application/json'}, body: jsonEncode({'op': op, 'args': args}))
+        .post(Uri.parse(_url), headers: AgentKey.headers({'Content-Type': 'application/json'}), body: jsonEncode({'op': op, 'args': args}))
         .timeout(const Duration(minutes: 35));
     http.Response res;
     try {
@@ -272,6 +274,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> with TaskOrigin
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const PendingApprovalsBanner(surface: 'terminal'),
           Text(tr('Terminal'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
           const SizedBox(height: 4),
           Text(tr('Your own PowerShell and Command Prompt sessions, each with its own folder. The same sessions can be used from the chat.'),

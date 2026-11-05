@@ -9,6 +9,7 @@ The state lives in PostgreSQL (FormSession.workflow_status); WebSocket events on
 only move along TRANSITIONS; the approval is a hash of the draft (field values, files, form address and version) and is
 one-time: any change to a field or file invalidates it, and the backend re-checks the hash at submit time.
 """
+import asyncio
 import hashlib
 import ipaddress
 import json
@@ -23,7 +24,7 @@ from urllib.parse import urlparse
 from sqlalchemy.orm import Session
 
 from app.database.models import Attachment, Command, Conversation, FormApproval, FormAttachment, FormField, FormSession, Message, User
-from app.services import form_vault
+from app.services import form_mapper, form_values, form_vault
 from app.websocket.manager import manager
 
 log = logging.getLogger(__name__)
@@ -289,7 +290,9 @@ def _fit_option(f: FormField, v):
         if _norm(o) == _norm(str(v)):
             return o
     hits = [o for o in opts if _norm(str(v)) and _norm(str(v)) in _norm(o)]
-    return hits[0] if len(hits) == 1 else None
+    if len(hits) == 1:
+        return hits[0]
+    return form_values.fuzzy_option(opts, v)  # a close spelling; never a guess between two options
 
 
 # ---------------------------------------------------------------- local validation
@@ -597,6 +600,9 @@ async def _discovered(db, user, s, data):
     applied = _apply(db, s, parsed["values"], "user_message")
     unsupported = [f.label for f in fields if meta_of(f).get("unsupported")]
     saved_note = _use_saved_details(db, user, s, fields)
+    llm_note = await _map_with_model(db, user, s)
+    if llm_note:
+        saved_note = (saved_note + "\n" if saved_note else "") + llm_note
     unsupported = [f.label for f in fields if meta_of(f).get("unsupported")]
     lines = [f"**{s.form_title or 'Form'}** on {s.domain} — {len(fields)} field(s)" + (", multi-page (next page after this one)" if page.get("has_next") and not page.get("has_submit") else "") + "."]
     flags = _load(s.risk_json, [])
@@ -646,6 +652,23 @@ def _use_saved_details(db, user, s, fields) -> str:
     return "\n".join(note)
 
 
+async def _map_with_model(db, user, s) -> str:
+    """For fields still empty after word-for-word matching, let the model choose among the saved details the user allowed.
+    The value written is always the saved one; fields the model is unsure of (< 0.8) are shown in yellow in the review."""
+    saved = [i for i in form_vault.items(db, user) if not i.sensitive and i.allow_auto_use]
+    empty = [f for f in fields_of(db, s) if meta_of(f).get("on_page") and value_of(f) in (None, "", []) and f.field_type != "file"
+             and not is_sensitive(f) and not meta_of(f).get("unsupported") and not meta_of(f).get("disabled")]
+    if not saved or not empty:
+        return ""
+    metas = {f.stable_key: meta_of(f) for f in empty}
+    hits = await asyncio.to_thread(form_mapper.suggest, empty, metas, saved)
+    for f, it, conf in hits:
+        _apply(db, s, {f.stable_key: (it.value, form_mapper.confidence_text(conf))}, "saved_profile")
+    if not hits:
+        return ""
+    return "Matched by meaning from your saved details: " + ", ".join(f.label.rstrip(" *") for f, _, _ in hits) + " (check the yellow ones)."
+
+
 def mode_is_next(s: FormSession) -> bool:
     return (_load(s.page_json, {}) or {}).get("moved_next") is True
 
@@ -662,6 +685,12 @@ def _apply(db, s, values: dict, source: str) -> list:
             v = fit if fit else v
         elif f.field_type in ("checkbox_group", "multiselect"):
             v = [(_fit_option(f, x) or x) for x in (v or [])]
+        else:
+            v, note = form_values.normalize(f.field_type, f.label, meta_of(f), v)
+            if note:
+                m = meta_of(f)
+                m["normalized"] = note
+                f.field_metadata_json = _j(m)
         old = value_of(f)
         f.proposed_value_json = _j(v)
         f.value_source, f.confidence = source, conf
@@ -984,6 +1013,12 @@ async def _navigated(db, user, s, data, purpose):
 
 # ---------------------------------------------------------------- review
 
+def _low_confidence(f: FormField) -> bool:
+    """A filled value the user has not looked at yet and the mapping was not sure of (shown in yellow in the review)."""
+    sc = form_values.score(f.confidence)
+    return sc is not None and sc < form_values.LOW_CONFIDENCE and not f.user_reviewed and value_of(f) not in (None, "", [])
+
+
 def review(db: Session, s: FormSession) -> dict:
     fields = []
     for f in fields_of(db, s):
@@ -991,6 +1026,8 @@ def review(db: Session, s: FormSession) -> dict:
         fields.append({"key": f.stable_key, "label": f.label.rstrip(" *"), "type": f.field_type, "required": bool(f.required),
                        "value": None if is_sensitive(f) else value_of(f), "display": display_value(f),
                        "actual": None if is_sensitive(f) else _load(f.actual_value_json), "source": f.value_source, "confidence": f.confidence,
+                       "confidence_score": form_values.score(f.confidence), "normalized": m.get("normalized"),
+                       "low_confidence": _low_confidence(f),
                        "validation": f.validation_status, "why": m.get("why") or m.get("fill_error"), "options": m.get("options"),
                        "section": m.get("section"), "page": m.get("page", 1), "mismatch": bool(m.get("mismatch")),
                        "reviewed": bool(f.user_reviewed), "changed_since_approval": bool(f.changed_since_approval), "unsupported": m.get("unsupported"),

@@ -21,7 +21,7 @@ from app.services.notify_service import notify
 from app.services import conversation_service, device_state_service
 from app.services.event_service import emit_event, record_event
 from app.security import permission_service
-from app.services import permission_events, permission_routing
+from app.services import permission_events, permission_routing, selection_service
 from app.services.execution_guard import ExecutionBlocked
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
@@ -116,6 +116,16 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
             plan = {}
         from app.services import execution_guard
         blocked = execution_guard.check(db, command, plan)
+        if blocked == "APPROVAL_EXPIRED":
+            # approved, but the PC was away so long that the approval no longer counts: say so, never run it late
+            command.status = "failed"
+            record_event(db, command, "failed", "The approval expired while your PC was away")
+            execution = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
+            if execution:
+                execution.status = "failed"
+                execution.result = "You approved this, but your PC was away for too long, so it did not run. Please send it again."
+                execution.ended_at = now
+            continue
         if blocked:  # e.g. still waiting for approval: it is sent when (and only if) the user approves it
             log.info("Not re-sending command %s: %s", command.id, blocked)
             continue
@@ -204,14 +214,18 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
         command.status = "awaiting_permission"
         db.commit()
         await emit_event(db, command, "permission_requested", "Waiting for your approval")
-        await notify(db, user.id, "Approval needed", f"“{command_text[:80]}” is waiting for your permission.",
-                     kind="permission", device_id=device_id, command_id=command.id)
+        request = verdict["request"]
+        route = permission_routing.prepare(db, request, command, plan, origin, verdict)
+        # the same question, from the same place, is already open: remind about that one instead of asking twice
+        earlier = permission_routing.find_duplicate(db, request)
+        if earlier is not None:
+            await _collapse_duplicate(db, command, request, earlier)
+            return command
+        if selection_service.get_pref(db, user.id, "permission_notifications") != "off":  # the user can turn these off
+            await notify(db, user.id, "Approval needed", f"“{request.request_summary or 'A task'}” is waiting for your permission.",
+                         kind="permission", device_id=device_id, command_id=command.id)
         # show the approval where the task was started (and keep it pending if that app is not connected)
-        route = permission_routing.prepare(db, verdict["request"], command, plan, origin, verdict)
-        await permission_routing.deliver_request(
-            db, verdict["request"], command, plan, route,
-            {},
-        )
+        await permission_routing.deliver_request(db, request, command, plan, route, {})
     else:
         permission_service.log_audit(
             db, user.id, "command_dispatched", result="allowed",
@@ -227,6 +241,27 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
             await finish_in_conversation(db, command, "cancelled", e.detail)
 
     return command
+
+
+async def _collapse_duplicate(db: Session, command: Command, request, earlier) -> None:
+    """A second identical question while the first is still open would only make two prompts for one decision.
+    The new task is closed (it never runs), the first question is shown again, and the chat says so."""
+    from app.services import approval_validator, permission_audit
+
+    approval_validator.close_open_requests(db, command.id, "cancelled", f"duplicate of request {earlier.id}")
+    permission_audit.record(db, request, "duplicate", detail=f"same as request {earlier.id}")
+    command.status = "cancelled"
+    db.commit()
+    await emit_event(db, command, "duplicate_request", "The same request is already waiting for your approval")
+    first = db.query(Command).filter(Command.id == earlier.command_id).first()
+    try:
+        first_plan = json.loads(first.execution_plan or "{}") if first else {}
+    except Exception:
+        first_plan = {}
+    await finish_in_conversation(db, command, "cancelled",
+                                 "That is already waiting for your approval, so I did not ask twice. Answer the request that is open; it is shown again.")
+    if first is not None:
+        await permission_routing.deliver_request(db, earlier, first, first_plan, {}, {"reminder": True})
 
 
 async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:

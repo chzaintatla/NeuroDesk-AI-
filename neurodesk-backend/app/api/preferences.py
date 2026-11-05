@@ -29,8 +29,8 @@ def _valid(db: Session, user: User, key: str, value: Optional[str]) -> None:
         raise HTTPException(status_code=400, detail="Choose chrome, edge, firefox or brave")
     if key == "preferred_device" and not (value.isdigit() and db.query(Device).filter(Device.id == int(value), Device.user_id == user.id).first()):
         raise HTTPException(status_code=400, detail="That PC is not one of yours")
-    if key == "permission_notify_other_devices" and value not in ("on", "off"):
-        raise HTTPException(status_code=400, detail="permission_notify_other_devices is on or off")
+    if key in ("permission_notify_other_devices", "permission_notifications") and value not in ("on", "off"):
+        raise HTTPException(status_code=400, detail=f"{key} is on or off")
     if key == "auto_screenshot" and value not in ("on", "off"):
         raise HTTPException(status_code=400, detail="auto_screenshot is on or off")
     if key == "learn_habits" and value not in ("on", "off"):

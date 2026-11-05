@@ -1,4 +1,6 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/approval_card.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../core/i18n.dart';
@@ -82,6 +84,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             child: Column(
               children: [
                 _header(s, vm, wide),
+                PendingApprovalsBanner(surface: 'chat', conversationId: s.activeId), // only this conversation's questions
                 if (s.error != null)
                   MaterialBanner(
                     backgroundColor: AppTheme.errorRed.withValues(alpha: 0.1),
@@ -90,7 +93,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                 Expanded(
                   child: s.loadingMessages
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const SkeletonList()
                       : s.messages.isEmpty
                       ? _empty()
                       : ListView.builder(controller: _scroll, padding: EdgeInsets.all(responsive.paddingMargin30), itemCount: s.messages.length, itemBuilder: (context, i) => _message(s.messages[i])),
@@ -216,7 +219,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           const SizedBox(height: 8),
           Expanded(
             child: s.loadingList && items.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const SkeletonList()
                 : items.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.all(24),
@@ -612,14 +615,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             icon: Icon(_listening ? Icons.mic : Icons.mic_none, color: _listening ? AppTheme.errorRed : AppTheme.textLight),
             onPressed: _dictate,
           ),
-          Container(
-            decoration: const BoxDecoration(color: AppTheme.primaryBlue, shape: BoxShape.circle),
+          Shimmer(
+            active: s.sending,
+            child: Container(
+            decoration: BoxDecoration(gradient: AppTheme.brandGradient, shape: BoxShape.circle, boxShadow: [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 4))]),
             child: IconButton(
               tooltip: tr('Send'),
               icon: s.sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Icon(Icons.send, color: Colors.white, size: 18),
               onPressed: s.sending ? null : _send,
             ),
-          ),
+          )),
         ],
       ),
     );

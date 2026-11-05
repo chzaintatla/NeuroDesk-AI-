@@ -1,3 +1,4 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -208,7 +209,7 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
                   style: TextStyle(color: AppTheme.textLight)),
               const SizedBox(height: 16),
               if (_error != null) Text(trf('Could not load the details: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
-              if (_events == null && _error == null) const Center(child: CircularProgressIndicator()),
+              if (_events == null && _error == null) const SkeletonList(),
               if (_events != null) ...[
                 Text(tr('Steps'), style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textDark)),
                 const SizedBox(height: 8),

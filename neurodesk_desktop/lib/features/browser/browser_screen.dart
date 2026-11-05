@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'form_screen.dart';
+import '../../core/widgets/approval_card.dart';
 import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'dart:io' show SocketException;
+import '../../core/config/agent_key.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -18,7 +21,7 @@ class BrowserAgent {
 
   Future<Map<String, dynamic>> op(String op, {String? installId, Map<String, dynamic> args = const {}}) async {
     Future<http.Response> send() => _client
-        .post(Uri.parse(_url), headers: {'Content-Type': 'application/json'},
+        .post(Uri.parse(_url), headers: AgentKey.headers({'Content-Type': 'application/json'}),
             body: jsonEncode({'op': op, 'install_id': installId, 'args': args}))
         .timeout(const Duration(minutes: 3));
     http.Response res;
@@ -47,7 +50,10 @@ final browserAgentProvider = Provider<BrowserAgent>((ref) => BrowserAgent(ref.re
 /// screen / close). Each control is its own action; closing a tab never closes the window. The same browser can be
 /// driven from the chat on any device.
 class BrowserScreen extends ConsumerStatefulWidget {
-  const BrowserScreen({super.key});
+  const BrowserScreen({super.key, this.formApi});
+
+  /// The server calls of the "Fill a form" tab (tests give it a fake one).
+  final FormApi? formApi;
 
   @override
   ConsumerState<BrowserScreen> createState() => _BrowserScreenState();
@@ -243,6 +249,8 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> with TaskOriginSc
       ) ??
       false;
 
+  bool _forms = false; // the "Fill a form" tab instead of the browser controls
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -250,12 +258,24 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> with TaskOriginSc
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const PendingApprovalsBanner(surface: 'browser_automation'),
           Text(tr('Browser Automation'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
           const SizedBox(height: 4),
           Text(tr('Choose a browser profile with the NeuroDesk extension, then control it here or from the chat on any device.'),
               style: TextStyle(color: AppTheme.textLight)),
-          const SizedBox(height: 16),
-          if (_installId == null) Expanded(child: _chooser()) else ...[
+          const SizedBox(height: 12),
+          // Browser Automation also fills web forms: same browser profiles, same review-then-approve rule
+          SegmentedButton<bool>(
+            key: const Key('browser_mode'),
+            segments: [
+              ButtonSegment(value: false, icon: const Icon(Icons.language), label: Text(tr('Browser'))),
+              ButtonSegment(value: true, icon: const Icon(Icons.assignment_outlined), label: Text(tr('Fill a form'))),
+            ],
+            selected: {_forms},
+            onSelectionChanged: (v) => setState(() => _forms = v.first),
+          ),
+          const SizedBox(height: 12),
+          if (_forms) Expanded(child: FormScreen(embedded: true, api: widget.formApi)) else if (_installId == null) Expanded(child: _chooser()) else ...[
             _status(),
             const SizedBox(height: 8),
             _toolbar(),

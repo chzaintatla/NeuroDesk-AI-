@@ -1,9 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk_desktop/core/permissions/pending_approvals.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neurodesk_desktop/features/browser/form_screen.dart';
 
 /// The Fill a Form screen against a pretend server: the review lists every field and file, edits go to the server,
 /// and Approve and submit asks first and approves the exact draft shown.
+/// The screen shows approval questions for tasks started from it, so it needs the app's providers. Here the
+/// approvals list is empty and does no network, so these tests stay about the form.
+class _NoApprovals extends PendingApprovals {
+  @override
+  PendingState build() => const PendingState();
+  @override
+  Future<void> refresh() async {}
+}
+
+Widget _host(Widget screen) => ProviderScope(overrides: [pendingApprovalsProvider.overrideWith(_NoApprovals.new)], child: MaterialApp(home: screen));
+
 void main() {
   late List<String> calls;
   late List<Map<String, dynamic>?> bodies;
@@ -42,7 +55,7 @@ void main() {
     canApprove = true;
     needsFinal = false;
     await t.binding.setSurfaceSize(const Size(1300, 900));
-    await t.pumpWidget(MaterialApp(home: FormScreen(api: FormApi(call: fake))));
+    await t.pumpWidget(_host(FormScreen(api: FormApi(call: fake))));
     await t.pumpAndSettle();
   }
 
@@ -117,7 +130,7 @@ void main() {
     calls = [];
     bodies = [];
     await t.binding.setSurfaceSize(const Size(1300, 900));
-    await t.pumpWidget(MaterialApp(home: FormScreen(api: FormApi(call: (m, p, [b]) async {
+    await t.pumpWidget(_host(FormScreen(api: FormApi(call: (m, p, [b]) async {
       calls.add('$m $p');
       if (p == '/form-automation/sessions') return {'_list': []};
       if (p == '/conversations') return {'_list': []};
@@ -138,7 +151,7 @@ void main() {
     ];
     final log = <String>[];
     await t.binding.setSurfaceSize(const Size(1300, 900));
-    await t.pumpWidget(MaterialApp(home: FormScreen(api: FormApi(call: (m, p, [b]) async {
+    await t.pumpWidget(_host(FormScreen(api: FormApi(call: (m, p, [b]) async {
       log.add('$m $p');
       if (p == '/form-automation/sessions') return {'_list': []};
       if (p == '/form-automation/profile' && m == 'GET') return {'_list': items};

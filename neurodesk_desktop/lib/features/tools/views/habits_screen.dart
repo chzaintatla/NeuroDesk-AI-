@@ -1,3 +1,4 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -98,7 +99,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
           const SizedBox(height: 24),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? const SkeletonList()
                 : _error != null
                     ? Center(child: Text(_error!, style: TextStyle(color: AppTheme.textLight)))
                     : _habits.isEmpty

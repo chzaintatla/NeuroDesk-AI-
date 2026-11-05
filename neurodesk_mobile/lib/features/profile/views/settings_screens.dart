@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/network/api_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -210,6 +211,13 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> with 
                         onChanged: (v) async {
                           setState(() => _on[e.key] = v);
                           await NotificationPrefs.set(e.key, v);
+                          if (e.key == 'permission') {
+                            // the server also stops making approval notifications; the question itself still waits in the
+                            // pending approvals list, so turning this off never approves or loses anything
+                            try {
+                              await apiClient.put('/preferences', body: {'key': 'permission_notifications', 'value': v ? 'on' : 'off'});
+                            } catch (_) {}
+                          }
                         },
                       ),
                   ]),

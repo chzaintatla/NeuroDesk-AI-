@@ -12,6 +12,8 @@ caller got here, so no route can run something the user has not allowed:
 
 It never approves anything and never treats a delivered or displayed request as an answer.
 """
+from datetime import datetime
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -29,6 +31,7 @@ _WHY = {
     "EXPIRED": "The approval request expired, so this will not run.",
     "CANCELLED": "The approval request was cancelled, so this will not run.",
     "INVALIDATED": "The approval is out of date because the task changed, so this will not run.",
+    "APPROVAL_EXPIRED": "The approval is too old to use now, so this will not run. Ask again to approve it afresh.",
 }
 
 
@@ -54,6 +57,11 @@ def check(db: Session, command: Command, plan: dict):
     if latest.status in av.APPROVED:
         if latest.approved_action_hash and latest.approved_action_hash != av.action_fingerprint(plan):
             return "ACTION_CHANGED"
+        # an approval is for now, not for ever: a riskier task has a shorter window (a queued shutdown must not
+        # run half an hour later because the PC was off)
+        if latest.resolved_at is not None and latest.category != "external" \
+                and datetime.utcnow() - latest.resolved_at > permission_service.approval_valid_for(latest.risk_level):
+            return "APPROVAL_EXPIRED"
         return None
     return {"pending": "APPROVAL_PENDING", "denied": "DENIED", "expired": "EXPIRED", "cancelled": "CANCELLED",
             "invalidated": "INVALIDATED"}.get(latest.status, "NO_APPROVAL")

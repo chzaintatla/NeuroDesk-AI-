@@ -11,6 +11,7 @@ import 'core/settings/app_settings.dart';
 import 'core/i18n.dart' as i18n;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/config/app_config.dart';
+import 'core/config/agent_key.dart';
 import 'core/routing/app_router.dart';
 import 'features/agent/viewmodels/agent_provider.dart';
 import 'features/agent/services/python_agent_launcher.dart';
@@ -144,7 +145,7 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> with WidgetsBinding
     for (var attempt = 0; attempt < 5; attempt++) {
       try {
         final discoverResp = await http
-            .get(Uri.parse('http://127.0.0.1:8002/system/discover'))
+            .get(Uri.parse('http://127.0.0.1:8002/system/discover'), headers: AgentKey.headers())
             .timeout(const Duration(seconds: 10));
         if (discoverResp.statusCode != 200) return;
 

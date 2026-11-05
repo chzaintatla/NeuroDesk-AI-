@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../../core/permissions/pending_approvals.dart';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -235,8 +236,8 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   Future<void> _attachPendingApprovals() async {
     if (!state.any((m) => m.isTask && m.taskStatus == 'Permission Required')) return;
     try {
-      final r = await apiClient.get('/permissions/requests/pending');
-      final byCommand = {for (final x in (r.data as List)) (x['command_id'] as int): x['id'] as int};
+      final r = await apiClient.get('/permissions/pending'); // from the database, only what is still open
+      final byCommand = {for (final x in (r.data as List)) (x['task_id'] as int): x['request_id'] as int};
       final next = [...state];
       for (var i = 0; i < next.length; i++) {
         final m = next[i];
@@ -742,8 +743,27 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     final t = _timeStr();
     final i = state.indexWhere((m) => m.isTask && (m.taskOutput ?? '').contains('"requestId":$requestId'));
     final commandId = i == -1 ? null : state[i].commandId;
+    final choice = switch (decision) {
+      'deny' => ApprovalChoice.reject,
+      'allow_session' => ApprovalChoice.session,
+      'always_allow' => ApprovalChoice.always,
+      _ => ApprovalChoice.once,
+    };
+    // the server decides whether the answer counts (and says why not); the pending list stays in step
+    final result = await ref.read(pendingApprovalsProvider.notifier).answer(requestId, choice);
+    if (result.code == 'BUSY') return; // a second tap while the first is on its way
+    if (!result.ok) {
+      const finished = {'EXPIRED': 'Cancelled', 'CANCELLED': 'Cancelled', 'TASK_NOT_WAITING': 'Cancelled', 'POLICY_DENIED': 'Cancelled', 'ALREADY_RESOLVED': 'Running'};
+      final status = finished[result.code];
+      if (status != null && commandId != null) {
+        _upsertTask(commandId, text: result.message, status: status, output: '');
+      } else if (result.code == 'ACTION_CHANGED' || result.code == 'INVALIDATED' || result.code == 'SUPERSEDED') {
+        // the changed task comes back as a new card to review
+        addMessage(ChatMessage(text: result.message, isUser: false, timestamp: t));
+      }
+      return; // other failures are shown on the card itself, which keeps its buttons
+    }
     try {
-      await apiClient.post('/permissions/requests/$requestId/respond', body: {'decision': decision});
       if (commandId == null) {
         addMessage(ChatMessage(text: decision == 'deny' ? 'Permission denied.' : 'Permission granted. Executing…', isUser: false, timestamp: t));
       } else if (decision == 'deny') {
@@ -757,7 +777,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
             output: buffered?['output'] ?? '');
       }
     } catch (e) {
-      addMessage(ChatMessage(text: 'Failed to send decision: $e', isUser: false, timestamp: t));
+      addMessage(ChatMessage(text: 'Failed to update the task: $e', isUser: false, timestamp: t));
     }
   }
 

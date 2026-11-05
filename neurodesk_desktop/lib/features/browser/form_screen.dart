@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:go_router/go_router.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/i18n.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/task_origin.dart';
+import '../../core/widgets/approval_card.dart';
 
 /// Talks to the server's form automation endpoints. Replaceable in tests.
 class FormApi {
@@ -37,18 +40,27 @@ class FormApi {
 /// value and file. Approving ties the approval to the exact draft shown; any edit afterwards cancels it. The server
 /// checks the approval again before anything is submitted.
 class FormScreen extends StatefulWidget {
-  const FormScreen({super.key, this.api});
+  const FormScreen({super.key, this.api, this.embedded = false});
   final FormApi? api;
+
+  /// Shown inside Browser Automation (its "Fill a form" tab): no title of its own and no extra padding.
+  final bool embedded;
 
   @override
   State<FormScreen> createState() => _FormScreenState();
 }
 
-class _FormScreenState extends State<FormScreen> {
+class _FormScreenState extends State<FormScreen> with TaskOriginScreen<FormScreen> {
+  @override
+  String get originSurface => 'form_automation';
+  @override
+  String get originRoute => '/forms';
+
   late final FormApi _api = widget.api ?? FormApi();
   List<Map<String, dynamic>> _sessions = [];
   Map<String, dynamic>? _review;
   Map<String, dynamic>? _session;
+  Map<String, dynamic>? _chat; // the newest chat: a form is started in it, with the browser that chat uses
   String? _error;
   bool _busy = false;
   Timer? _poll;
@@ -78,6 +90,11 @@ class _FormScreenState extends State<FormScreen> {
       _error = r['_error'] as String?;
       if (_session == null && _sessions.isNotEmpty) _session = _sessions.first;
     });
+    final c = await _api.get('/conversations');
+    if (mounted) {
+      final chats = (c['_list'] as List?) ?? [];
+      setState(() => _chat = chats.isEmpty ? null : (chats.first as Map).cast<String, dynamic>());
+    }
     if (_session != null) await _loadReview();
   }
 
@@ -118,7 +135,12 @@ class _FormScreenState extends State<FormScreen> {
       setState(() => _error = tr('Open a chat and choose a browser first ("browser automation").'));
       return;
     }
-    final id = (list.first as Map)['id'];
+    final chat = list.first as Map;
+    if (chat.containsKey('browser_label') && chat['browser_label'] == null) {
+      setState(() => _error = tr('Your latest chat has no browser chosen yet. Open the chat, say "browser automation" and pick a profile, then start the form.'));
+      return;
+    }
+    final id = chat['id'];
     await _act(() => _api.post('/form-automation/sessions', {'conversation_id': id, 'url': _url.text.trim(), 'instructions': _instructions.text.trim()}));
     _url.clear();
     _instructions.clear();
@@ -245,6 +267,28 @@ class _FormScreenState extends State<FormScreen> {
     });
   }
 
+  /// Which chat (and browser) a new form will use, or what to do first.
+  Widget _chatLine() {
+    final chat = _chat;
+    if (chat == null) {
+      return Text(tr('Open a chat first; a form is started in it.'), key: const Key('form_chat_line'), style: TextStyle(color: AppTheme.warningYellow));
+    }
+    final browser = chat['browser_label'];
+    if (browser == null) {
+      return Row(key: const Key('form_chat_line'), children: [
+        const Icon(Icons.info_outline, size: 18, color: AppTheme.warningYellow),
+        const SizedBox(width: 8),
+        Expanded(child: Text(tr('Your latest chat has no browser chosen. Say "browser automation" in the chat and pick a profile.'), style: TextStyle(color: AppTheme.textDark))),
+        TextButton(key: const Key('open_chat'), onPressed: () => GoRouter.of(context).go('/chat'), child: Text(tr('Open the chat'))),
+      ]);
+    }
+    return Row(key: const Key('form_chat_line'), children: [
+      const Icon(Icons.check_circle, size: 18, color: AppTheme.successGreen),
+      const SizedBox(width: 8),
+      Expanded(child: Text(trf('Chat "{t}" · Browser: {b}', {'t': '${chat['title'] ?? ''}', 'b': '$browser'}), style: TextStyle(color: AppTheme.textDark), overflow: TextOverflow.ellipsis)),
+    ]);
+  }
+
   Color _color(String? v) => switch (v) { 'valid' => AppTheme.successGreen, 'invalid' => AppTheme.errorRed, 'manual' => AppTheme.warningYellow, _ => AppTheme.textLight };
 
   @override
@@ -254,12 +298,17 @@ class _FormScreenState extends State<FormScreen> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: widget.embedded ? EdgeInsets.zero : const EdgeInsets.all(24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(tr('Fill a Form'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-          const SizedBox(height: 4),
+          const PendingApprovalsBanner(surface: 'form_automation'), // permission questions for tasks started from this screen
+          if (!widget.embedded) ...[
+            Text(tr('Fill a Form'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+            const SizedBox(height: 4),
+          ],
           Text(tr('NeuroDesk fills the form without submitting, shows you everything, and submits only after you approve that exact draft.'), style: TextStyle(color: AppTheme.textLight)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          _chatLine(),
+          const SizedBox(height: 8),
           Row(children: [
             Expanded(flex: 3, child: TextField(key: const Key('form_url'), controller: _url, decoration: InputDecoration(isDense: true, hintText: tr('Form address (https://…)'), prefixIcon: const Icon(Icons.link)))),
             const SizedBox(width: 8),

@@ -75,6 +75,22 @@ Features: about, agent, apps, auth, chat, connection, dashboard, history, memory
 
 **Stack:** Flutter, Riverpod, go_router, qr_flutter (pairing), network_info_plus, encrypt, shared_preferences, http, device_info_plus, web_socket_channel, flutter_svg, google_fonts.
 
+## Security architecture
+
+- **Loopback & Agent Protection**: Local agent runs on 127.0.0.1, refuses all external hosts, blocks browser cross-origin requests (`Origin`/`Sec-Fetch-Site` protection), and requires a per-installation shared secret header (`X-NeuroDesk-Key`) for all execution calls.
+- **Strict CORS Policy**: Backend CORS is restricted via `CORS_ORIGINS` (disallowing wildcard `*` with credentials).
+- **Permission Engine & Guardrails**: Every tool action passes through the 78+ tool registry with tiered risk levels (`safe`, `sensitive`, `dangerous`, `critical`). Destructive operations require one-time, hash-bound user approval with automatic expiry.
+- **Audit Logging**: All permission decisions, deliveries, and tool executions are persistently recorded in the audit trail.
+
+## Roadmap & Next Phases (Phases 9–14)
+
+- **Phase 9 — Accurate Form Filling & Submission**: High-accuracy automated form understanding, typed value normalization (dates, Pakistani phone `+92`, CNIC `xxxxx-xxxxxxx-x`, email/numbers, fuzzy options), human-like DOM events (native setters, `input`/`change`/`blur`), verification, multi-page flows, and hash-bound one-time approval before submission.
+- **Phase 10 — Full Desktop App Control**: Window lifecycle (`window.list`, `window.focus`, `window.minimize`, `window.maximize`, `window.restore`, `window.close`, `window.snap`, `app.kill`), IDE project control (Antigravity, Cursor, VS Code), and relaying tasks to IDE agents (Claude Code CLI / UI automation).
+- **Phase 11 — Browser Automation & Media Control**: Universal interactive page ops, dedicated media controller (`media_ops.js`), site adapters (YouTube keyboard shortcuts, full-screen, skip ad), and "Now Playing" cards streamed back to chat.
+- **Phase 12 — Search Results & Live Remote View**: Search query aggregation as tappable card results (`web.search_results`), WebRTC browser stream to phone (H.264 capture, direct peer-to-peer with STUN/TURN), and remote touch-to-mouse mapping.
+- **Phase 13 — Software Package Manager via Chat**: Automated discovery, system compatibility checks (OS build, arch, disk, admin rights), silent installation via `winget`, hash/Authenticode signature verification, and version management.
+- **Phase 14 — Multilingual Chat**: Language & script detection (Urdu script, Roman Urdu, English, mixed), normalized English comprehension layer, native response generation in user language, and RTL support.
+
 ## Getting started
 
 ### Backend

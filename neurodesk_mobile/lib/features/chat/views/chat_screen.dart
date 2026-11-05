@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:neurodesk/core/widgets/approval_card.dart';
+import 'package:neurodesk/core/permissions/pending_approvals.dart';
 import 'dart:convert';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -345,6 +347,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                 ),
               ),
+              const PendingApprovalsButton(),
               PopupMenuButton<String>(
                 tooltip: tr('Options'),
                 icon: Icon(Icons.more_vert, color: AppTheme.textDark),
@@ -869,13 +872,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     final requestId = data['requestId'] as int? ?? 0;
     final vm = ref.read(chatViewModelProvider.notifier);
+    final pending = ref.watch(pendingApprovalsProvider);
+    final busy = pending.inFlight.contains(requestId);
+    final item = pending.items.where((i) => i.id == requestId).firstOrNull;
+    final critical = item?.critical ?? false; // a critical action is asked about every time
+    final error = pending.errors[requestId];
+    WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(pendingApprovalsProvider.notifier).displayed(requestId));
 
-    return PermissionActions(
-      onAllowOnce: () => vm.respondToPermission(requestId, 'allow_once'),
-      onAlways: () => vm.respondToPermission(requestId, 'always_allow'),
-      onSession: () => vm.respondToPermission(requestId, 'allow_session'),
-      onDeny: () => vm.respondToPermission(requestId, 'deny'),
-    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error, style: const TextStyle(color: Colors.red, fontSize: 13, fontWeight: FontWeight.w600))),
+      PermissionActions(
+        busy: busy,
+        onAllowOnce: () => vm.respondToPermission(requestId, 'allow_once'),
+        onAlways: critical ? null : () => vm.respondToPermission(requestId, 'always_allow'),
+        onSession: critical ? null : () => vm.respondToPermission(requestId, 'allow_session'),
+        onDeny: () => vm.respondToPermission(requestId, 'deny'),
+      ),
+    ]);
   }
 
   Widget _buildConfirmButtons(String taskOutput) {

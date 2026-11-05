@@ -1,3 +1,4 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -90,11 +91,11 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                 TextButton.icon(onPressed: () => openUrl(AppConfig.projectUrl), icon: const Icon(Icons.code, size: 18), label: Text(tr('Project page'))),
                 TextButton.icon(onPressed: () => openUrl('${AppConfig.backendUrl}/docs'), icon: const Icon(Icons.menu_book_outlined, size: 18), label: Text(tr('API documentation'))),
                 TextButton.icon(onPressed: () => openUrl('${AppConfig.projectUrl}/issues'), icon: const Icon(Icons.bug_report_outlined, size: 18), label: Text(tr('Report a problem'))),
-                TextButton.icon(
+                Shimmer(active: _checking, child: TextButton.icon(
                   onPressed: _checking ? null : _check,
                   icon: _checking ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.system_update_alt, size: 18),
                   label: Text(tr('Check for Updates')),
-                ),
+                )),
               ]),
               const SizedBox(height: 16),
               Text('© 2026 NeuroDesk AI', style: TextStyle(fontSize: 12, color: AppTheme.textLight)),

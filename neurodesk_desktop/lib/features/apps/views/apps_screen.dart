@@ -1,4 +1,6 @@
+import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/approval_card.dart';
 import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
@@ -50,6 +52,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const PendingApprovalsBanner(surface: 'applications'),
             // Header
             Row(
               children: [
@@ -104,7 +107,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with SingleTickerProvid
             // Tab content
             Expanded(
               child: appsState.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
+                loading: () => const SkeletonList(),
                 error: (e, _) => Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
