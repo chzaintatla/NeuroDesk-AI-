@@ -127,7 +127,7 @@ class OnboardingScreen extends ConsumerWidget {
           data.title,
           style: TextStyle(
             fontSize: responsive.fontTitle * 0.8,
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w600,
             color: AppTheme.textDark,
           ),
         ),

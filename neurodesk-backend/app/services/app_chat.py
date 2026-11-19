@@ -169,6 +169,10 @@ async def on_result(db: Session, command: Command, plan: dict, status: str, data
     uid = command.user_id
     purpose = plan.get("purpose") or {}
     op = plan.get("op")
+    if purpose.get("kind") == "ui_loop":  # a step of "use <app> to ..." (app/services/ui_loop.py)
+        from app.services import ui_loop
+        await ui_loop.on_result(db, command, plan, status, data)
+        return
     if not data.get("ok"):
         text = str(data.get("error") or "It did not work.")[:500]
         if data.get("code") == "agent_unavailable":
@@ -247,3 +251,60 @@ async def on_result(db: Session, command: Command, plan: dict, status: str, data
         else:
             text = data.get("message") or f"\"{w.get('title')}\" did not change as asked."
         await _result_message(db, uid, command, "completed", text, {"kind": "app_window", "window": w, "verified": bool(data.get("verified"))})
+        return
+    text, kind = _desktop_text(op, plan, data)
+    if text:
+        meta = {"kind": kind, "verified": bool(data.get("verified"))}
+        follow = None
+        if op == "ide_task" and data.get("submitted"):
+            a = plan.get("args") or {}
+            meta = {"kind": "dev_run", "app": a.get("ide"), "folder": a.get("folder"), "since": data.get("since"), "verified": True}
+            follow = {"app": a.get("ide"), "folder": a.get("folder"), "since": data.get("since")}
+            text += " I will check the project's files now and then and tell you what changes."
+        await _result_message(db, uid, command, "completed", text, meta)
+        if follow and command.conversation_id:
+            from app.services import dev_chat
+            dev_chat.schedule_follow_up({"user_id": uid, "device_id": command.device_id, "conv_id": command.conversation_id, **follow, "n": 0, "last": 0, "quiet": 0},
+                                        dev_chat.FOLLOW_UP_FIRST)
+
+
+def _desktop_text(op: str, plan: dict, data: dict) -> tuple:
+    """The chat reply for the Phase 10 desktop and IDE steps (agent/services/desktop_control.py)."""
+    a = plan.get("args") or {}
+    if op == "window_list":
+        wins = data.get("windows") or []
+        lines = [f"**{len(wins)} window(s) open**"] + [f"- {w['title'][:60]} — {w['process']} ({w['state']}){' — in front' if w.get('active') else ''}" for w in wins[:25]]
+        return "\n".join(lines), "windows"
+    if op == "window_op":
+        titles = "; ".join(f"\"{w['title'][:50]}\"" for w in data.get("windows") or [])
+        verb = {"focus": "brought to the front", "minimize": "minimised", "maximize": "maximised", "restore": "restored", "close": "closed"}.get(a.get("action"), "arranged")
+        if str(a.get("action", "")).startswith("snap:"):
+            verb = "snapped " + a["action"].split(":")[1]
+        if data.get("verified"):
+            more = f" ({data['other_windows']} more window(s) of it stay as they were)" if data.get("other_windows") else ""
+            return f"{titles} {verb} (checked){more}.", "app_window"
+        return data.get("message") or f"{titles}: the window did not change as asked.", "app_window"
+    if op == "app_kill":
+        return (f"Ended {data.get('name')} ({len(data.get('ended') or [])} process(es), checked)." if data.get("verified")
+                else "I asked Windows to end it, but a process is still running."), "app_kill"
+    if op == "recent_projects":
+        ps = data.get("projects") or []
+        if not ps:
+            return "No recent projects found in VS Code, Cursor or Antigravity.", "ide_projects"
+        return "**Recent projects**\n" + "\n".join(f"{i + 1}. {p['name']} — {p['ide']} — {p['path']}" for i, p in enumerate(ps[:15])), "ide_projects"
+    if op in ("ide_open", "ide_file"):
+        where = data.get("folder") or data.get("file") or a.get("path")
+        return (f"Opened {where} in {data.get('ide') or a.get('ide')}" + (" (window checked)." if data.get("verified") else ". I could not confirm the window yet.")), "ide_open"
+    if op == "ide_command":
+        return f"Sent {data.get('command', '').replace('_', ' ')} to {data.get('ide')} ({data.get('keys')}).", "ide_command"
+    if op == "ide_task":
+        route = "its chat command" if data.get("route") == "cli" else "its chat panel"
+        return (f"Sent the task to {data.get('ide') or a.get('ide')} through {route}. {data.get('note') or 'NeuroDesk cannot read its progress; ask me to check what changed in the project.'}"), "ide_task"
+    if op == "ui_tree":
+        els = data.get("elements") or []
+        return "**Controls in the window**\n" + "\n".join(f"{e['id']}. [{e['type']}] {e['name'] or '(no name)'}" for e in els[:60]), "ui_tree"
+    if op == "ui_act":
+        return f"Did {data.get('action')} on control {data.get('element')}.", "ui_act"
+    if op == "system_profile":
+        return "**This PC**: " + ", ".join(f"{k}: {v}" for k, v in data.items() if k != "ok" and not isinstance(v, (dict, list)))[:600], "system_profile"
+    return "", ""

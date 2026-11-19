@@ -1,17 +1,13 @@
 import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../chat/viewmodels/chat_viewmodel.dart';
 import '../../../core/animations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme.dart';
 import '../../../core/i18n.dart';
 
 /// "Smart Habits": the commands you use most, learned automatically from tasks that succeeded.
-/// One click runs a habit again.
+/// Shown here for reference only: tasks are started from the phone.
 class HabitsScreen extends StatefulWidget {
   const HabitsScreen({super.key});
 
@@ -23,7 +19,6 @@ class _HabitsScreenState extends State<HabitsScreen> {
   List<Map<String, dynamic>> _habits = [];
   bool _loading = true;
   String? _error;
-  int? _runningIndex;
 
   @override
   void initState() {
@@ -51,26 +46,6 @@ class _HabitsScreenState extends State<HabitsScreen> {
     }
   }
 
-  Future<void> _run(int index) async {
-    final prefs = await SharedPreferences.getInstance();
-    final deviceId = prefs.getInt('device_id');
-    if (!mounted) return;
-    if (deviceId == null) {
-      showStatusSnackBar(context, 'This PC is not registered yet. Open the Connection screen first.', kind: StatusKind.failed);
-      return;
-    }
-    setState(() => _runningIndex = index);
-    try {
-      // sent from the open chat (or a new one), so it is saved there and followed live
-      final chat = ProviderScope.containerOf(context, listen: false).read(chatViewModelProvider.notifier);
-      final habit = _habits[index]['habit'] as String;
-      context.go('/chat');
-      await chat.sendCommand(habit);
-    } finally {
-      if (mounted) setState(() => _runningIndex = null);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -88,7 +63,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(tr('Smart Habits'), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppTheme.textDark)),
+                  Text(tr('Smart Habits'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: AppTheme.textDark)),
                   SizedBox(height: 4),
                   Text(tr('Your most-used commands. NeuroDesk learns them as tasks succeed.'), style: TextStyle(color: AppTheme.textLight)),
                 ]),
@@ -109,7 +84,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                               SizedBox(height: 12),
                               Text(tr('No habits yet'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                               SizedBox(height: 4),
-                              Text(tr('Run a few tasks from the chat. The ones that succeed will show up here.'), style: TextStyle(color: AppTheme.textLight)),
+                              Text(tr('Run a few tasks from your phone. The ones that succeed will show up here.'), style: TextStyle(color: AppTheme.textLight)),
                             ]),
                           )
                         : ListView.separated(
@@ -130,17 +105,10 @@ class _HabitsScreenState extends State<HabitsScreen> {
                                         height: 40,
                                         alignment: Alignment.center,
                                         decoration: BoxDecoration(color: AppTheme.secondaryBlue, borderRadius: BorderRadius.circular(10)),
-                                        child: Text('${h['frequency']}×', style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.primaryBlue)),
+                                        child: Text('${h['frequency']}×', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryBlue)),
                                       ),
                                       const SizedBox(width: 16),
                                       Expanded(child: Text(h['habit'] as String, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
-                                      _runningIndex == i
-                                          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
-                                          : ElevatedButton.icon(
-                                              onPressed: _runningIndex != null ? null : () => _run(i),
-                                              icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                                              label: Text(tr('Run again')),
-                                            ),
                                     ]),
                                   ),
                                 ),

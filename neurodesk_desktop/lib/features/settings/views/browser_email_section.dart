@@ -90,7 +90,7 @@ class _BrowserEmailSectionState extends State<BrowserEmailSection> {
               padding: const EdgeInsets.only(top: 4),
               child: Row(children: [
                 Icon(a['verified'] == true ? Icons.verified_outlined : Icons.help_outline, size: 16,
-                    color: a['verified'] == true ? AppTheme.successGreen : Colors.orange),
+                    color: a['verified'] == true ? AppTheme.successGreen : AppTheme.warningYellow),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -110,7 +110,7 @@ class _BrowserEmailSectionState extends State<BrowserEmailSection> {
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(tr('Browser email'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+      Text(tr('Browser email'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
       const SizedBox(height: 4),
       Text(tr('Let NeuroDesk read and reply to the Gmail accounts already open in your Chrome or Edge profiles, when you ask it to in a chat. '
           'No Google Cloud setup. NeuroDesk never reads your cookies or passwords: the extension only uses what Gmail shows on the page.'),
@@ -126,7 +126,7 @@ class _BrowserEmailSectionState extends State<BrowserEmailSection> {
       Row(children: [
         Text(tr('Pairing code:'), style: TextStyle(color: AppTheme.textDark)),
         const SizedBox(width: 10),
-        SelectableText(_code ?? '—', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 3, color: AppTheme.textDark)),
+        SelectableText(_code ?? '—', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: 3, color: AppTheme.textDark)),
         IconButton(
           tooltip: tr('Copy'),
           icon: const Icon(Icons.copy, size: 18),

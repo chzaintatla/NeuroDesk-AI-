@@ -2,8 +2,9 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Optional
-from openai import BadRequestError, OpenAI
+from openai import BadRequestError, NotFoundError, OpenAI, PermissionDeniedError, RateLimitError
 from app.core.config import settings
 
 _DESTRUCTIVE_PATTERN = re.compile(
@@ -14,6 +15,7 @@ _DESTRUCTIVE_PATTERN = re.compile(
 
 log = logging.getLogger("neurodesk.ai")
 _client = None
+last_error = ""  # why the last llm_json call returned None: "no_key" | "rate_limited" | "timeout" | "error"
 
 
 def _get_groq_client():
@@ -28,30 +30,78 @@ def _get_groq_client():
     return _client
 
 
-def llm_json(messages: list, max_tokens: int = 2048, temperature: float = 0.1) -> Optional[str]:
+RATE_COOLDOWN = 20.0     # seconds a rate-limited model is left alone when Groq does not say how long
+UNAVAILABLE_COOLDOWN = 3600.0  # a model the key cannot use (404 / 403) is not asked again for an hour
+TIMEOUT_COOLDOWN = 8.0   # seconds a model that just timed out is left alone, so the next commands are not each held for a full timeout
+_cool: dict = {}         # model -> time.monotonic() until which it is skipped
+_cool_why: dict = {}
+
+
+def _retry_after(exc) -> float:
+    """How long Groq asked us to wait (its Retry-After header), held to 2..60 seconds; RATE_COOLDOWN when it does not say."""
+    try:
+        return max(2.0, min(60.0, float(exc.response.headers.get("retry-after"))))
+    except Exception:
+        return RATE_COOLDOWN
+
+
+TOTAL_BUDGET = 30.0   # seconds one llm_json call may take in all, across every model it tries (it was unbounded: 25 s x 2 tries x 4 models)
+CALL_TIMEOUT = 20.0   # seconds for one request when the caller gives no timeout of its own
+MIN_CALL = 3.0        # a model is not tried with less than this left
+
+
+def llm_json(messages: list, max_tokens: int = 2048, temperature: float = 0.1, timeout: Optional[float] = None, models: Optional[list] = None,
+             budget: Optional[float] = None) -> Optional[str]:
     """Asks the model for a JSON object and returns its text, or None if it can't answer.
     Retries once when Groq reports it failed to produce valid JSON (gpt-oss does this
-    occasionally); other errors are logged instead of being silently swallowed."""
+    occasionally); other errors are logged instead of being silently swallowed. The whole call, over all models, stays within `budget`
+    seconds (TOTAL_BUDGET by default), and one request within `timeout` (CALL_TIMEOUT by default)."""
+    global last_error
     client = _get_groq_client()
     if not client:
+        last_error = "no_key"
         return None
-    extra = {"reasoning_effort": settings.GROQ_REASONING_EFFORT} if "gpt-oss" in settings.GROQ_MODEL else {}
-    for attempt in (1, 2):
-        try:
-            response = client.chat.completions.create(
-                messages=messages,
-                model=settings.GROQ_MODEL,
-                response_format={"type": "json_object"},
-                max_tokens=max_tokens,
-                temperature=temperature,
-                **extra,
-            )
-            return response.choices[0].message.content
-        except BadRequestError as exc:
-            log.warning("Groq could not produce valid JSON (attempt %d): %s", attempt, str(exc)[:200])
-        except Exception as exc:
-            log.error("Groq request failed: %s: %s", type(exc).__name__, str(exc)[:200])
-            return None
+    last_error = "error"
+    models = models or ([settings.GROQ_MODEL] + [m.strip() for m in (settings.GROQ_FALLBACK_MODELS or "").split(",") if m.strip() and m.strip() != settings.GROQ_MODEL])
+    deadline = time.monotonic() + (budget or TOTAL_BUDGET)
+    for model in models:
+        wait = _cool.get(model, 0) - time.monotonic()
+        if wait > 0:  # this model just said "too many requests" (or timed out): skip it instead of waiting for the same answer again
+            last_error = {"rate_limited": "rate_limited", "unavailable": "error"}.get(_cool_why.get(model), "timeout")
+            continue
+        extra = {"reasoning_effort": settings.GROQ_REASONING_EFFORT} if "gpt-oss" in model else {}
+        for attempt in (1, 2):
+            left = deadline - time.monotonic()
+            if left < MIN_CALL:  # out of time: report why instead of holding the chat any longer
+                last_error = "timeout" if last_error == "error" else last_error
+                return None
+            try:
+                response = client.with_options(timeout=min(timeout or CALL_TIMEOUT, left), max_retries=0).chat.completions.create(
+                    messages=messages,
+                    model=model,
+                    response_format={"type": "json_object"},
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    **extra,
+                )
+                return response.choices[0].message.content
+            except BadRequestError as exc:
+                log.warning("Groq (%s) could not produce valid JSON (attempt %d): %s", model, attempt, str(exc)[:200])
+            except RateLimitError as exc:
+                log.warning("Groq model %s is rate limited, trying the next model: %s", model, str(exc)[:120])
+                last_error = "rate_limited"
+                _cool[model], _cool_why[model] = time.monotonic() + _retry_after(exc), "rate_limited"
+                break
+            except (NotFoundError, PermissionDeniedError) as exc:
+                log.warning("Groq model %s is not available to this key, leaving it out for an hour: %s", model, str(exc)[:120])
+                _cool[model], _cool_why[model] = time.monotonic() + UNAVAILABLE_COOLDOWN, "unavailable"
+                break
+            except Exception as exc:
+                log.error("Groq request failed (%s): %s: %s", model, type(exc).__name__, str(exc)[:200])
+                last_error = "timeout" if "timeout" in type(exc).__name__.lower() or "timed out" in str(exc).lower() else "error"
+                if last_error == "timeout":
+                    _cool[model], _cool_why[model] = time.monotonic() + TIMEOUT_COOLDOWN, "timeout"
+                break
     return None
 
 

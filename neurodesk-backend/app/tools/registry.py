@@ -116,6 +116,11 @@ def _quick(action_id: str, mapper: Callable[[dict, dict], dict]):
 def _plan(tool: str, action: str, target: str, script: str, **extra) -> dict:
     plan = q._plan(tool, action, target, script)
     plan.update(extra)
+    if plan.get("agent_type") == "app_op" and not isinstance(plan.get("args"), dict):
+        # the desktop app forwards plan["args"] to the PC agent; without it the target of the step (which app, which
+        # folder, which position) would be lost on the way
+        skip = {"agent_type", "op", "requires_confirmation", "tool", "action", "target", "steps", "powershell_command"}
+        plan["args"] = {**{k: v for k, v in extra.items() if k not in skip}, "name": target, "path": target, "folder": target}
     return plan
 
 
@@ -556,6 +561,9 @@ def _terminal_run(args, ctx):
     a = {"type": shell, "command": cmd, "timeout": 600, **({"cwd": abs_path(folder, ctx)} if folder else {})}
     plan = {"agent_type": "terminal_op", "tool": "terminal", "action": risk.permission_action, "op": "run_once", "args": a, "target": cmd[:200],
             "purpose": {"kind": "run", "n": None, "risk": risk.level}, "command_risk": risk.level}
+    if args.get("ai_generated"):
+        plan["ask_first"] = True  # a command the AI wrote is never run without the user seeing and approving it
+        plan["ai_generated"] = True
     if risk.confirm_in_chat:
         plan["ask_first"] = True  # high / critical: always asked, whatever the permission mode
     return f"Run in {shell}: {cmd[:80]}", plan
@@ -567,34 +575,128 @@ def _pkg_name(args, ctx):
 
 
 
+def _app_op(tool: str, action: str, label: str, op: str, args: dict, **extra) -> dict:
+    """A step the PC agent runs through POST /apps/op (agent/services/desktop_control.py): nothing is run as a script."""
+    return _plan(tool, action, label, "", agent_type="app_op", op=op, args=args, **extra)
+
+
+def _window_op(action: str, verb: str, risk_note: str = ""):
+    def build(args, ctx):
+        label = _app_name(args)
+        a = {"name": label, "action": action}
+        if _s(args, "all") in ("true", "1", "yes"):
+            a["all"] = True
+        return f"{verb} {label}", _app_op("window", action, label, "window_op", a)
+    return build
+
+
 def _window_snap(args, ctx):
     label = _app_name(args)
-    pos = _s(args, "position") or "left"
-    script = (
-        q._FOCUS + f"$label = {q._ps_str(label)}; " + _FIND_WIN
-        + "if (-not $ws) { throw ($label + ' is not open.') }; "
-        f"$h = $ws[0].MainWindowHandle; "
-        + f"'Snapped ' + $label + ' to {pos}.'"
-    )
-    return f"Snap {label} to {pos}", _plan("window", "snap", label, script, agent_type="app_op", op="window_snap", position=pos)
+    pos = (_s(args, "position") or "left").lower()
+    if pos not in ("left", "right", "top", "bottom", "maximize", "restore"):
+        raise ToolError("INVALID_ARGUMENTS", "position must be left, right, top, bottom, maximize or restore.")
+    action = pos if pos in ("maximize", "restore") else f"snap:{pos}"
+    return f"Snap {label} to {pos}", _app_op("window", "snap", label, "window_op", {"name": label, "action": action})
+
+
+def _app_scan(args, ctx):
+    label = _app_name(args)
+    return f"Scan the controls of {label}", _app_op("application", "scan", label, "app_scan", {"name": label})
+
+
+def _app_click(args, ctx):
+    label = _app_name(args)
+    control = _need(args, "control", "button or menu item", 80)
+    return f"Click '{control}' in {label}", _app_op("application", "click", label, "app_click", {"name": label, "control": control})
+
+
+def _app_prompt(args, ctx):
+    label = _app_name(args)
+    text = _need(args, "text", "prompt to send", 8000)
+    send = str(args.get("send", "true")).lower() not in ("false", "0", "no")
+    return f"Send a prompt to {label}: {text[:60]}", _app_op("application", "prompt", label, "app_prompt", {"name": label, "text": text, "send": send})
+
+
+def _app_type(args, ctx):
+    label = _app_name(args)
+    text = _need(args, "text", "text to type", 500)
+    enter = str(args.get("enter", "true")).lower() not in ("false", "0", "no")
+    # Calculator: the "=" key gives the answer, Enter works too; the agent reads the display back
+    script = f"# typed into {label}"
+    return (f"Type into {label}: {text[:60]}",
+            _plan("application", "type", label, script, agent_type="app_op", op="app_keys",
+                  args={"name": label, "text": text, "enter": enter}))
 
 
 def _app_kill(args, ctx):
     label = _app_name(args)
-    script = (
-        f"$label = {q._ps_str(label)}; "
-        + "Stop-Process -Name ($label -replace ' ', '') -Force -ErrorAction SilentlyContinue; "
-        + f"'Terminated ' + $label + '.'"
-    )
-    return f"Kill {label}", _plan("application", "kill", label, script, agent_type="app_op", op="app_kill", requires_confirmation=True)
+    return f"End {label} (force quit)", _app_op("application", "kill", label, "app_kill", {"name": label}, requires_confirmation=True)
 
 
-def _ide_open(ide: str):
+def _ide_name(args) -> str:
+    ide = (_s(args, "ide") or "").lower().replace(" ", "").replace("-", "")
+    if ide in ("code", "vscode", "visualstudiocode"):
+        return "vscode"
+    if ide in ("cursor", "antigravity"):
+        return ide
+    raise ToolError("INVALID_ARGUMENTS", "ide must be vscode, cursor or antigravity.")
+
+
+def _ide_open(ide: str = ""):
     def build(args, ctx):
+        name = ide or _ide_name(args)
         path = abs_path(_need(args, "path", "folder to open"), ctx)
-        script = f"& {ide} {q._ps_str(path)}"
-        return f"Open {path} in {ide.capitalize()}", _plan("ide", "open", path, script, agent_type="app_op", op="ide_open", ide=ide)
+        return f"Open {path} in {name}", _app_op("ide", "open", path, "ide_open", {"ide": name, "path": path})
     return build
+
+
+def _ide_file(args, ctx):
+    name = _ide_name(args)
+    path = abs_path(_need(args, "path", "file to open"), ctx)
+    a = {"ide": name, "path": path}
+    if _s(args, "line").isdigit():
+        a["line"] = int(_s(args, "line"))
+    return f"Open {_leaf(path)} in {name}", _app_op("ide", "open_file", path, "ide_file", a)
+
+
+_IDE_COMMANDS = ("new_terminal", "save_all", "close_folder", "command_palette", "quick_open", "toggle_chat", "toggle_composer")
+
+
+def _ide_command(command: str = ""):
+    def build(args, ctx):
+        name = _ide_name(args)
+        cmd = command or _s(args, "command")
+        if cmd not in _IDE_COMMANDS:
+            raise ToolError("INVALID_ARGUMENTS", "command must be one of: " + ", ".join(_IDE_COMMANDS) + ".")
+        a = {"ide": name, "command": cmd}
+        if _s(args, "folder"):
+            a["folder"] = abs_path(_s(args, "folder"), ctx)
+        return f"{cmd.replace('_', ' ').capitalize()} in {name}", _app_op("ide", cmd, name, "ide_command", a)
+    return build
+
+
+def _ide_task(args, ctx):
+    name = _ide_name(args)
+    prompt = _need(args, "task", "task for the IDE's agent", 4000)
+    folder = abs_path(_need(args, "folder", "project folder"), ctx)
+    return f"Send a task to {name}'s agent in {_leaf(folder)}", _app_op("ide", "send_task", folder, "ide_task", {"ide": name, "folder": folder, "prompt": prompt})
+
+
+def _ui_tree(args, ctx):
+    hwnd = _int_arg(args, "hwnd", "window handle (from window.list)")
+    return "Read the controls of a window", _app_op("window", "ui_tree", str(hwnd), "ui_tree", {"hwnd": hwnd})
+
+
+def _ui_act(args, ctx):
+    hwnd = _int_arg(args, "hwnd", "window handle (from window.list)")
+    element = _int_arg(args, "element", "element number (from app.ui_tree)")
+    act = (_s(args, "action") or "click").lower()
+    if act not in ("click", "type", "focus"):
+        raise ToolError("INVALID_ARGUMENTS", "action must be click, type or focus.")
+    a = {"hwnd": hwnd, "element": element, "action": act}
+    if act == "type":
+        a["text"] = _need(args, "text", "text to type", 2000)
+    return f"{act.capitalize()} control {element} in the window", _app_op("window", f"ui_{act}", str(hwnd), "ui_act", a)
 
 
 def _search_results_builder(args, ctx):
@@ -611,33 +713,49 @@ def _page_action_builder(args, ctx):
     return f"Page {act} {target}", _plan("browser", act, target, "", agent_type="browser_op", op=op, text=target, ref=target, level=target, query=target)
 
 
-def _software_install(args, ctx):
-    name = _need(args, "name", "package to install")
-    script = f"winget install --id {q._ps_str(name)} --silent --accept-package-agreements --accept-source-agreements"
-    return f"Install {name}", _plan("software", "install", name, script, agent_type="terminal_op", requires_confirmation=True)
+def _software_chat_only(verb: str):
+    def build(args, ctx):
+        name = _need(args, "name", f"package to {verb}")
+        # a package name is not a winget id: installing needs the search / choose / confirm steps of the chat
+        raise ToolError("SELECTION_REQUIRED", f"To {verb} {name} NeuroDesk must find the exact package and ask you to confirm. Say \"{verb} {name}\" in the chat.")
+    return build
 
 
-def _software_uninstall(args, ctx):
-    name = _need(args, "name", "package to uninstall")
-    script = f"winget uninstall --id {q._ps_str(name)} --silent"
-    return f"Uninstall {name}", _plan("software", "uninstall", name, script, agent_type="terminal_op", requires_confirmation=True)
-
-
-def _software_update(args, ctx):
-    name = _need(args, "name", "package to update")
-    script = f"winget upgrade --id {q._ps_str(name)} --silent"
-    return f"Update {name}", _plan("software", "update", name, script, agent_type="terminal_op")
+_software_install = _software_chat_only("install")
+_software_uninstall = _software_chat_only("uninstall")
+_software_update = _software_chat_only("update")
 
 _T = [
     # full desktop app & window control (Phase 10)
-    Tool("window.list", "List all top-level windows on the PC.", {}, "safe", lambda a, c: ("List open windows", _plan("window", "list", "", "", agent_type="app_op", op="window_list"))),
-    Tool("window.restore", "Restore an app's window to normal size.", {"name": "*app name"}, "safe", _window(9, "Restore")),
-    Tool("window.close", "Close an app window politely.", {"name": "*app name"}, "sensitive", _app_close),
+    Tool("window.list", "List all open windows with title, process, state and handle.", {}, "safe", lambda a, c: ("List open windows", _app_op("window", "list", "", "window_list", {}))),
+    Tool("window.focus", "Bring an app's window to the front.", {"name": "*app name"}, "safe", _window_op("focus", "Bring to the front")),
+    Tool("window.minimize", "Minimise an app's window.", {"name": "*app name"}, "safe", _window_op("minimize", "Minimise")),
+    Tool("window.maximize", "Maximise an app's window.", {"name": "*app name"}, "safe", _window_op("maximize", "Maximise")),
+    Tool("window.restore", "Restore an app's window to normal size.", {"name": "*app name"}, "safe", _window_op("restore", "Restore")),
+    Tool("window.close", "Close an app's window politely (it may ask to save; unsaved work is never discarded).", {"name": "*app name"}, "sensitive", _window_op("close", "Close")),
     Tool("window.snap", "Snap an app window to left, right, top, bottom, or maximize.", {"name": "*app name", "position": "*left|right|top|bottom|maximize"}, "safe", _window_snap),
-    Tool("app.kill", "Terminate an application process immediately (destructive).", {"name": "*app name"}, "dangerous", _app_kill),
-    Tool("cursor.open", "Open a folder or file in Cursor.", {"path": "*full path"}, "safe", _ide_open("cursor")),
+    Tool("app.scan", "Read an open app's controls (buttons, menus, fields) and save them as a profile for that app.", {"name": "*app name"}, "safe", _app_scan),
+    Tool("app.click", "Click a button, menu item, tab or list entry by its visible name in an open app (pick a project, New chat, account menu, Log out).",
+         {"name": "*app name", "control": "*visible name of the control"}, "sensitive", _app_click),
+    Tool("app.send_prompt", "Type a prompt into an AI app's chat box (Claude, Codex, ChatGPT, Antigravity) and send it. Other apps' text boxes: app.type.",
+         {"name": "*app name", "text": "*the prompt", "send": "press Enter after pasting (default true)"}, "sensitive", _app_prompt),
+    Tool("app.type", "Type text or a calculation into an open app's window (e.g. a sum into Calculator, text into Notepad). Brings the app to the front first; Calculator's answer is read back.",
+         {"name": "*app name, e.g. Calculator", "text": "*text to type, e.g. 10+2*5/8+2+5", "enter": "press Enter after typing (default true)"}, "sensitive", _app_type),
+    Tool("app.kill","Force-end an application's processes (unsaved work is lost). Always asks first.", {"name": "*app name"}, "dangerous", _app_kill),
+    Tool("ide.open", "Open a project folder in VS Code, Cursor or Antigravity.", {"ide": "*vscode|cursor|antigravity", "path": "*full folder path"}, "safe", _ide_open()),
+    Tool("cursor.open", "Open a folder in Cursor.", {"path": "*full path"}, "safe", _ide_open("cursor")),
     Tool("antigravity.open", "Open a folder in Antigravity IDE.", {"path": "*full path"}, "safe", _ide_open("antigravity")),
-    Tool("ide.recent_projects", "List recently opened projects across VS Code, Cursor, and Antigravity.", {}, "safe", lambda a, c: ("List recent IDE projects", _plan("ide", "recent_projects", "", "", agent_type="app_op", op="recent_projects"))),
+    Tool("ide.open_file", "Open a file (optionally at a line) in an IDE.", {"ide": "*vscode|cursor|antigravity", "path": "*full file path", "line": "line number"}, "safe", _ide_file),
+    Tool("ide.recent_projects", "List recently opened projects across VS Code, Cursor, and Antigravity.", {"ide": "vscode|cursor|antigravity"}, "safe",
+         lambda a, c: ("List recent IDE projects", _app_op("ide", "recent_projects", "", "recent_projects", {"ide": _ide_name(a)} if _s(a, "ide") else {}))),
+    Tool("ide.new_terminal", "Open a new terminal in an IDE.", {"ide": "*vscode|cursor|antigravity", "folder": "project folder, to pick its window"}, "sensitive", _ide_command("new_terminal")),
+    Tool("ide.save_all", "Save all files in an IDE.", {"ide": "*vscode|cursor|antigravity", "folder": "project folder, to pick its window"}, "sensitive", _ide_command("save_all")),
+    Tool("ide.close_folder", "Close the open project folder in an IDE.", {"ide": "*vscode|cursor|antigravity", "folder": "project folder, to pick its window"}, "sensitive", _ide_command("close_folder")),
+    Tool("ide.send_task", "Type a task into an IDE's AI agent (Antigravity chat command, or Cursor / VS Code chat panel) so it carries the task out in the project. For Claude Code use claude.open.",
+         {"ide": "*vscode|cursor|antigravity", "folder": "*project folder", "task": "*what the agent should do"}, "sensitive", _ide_task),
+    Tool("app.ui_tree", "Read a window's buttons, fields and menus as a numbered list (for apps without a dedicated tool).", {"hwnd": "*window handle from window.list"}, "safe", _ui_tree),
+    Tool("app.ui_act", "Click, type into or focus one numbered control from app.ui_tree. Never types into password boxes.",
+         {"hwnd": "*window handle", "element": "*control number", "action": "click|type|focus", "text": "text, for type"}, "sensitive", _ui_act),
     # browser & media control (Phase 11)
     Tool("browser.media_control", "Control media playback in the browser (play, pause, mute, seek, volume, speed, fullscreen, next, skip_ad).", {"action": "*media action", "value": "optional parameter"}, "safe", _bop("media_ops", lambda a: {"action": a.get("action", "play"), "value": a.get("value")}, lambda a: f"Media {a['action']}"), needs_browser=True),
     Tool("browser.page_action", "Interact with the web page by clicking text, hovering, zooming, or finding text.", {"action": "*click_text|hover|zoom|find_on_page", "target": "*text or element ref or zoom level"}, "safe", _page_action_builder, needs_browser=True),
@@ -653,9 +771,6 @@ _T = [
          {"name": "*app name, e.g. Visual Studio Code, Chrome, Notepad, Spotify"}, "safe", _quick("app_open", lambda a, c: {"name": _app_name(a)})),
     Tool("app.close", "Close an app politely (it may ask to save).", {"name": "*app name"}, "sensitive", _app_close),
     Tool("app.list", "List the apps that have open windows.", {}, "safe", _sys("apps_running")),
-    Tool("window.focus", "Bring an open app's window to the front.", {"name": "*app name"}, "safe", _window(9, "Brought to the front")),
-    Tool("window.minimize", "Minimise an app's window.", {"name": "*app name"}, "safe", _window(6, "Minimised")),
-    Tool("window.maximize", "Maximise an app's window.", {"name": "*app name"}, "safe", _window(3, "Maximised")),
     # VS Code
     Tool("vscode.open", "Open a folder or file in VS Code. A full path is used exactly; a bare name is searched for.",
          {"path": "*full path, or a folder/file name", "root": "folder to look in first"}, "safe",
@@ -726,8 +841,11 @@ _T = [
          _top("discover", "list", lambda a, c: {}, lambda a: "Find the terminals on this PC", "discover")),
     Tool("terminal.list_sessions", "List NeuroDesk's open terminal sessions on the PC.", {}, "safe",
          _top("list", "list", lambda a, c: {}, lambda a: "Show the terminal sessions", "list")),
-    Tool("terminal.run", "Run one command in a fresh PowerShell / PowerShell 7 / cmd process and return its real output and exit code. "
-                         "Risk is judged from the command; high-risk commands are always confirmed first; security-weakening ones are refused.",
+    Tool("terminal.run", "GENERAL TOOL for any task on the PC that no other tool covers (wallpaper, volume, brightness, Bluetooth, Wi-Fi, dark mode, "
+                         "Recycle Bin, temp files, disk cleanup, processes, network info, downloads, restore points, startup apps, power plan, "
+                         "any Windows setting): write the Windows PowerShell 5.1 command yourself. Runs in a fresh PowerShell / PowerShell 7 / cmd "
+                         "process and returns its real output and exit code. The user always sees the command and approves it first; "
+                         "high-risk commands are confirmed with the reason; security-weakening ones are refused.",
          {"command": "*the command", "shell": "powershell|pwsh|cmd", "folder": "folder to run it in"}, "sensitive", _terminal_run),
     Tool("system.get_installed_software", "List the apps installed on the PC (Start menu and installed programs).", {}, "safe",
          lambda a, c: ("Find the apps installed on this PC", {"agent_type": "app_op", "tool": "application", "action": "list", "op": "installed", "args": {},
@@ -736,6 +854,10 @@ _T = [
          {"name": "*software name"}, "safe", _top("sw_find", "read", _pkg_name, lambda a: f"Find {a['name']} in the Windows Package Manager", "sw_find")),
     Tool("software.check_installed", "Check whether software is installed (winget's installed list and the PC's app list).",
          {"name": "*software name"}, "safe", _top("sw_check", "read", _pkg_name, lambda a: f"Check whether {a['name']} is installed", "sw_check")),
+    Tool("software.version", "Which version of a program is installed (and whether a newer one is available).",
+         {"name": "*software name"}, "safe", _top("sw_version", "read", _pkg_name, lambda a: f"Which version of {a['name']} is installed", "sw_version")),
+    Tool("software.check_updates", "List the programs that have a newer version available (winget).", {}, "safe",
+         _top("sw_upgradable", "read", lambda a, c: {}, lambda a: "See which apps have updates", "sw_upgradable")),
     Tool("windows_service.get_status", "Show a Windows service's state and start mode.", {"name": "*service name"}, "safe",
          _top("svc_status", "read", lambda a, c: {"name": _need(a, "name", "service name", 80)}, lambda a: f"Check the {a['name']} service", "svc_status")),
     # browser

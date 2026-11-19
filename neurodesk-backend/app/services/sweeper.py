@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, timedelta
 
 from app.database.db import SessionLocal
-from app.database.models import Command, PermissionRequest
+from app.database.models import Command, PermissionRequest, User
 from app.services.dispatch_service import finish_in_conversation
 from app.services.event_service import emit_event
 from app.services import permission_audit, permission_events
@@ -53,14 +53,45 @@ async def time_out_tasks(db, now: datetime) -> list:
     return [c.id for c in stuck]
 
 
+FORM_STEP_TIMEOUT = timedelta(seconds=120)  # a form step (open, read, fill) the browser never answered
+_FORM_WORKING = ("OPENING_FORM", "DISCOVERING_FIELDS", "FILLING_FORM", "VALIDATING_FORM")
+
+
+async def time_out_form_steps(db, now: datetime) -> list:
+    """A form waiting on the browser for two minutes is not "processing": say what is wrong and let the user retry."""
+    from app.database.models import FormSession
+    from app.services import form_service
+
+    done = []
+    for s in db.query(FormSession).filter(FormSession.workflow_status.in_(_FORM_WORKING)).all():
+        step = (db.query(Command).filter(Command.conversation_id == s.conversation_id, Command.execution_plan.like(f'%"form_session": {s.id},%'))
+                .order_by(Command.id.desc()).first())
+        if step is None or step.status in ("completed", "failed", "cancelled", "denied") or step.created_at is None or step.created_at > now - FORM_STEP_TIMEOUT:
+            continue
+        offline = step.status == "waiting_for_device"
+        step.status = "failed"
+        db.commit()
+        user = db.query(User).filter(User.id == s.user_id).first()
+        await form_service.set_status(db, s, "BLOCKED", "The browser did not answer.")
+        why = ("Your PC is not connected to NeuroDesk right now. Start the NeuroDesk desktop app on it (it starts the agent)" if offline else
+               "Check that the NeuroDesk app is running on the PC")
+        await form_service._say(db, user, s, f"The browser has not answered for 2 minutes, so I stopped. {why}, and that the browser profile you chose is open "
+                                             "with the NeuroDesk extension connected. Then say **retry**.")
+        done.append(s.id)
+    return done
+
+
 async def sweep_once() -> None:
     db = SessionLocal()
     try:
         now = datetime.utcnow()
         await expire_requests(db, now)
         await time_out_tasks(db, now)
+        await time_out_form_steps(db, now)
         from app.api.files import purge_old  # here: files is an API module
         purge_old(db=db)
+        from app.services import signaling_service
+        signaling_service.sweep_expired_sessions(db)  # remote views nobody used for 15 minutes
     finally:
         db.close()
 

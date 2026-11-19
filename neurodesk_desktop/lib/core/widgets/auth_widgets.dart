@@ -14,23 +14,23 @@ class AuthDarkMode extends Notifier<bool> {
 
 final authDarkModeProvider = NotifierProvider<AuthDarkMode, bool>(AuthDarkMode.new);
 
-const kPurple = Color(0xFF6D4AFF);
-const kPurpleDeep = Color(0xFF5636E8);
+const kPurple = Color(0xFF7C5CFC);
+const kPurpleDeep = Color(0xFF6A4AF0);
 
 class AuthPalette {
   final bool dark;
   const AuthPalette(this.dark);
 
-  Color get title => dark ? Colors.white : const Color(0xFF0F172A);
-  Color get body => dark ? const Color(0xFFA9B1D6) : const Color(0xFF64748B);
-  Color get label => dark ? const Color(0xFFE5E9FF) : const Color(0xFF111827);
-  Color get fieldFill => dark ? const Color(0xFF151B3F) : Colors.white;
-  Color get fieldBorder => dark ? const Color(0xFF2B3466) : const Color(0xFFE2E8F0);
-  Color get hint => dark ? const Color(0xFF7983B3) : const Color(0xFF94A3B8);
-  Color get icon => dark ? const Color(0xFFB7BEE6) : const Color(0xFF475569);
-  Color get card => dark ? const Color(0xFF111736) : Colors.white;
-  Color get softCard => dark ? const Color(0xFF1A2150) : const Color(0xFFF1F3FF);
-  Color get accent => dark ? const Color(0xFF9D8CFF) : kPurple;
+  Color get title => dark ? const Color(0xFFE8EBF3) : const Color(0xFF171B2C);
+  Color get body => dark ? const Color(0xFF8E97AA) : const Color(0xFF737B8C);
+  Color get label => dark ? const Color(0xFFE8EBF3) : const Color(0xFF171B2C);
+  Color get fieldFill => dark ? const Color(0xFF202A3A) : Colors.white;
+  Color get fieldBorder => dark ? const Color(0xFF263044) : const Color(0xFFE1E5EE);
+  Color get hint => dark ? const Color(0xFF6B7488) : const Color(0xFF9AA1B0);
+  Color get icon => dark ? const Color(0xFF8E97AA) : const Color(0xFF737B8C);
+  Color get card => dark ? const Color(0xFF171E2D) : Colors.white;
+  Color get softCard => dark ? const Color(0xFF202A3A) : const Color(0xFFEEF1F7);
+  Color get accent => dark ? const Color(0xFF8B6DFF) : kPurple;
   Color get ok => const Color(0xFF22C55E);
 }
 
@@ -62,7 +62,7 @@ class AuthShell extends ConsumerWidget {
     final p = AuthPalette(dark);
 
     return Scaffold(
-      backgroundColor: dark ? const Color(0xFF0A0F2C) : const Color(0xFFF8F8FF),
+      backgroundColor: dark ? const Color(0xFF101522) : const Color(0xFFF7F8FC),
       body: LayoutBuilder(builder: (context, c) {
         final h = c.maxHeight, w = c.maxWidth;
         final imgW = h * artAspect;
@@ -120,8 +120,9 @@ class AuthShell extends ConsumerWidget {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: p.card,
-                        borderRadius: BorderRadius.circular(32),
-                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.4 : 0.08), blurRadius: 40)],
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: p.fieldBorder),
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.3 : 0.06), blurRadius: 24, offset: const Offset(0, 8))],
                       ),
                       child: content,
                     ),
@@ -134,7 +135,7 @@ class AuthShell extends ConsumerWidget {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: p.card.withValues(alpha: 0.96),
-                        borderRadius: BorderRadius.circular(24),
+                        borderRadius: BorderRadius.circular(16),
                       ),
                       child: content,
                     ),
@@ -198,10 +199,10 @@ class _PaneBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = dark
-        ? const [Color(0xFF0A0F2C), Color(0xFF141A45)]
+        ? const [Color(0xFF101522), Color(0xFF131A28)]
         : lavender
-            ? const [Color(0xFFC3BCFF), Color(0xFFE9E6FF), Color(0xFFD4CEFF)]
-            : const [Color(0xFFFAFAFF), Color(0xFFF1EFFF)];
+            ? const [Color(0xFFEEF1F7), Color(0xFFF7F8FC)]
+            : const [Color(0xFFF7F8FC), Color(0xFFF2F4FA)];
     return DecoratedBox(
       decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors)),
       child: CustomPaint(painter: _SoftWaves(dark)),
@@ -215,8 +216,8 @@ class _SoftWaves extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final c1 = (dark ? const Color(0xFF6D4AFF) : const Color(0xFFB7A9FF)).withValues(alpha: dark ? 0.14 : 0.22);
-    final c2 = (dark ? const Color(0xFF3B82F6) : const Color(0xFFBFD4FF)).withValues(alpha: dark ? 0.10 : 0.28);
+    final c1 = const Color(0xFF7C5CFC).withValues(alpha: dark ? 0.10 : 0.08);
+    final c2 = const Color(0xFF36C5F0).withValues(alpha: dark ? 0.06 : 0.06);
     canvas.drawCircle(Offset(size.width * 1.02, size.height * 0.05), size.shortestSide * 0.55,
         Paint()..shader = RadialGradient(colors: [c1, c1.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: Offset(size.width * 1.02, size.height * 0.05), radius: size.shortestSide * 0.55)));
     canvas.drawCircle(Offset(size.width * 0.85, size.height * 1.02), size.shortestSide * 0.6,
@@ -244,9 +245,9 @@ class _ThemeToggle extends StatelessWidget {
           height: 32,
           decoration: BoxDecoration(
             color: selected ? kPurple : Colors.transparent,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, size: 18, color: selected ? Colors.white : (dark ? Colors.white70 : const Color(0xFF475569))),
+          child: Icon(icon, size: 18, color: selected ? Colors.white : (dark ? const Color(0xFF8E97AA) : const Color(0xFF737B8C))),
         ),
       );
     }
@@ -254,9 +255,9 @@ class _ThemeToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF1A2150) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12)],
+        color: dark ? const Color(0xFF171E2D) : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: dark ? const Color(0xFF263044) : const Color(0xFFE1E5EE)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [pill(false, Icons.wb_sunny_outlined), pill(true, Icons.nightlight_round)]),
     );
@@ -278,7 +279,7 @@ class AuthTitle extends StatelessWidget {
         TextSpan(text: accent, style: TextStyle(color: p.accent)),
       ]),
       textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w800, height: 1.15),
+      style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700, height: 1.2, letterSpacing: -0.6),
     );
   }
 }
@@ -314,11 +315,11 @@ class AuthField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     OutlineInputBorder border(Color c, [double w = 1]) =>
-        OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: w));
+        OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c, width: w));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.label)),
+        Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.label)),
         const SizedBox(height: 8),
         TextField(
           controller: controller,
@@ -327,7 +328,7 @@ class AuthField extends StatelessWidget {
           keyboardType: keyboardType,
           textInputAction: action,
           onSubmitted: onSubmitted,
-          style: TextStyle(color: p.title, fontSize: 15),
+          style: TextStyle(color: p.title, fontSize: 14),
           cursorColor: p.accent,
           decoration: InputDecoration(
             hintText: hint,
@@ -341,10 +342,10 @@ class AuthField extends StatelessWidget {
                     onPressed: onToggleObscure,
                     icon: Icon(obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: p.icon, size: 20),
                   ),
-            contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+            contentPadding: const EdgeInsets.symmetric(vertical: 15, horizontal: 14),
             border: border(p.fieldBorder),
             enabledBorder: border(p.fieldBorder),
-            focusedBorder: border(p.accent, 1.6),
+            focusedBorder: border(p.accent, 1.5),
           ),
         ),
       ],
@@ -367,16 +368,15 @@ class GradientButton extends StatelessWidget {
       child: Opacity(
         opacity: onPressed == null && !loading ? 0.55 : 1,
         child: Shimmer(active: loading, child: Container(
-          height: 56,
+          height: 48,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            gradient: const LinearGradient(colors: [kPurple, Color(0xFF8B6CFF)]),
-            boxShadow: [BoxShadow(color: kPurple.withValues(alpha: 0.35), blurRadius: 20, offset: const Offset(0, 8))],
+            borderRadius: BorderRadius.circular(10),
+            color: kPurple,
           ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(10),
               onTap: enabled ? onPressed : null,
               child: Center(
                 child: loading
@@ -384,7 +384,7 @@ class GradientButton extends StatelessWidget {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(text, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                          Text(text, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
                           if (icon != null) ...[const SizedBox(width: 10), Icon(icon, color: Colors.white, size: 20)],
                         ],
                       ),
@@ -408,19 +408,19 @@ class OutlineActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return PressScale(
       child: SizedBox(
-        height: 56,
+        height: 48,
         child: OutlinedButton(
           onPressed: onPressed,
           style: OutlinedButton.styleFrom(
             backgroundColor: p.fieldFill,
             side: BorderSide(color: p.fieldBorder),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[Icon(icon, color: p.title, size: 20), const SizedBox(width: 8)],
-              Text(text, style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 16)),
+              Text(text, style: TextStyle(color: p.title, fontWeight: FontWeight.w600, fontSize: 15)),
             ],
           ),
         ),

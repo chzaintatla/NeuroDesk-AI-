@@ -37,7 +37,7 @@ class _SplashScreenState extends State<SplashScreen> {
               'NeuroDesk AI',
               style: TextStyle(
                 fontSize: 32,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w600,
                 color: AppTheme.textDark,
               ),
             ),

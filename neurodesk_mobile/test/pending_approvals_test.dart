@@ -60,7 +60,6 @@ void main() {
   late FakeServer server;
   late FakeWs ws;
   late List<Map<String, dynamic>> pending;
-  var _fetched = false; // the screen's first GET /permissions/pending has been answered
 
   setUp(() {
     SharedPreferences.setMockInitialValues({'paired_device_id': 1, 'access_token': 't'});
@@ -68,7 +67,6 @@ void main() {
     ws = FakeWs();
     pending = [];
     server.routes['GET /permissions/pending'] = (_) {
-      _fetched = true;
       return pending;
     };
     ApiClient().useAdapterForTesting(server);

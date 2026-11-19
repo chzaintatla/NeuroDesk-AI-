@@ -2,29 +2,62 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>NeuroDesk Browser Email</title>
+  <title>NeuroDesk Browser Agent</title>
   <style>
-    body { font: 14px system-ui, sans-serif; width: 340px; margin: 16px; color: #1f2937; }
+    :root { --brand: #4f46e5; --ink: #1f2937; --muted: #64748b; --ok: #047857; --bad: #b91c1c; }
+    body { font: 14px system-ui, sans-serif; width: 340px; margin: 0; color: var(--ink); background: #fff; }
+    .view { padding: 18px 16px 16px; }
     h1 { font-size: 16px; margin: 0 0 8px; }
     label { display: block; margin: 12px 0 4px; font-weight: 600; }
-    input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
-    button { margin-top: 14px; padding: 8px 14px; border: 0; border-radius: 6px; background: #4f46e5; color: #fff; cursor: pointer; }
+    input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; }
+    button { font: inherit; cursor: pointer; }
+    #save { margin-top: 14px; padding: 8px 14px; border: 0; border-radius: 6px; background: var(--brand); color: #fff; }
     #status { margin-top: 14px; padding: 8px; border-radius: 6px; background: #f1f5f9; }
-    .ok { color: #047857; } .bad { color: #b91c1c; }
-    p.note { color: #64748b; font-size: 12px; }
+    .ok { color: var(--ok); } .bad { color: var(--bad); }
+    p.note { color: var(--muted); font-size: 12px; }
+    [hidden] { display: none !important; }
+
+    /* connected view */
+    #done { text-align: center; padding: 26px 18px 18px; background: linear-gradient(180deg, #eef2ff 0%, #fff 60%); }
+    .badge { width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 50%; background: #d1fae5; display: grid; place-items: center;
+             animation: pop .45s cubic-bezier(.2,1.4,.4,1) both; }
+    .badge svg { width: 38px; height: 38px; stroke: var(--ok); stroke-width: 3.2; fill: none; stroke-linecap: round; stroke-linejoin: round;
+                 stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw .4s .25s ease-out forwards; }
+    @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+    #done h2 { margin: 0 0 4px; font-size: 18px; }
+    #done .sub { margin: 0 0 16px; color: var(--muted); }
+    .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid #e2e8f0; font-weight: 600; max-width: 100%; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px #a7f3d0; flex: none; }
+    #chipname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hint { margin: 16px 0 0; font-size: 12px; color: var(--muted); }
+    #disconnect { margin-top: 14px; padding: 6px 12px; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; color: var(--muted); font-size: 12px; }
+    #disconnect:hover { color: var(--bad); border-color: #fecaca; }
+    @media (prefers-reduced-motion: reduce) { .badge, .badge svg { animation: none; stroke-dashoffset: 0; } }
   </style>
 </head>
 <body>
-  <h1>NeuroDesk Browser Email</h1>
-  <p class="note">Connects this browser profile to NeuroDesk on this PC, so NeuroDesk can read and reply to the Gmail
-    accounts open here when you ask it to. It never reads cookies or passwords, and it only works while NeuroDesk is
-    running on this PC.</p>
-  <label for="code">Pairing code (from the desktop app: Settings → Browser email)</label>
-  <input id="code" autocomplete="off" spellcheck="false">
-  <label for="label">Name for this profile (e.g. "Work", "Personal")</label>
-  <input id="label" maxlength="60">
-  <button id="save">Save and connect</button>
-  <div id="status">…</div>
+  <div id="setup" class="view" hidden>
+    <h1>NeuroDesk Browser Agent</h1>
+    <p class="note">Connects this browser profile to NeuroDesk on this PC, so NeuroDesk can browse, read pages and reply to the Gmail
+      accounts open here when you ask it to. It never reads cookies or passwords, and it only works while NeuroDesk is
+      running on this PC.</p>
+    <label for="code">Pairing code (from the desktop app: Settings → Browser email)</label>
+    <input id="code" autocomplete="off" spellcheck="false">
+    <label for="label">Name for this profile (e.g. "Work", "Personal")</label>
+    <input id="label" maxlength="60">
+    <button id="save">Save and connect</button>
+    <div id="status">…</div>
+  </div>
+
+  <div id="done" class="view" hidden>
+    <div class="badge"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h2>You're connected</h2>
+    <p class="sub">NeuroDesk on this PC can now use this browser.</p>
+    <span class="chip"><span class="dot"></span><span id="chipname"></span></span>
+    <p class="hint">Keep NeuroDesk running on your PC. This window can be closed.</p>
+    <button id="disconnect">Disconnect this browser</button>
+  </div>
   <script src="options.js"></script>
 </body>
 </html>

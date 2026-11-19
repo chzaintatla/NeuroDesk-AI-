@@ -75,7 +75,7 @@ class SkeletonBox extends StatelessWidget {
       child: Container(
         width: width,
         height: height,
-        decoration: BoxDecoration(color: dark ? const Color(0xFF26235A) : const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(radius)),
+        decoration: BoxDecoration(color: dark ? const Color(0xFF202A3A) : const Color(0xFFEEF1F7), borderRadius: BorderRadius.circular(radius)),
       ),
     );
   }
@@ -102,7 +102,7 @@ class SkeletonList extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: AppTheme.backgroundWhite,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppTheme.borderGrey),
               ),
               child: const Row(children: [
@@ -161,7 +161,7 @@ class _ShimmerButtonState extends State<ShimmerButton> {
         : (widget.icon != null ? Icon(widget.icon, key: const ValueKey('i'), color: fg, size: 18) : null);
     final content = Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
       if (lead != null) ...[AnimatedSwitcher(duration: kAnimFast, child: lead), const SizedBox(width: 8)],
-      Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w700))),
+      Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontSize: 13.5, fontWeight: FontWeight.w500))),
     ]);
     return PressScale(
       child: AnimatedOpacity(
@@ -175,13 +175,12 @@ class _ShimmerButtonState extends State<ShimmerButton> {
               height: widget.height,
               width: widget.expand ? double.infinity : null,
               decoration: BoxDecoration(
-                gradient: widget.outlined ? null : AppTheme.brandGradient,
-                borderRadius: BorderRadius.circular(14),
-                border: widget.outlined ? Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.5)) : null,
-                boxShadow: widget.outlined || !enabled ? null : [BoxShadow(color: AppTheme.primaryBlue.withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 6))],
+                color: widget.outlined ? AppTheme.backgroundWhite : AppTheme.primaryBlue,
+                borderRadius: BorderRadius.circular(AppTheme.rSm),
+                border: widget.outlined ? Border.all(color: AppTheme.borderGrey) : null,
               ),
               child: InkWell(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(AppTheme.rSm),
                 onTap: enabled && !_busy ? _tap : null,
                 child: Padding(padding: const EdgeInsets.symmetric(horizontal: 22), child: Center(widthFactor: widget.expand ? null : 1, child: content)),
               ),

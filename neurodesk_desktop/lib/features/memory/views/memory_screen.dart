@@ -7,7 +7,6 @@ import '../../../core/theme.dart';
 import '../../../core/i18n.dart';
 import '../../../core/responsive_layout.dart';
 import '../../../core/network/api_client.dart';
-import '../../chat/viewmodels/chat_viewmodel.dart';
 import '../viewmodels/memory_viewmodel.dart';
 
 /// What NeuroDesk remembers about the user: habits it learned, the defaults it uses, and notes the
@@ -114,14 +113,6 @@ class _HabitsTab extends ConsumerWidget {
                 title: Text(h.habit, style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark)),
                 subtitle: Text(trf('Used {n} times · last {d}', {'n': h.frequency, 'd': '${h.lastUsed.day}/${h.lastUsed.month}/${h.lastUsed.year}'}),
                     style: TextStyle(color: AppTheme.textLight, fontSize: 12)),
-                trailing: TextButton.icon(
-                  icon: const Icon(Icons.play_arrow, size: 18),
-                  label: Text(tr('Run')),
-                  onPressed: () {
-                    ref.read(chatViewModelProvider.notifier).sendCommand(h.habit);
-                    context.go('/chat');
-                  },
-                ),
               ),
           ]),
         ),
@@ -183,7 +174,7 @@ class _PreferencesTabState extends State<_PreferencesTab> {
   Widget build(BuildContext context) {
     final p = _prefs;
     return ListView(padding: const EdgeInsets.all(24), children: [
-      Text(tr('Choices NeuroDesk remembers so it does not ask again. Saying "always ..." in the chat adds one.'), style: TextStyle(color: AppTheme.textLight)),
+      Text(tr('Choices NeuroDesk remembers so it does not ask again. Saying "always ..." on your phone adds one.'), style: TextStyle(color: AppTheme.textLight)),
       const SizedBox(height: 16),
       if (_error != null) Text(trf('Could not load: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
       if (p == null && _error == null) const SkeletonList(),

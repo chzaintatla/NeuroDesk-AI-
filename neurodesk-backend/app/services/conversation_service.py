@@ -291,13 +291,6 @@ def add_result_message(db: Session, command: Command, status: str, output: str, 
         meta["tool_result"] = tool_result
     if status == "completed":
         text = clean[:1200] if clean else "Done."
-        try:
-            from app.understanding import multilingual
-            prof = multilingual.detect_language(command.command or "")
-            if prof.is_multilingual:
-                text = multilingual.localize_reply(text, prof)
-        except Exception:
-            pass
         kind = "result"
         try:
             from app.services import search_service
@@ -334,6 +327,12 @@ def add_result_message(db: Session, command: Command, status: str, output: str, 
     meta = {"status": status}
     if tool_result:
         meta["tool_result"] = tool_result  # {success, tool, message, data?, error_code?, screenshot_required}
+    if kind == "result":  # answer in the language the person wrote in (Urdu, Roman Urdu, Arabic, Hindi ...); the English text is kept in the meta
+        from app.understanding import multilingual
+        english = text
+        text, lang = multilingual.localize_result(db, command.conversation_id, command.command or "", text)
+        if lang:
+            meta.update({"lang": lang, "english": english[:1500]})
     return add_message(db, conv, "assistant", text, kind, command.id, meta)
 
 

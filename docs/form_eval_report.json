@@ -1,0 +1,8 @@
+{
+  "fields": 26,
+  "correct": 26,
+  "accuracy": 1.0,
+  "wrong_fills": 0,
+  "misses": [],
+  "note": "Offline typed-value and option rules only; not the real Google / Microsoft / other-site set."
+}

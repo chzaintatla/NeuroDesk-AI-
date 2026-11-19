@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
-import '../../chat/viewmodels/chat_viewmodel.dart' show parseServerTime;
+import '../../../core/task_format.dart' show parseServerTime;
 
 class CommandRecord {
   final int id;

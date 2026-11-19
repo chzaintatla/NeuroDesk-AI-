@@ -33,6 +33,20 @@ import 'package:neurodesk/core/i18n.dart';
   return null;
 }
 
+/// The 8 characters of a typed pairing code, upper case, without dashes or spaces.
+String normalizeShortCode(String raw) => raw.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+/// Types XXXX-XXXX as the user enters it: upper case, only letters and numbers, a dash after four.
+class _ShortCodeFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final raw = normalizeShortCode(newValue.text);
+    final s = raw.length > 8 ? raw.substring(0, 8) : raw;
+    final text = s.length > 4 ? '${s.substring(0, 4)}-${s.substring(4)}' : s;
+    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+}
+
 /// True for the old pairing QR (device id only), so the user can be told to update the desktop app.
 bool isLegacyPairingCode(String raw) {
   try {
@@ -132,24 +146,36 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(tr('Enter code manually'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: NeuroColors.title(ctx))),
         const SizedBox(height: 4),
-        Text(tr('On your PC, tap "Copy details" under the QR code, send it to this phone, and paste it here.'), style: TextStyle(fontSize: 13, height: 1.4, color: NeuroColors.muted(ctx))),
+        Text(tr('On your PC, open NeuroDesk, tap "Use manual connection" and type the 8-character code shown there.'), style: TextStyle(fontSize: 13, height: 1.4, color: NeuroColors.muted(ctx))),
         const SizedBox(height: 14),
-        GlassField(label: 'Pairing details', controller: text, maxLines: 4, hint: 'Paste the copied details'),
+        GlassField(label: 'Pairing code', controller: text, hint: 'XXXX-XXXX', inputFormatters: [_ShortCodeFormatter()]),
         const SizedBox(height: 14),
         GradientPillButton(label: 'Connect', icon: Icons.link_rounded, expand: true, onTap: () => Navigator.of(ctx).pop(text.text)),
       ]),
     );
-    if (value != null && value.trim().isNotEmpty && mounted) {
-      _stopScan();
-      _handle(value);
+    if (value == null || value.trim().isEmpty || !mounted) return;
+    _stopScan();
+    final typed = value.trim();
+    if (typed.startsWith('{')) {
+      _handle(typed); // the old way: the copied details
+      return;
     }
+    if (normalizeShortCode(typed).length != 8) {
+      showStatusSnackBar(context, tr('The code has 8 letters and numbers, like K7P4-9QXM.'), kind: StatusKind.failed);
+      return;
+    }
+    setState(() => _connecting = true);
+    _pair(null, null, shortCode: typed);
   }
 
   /// Claim the one-time code, ask the user to confirm the PC, approve it, then connect.
-  Future<void> _pair(String pairingId, String code) async {
+  Future<void> _pair(String? pairingId, String? code, {String? shortCode}) async {
     final api = ApiClient();
     try {
-      final claim = await api.post('/pairing/claim', body: {'pairing_id': pairingId, 'code': code});
+      final claim = shortCode != null
+          ? await api.post('/pairing/claim-code', body: {'short_code': normalizeShortCode(shortCode)})
+          : await api.post('/pairing/claim', body: {'pairing_id': pairingId, 'code': code});
+      pairingId = claim.data['pairing_id']?.toString() ?? pairingId;
       final device = (claim.data['device'] as Map?) ?? const {};
       final deviceId = device['id'] as int?;
       if (deviceId == null || !mounted) throw StateError('no device');
@@ -249,6 +275,30 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         ),
       );
 
+  /// The camera could not start: say what to do, never the raw platform error.
+  Widget _cameraError(MobileScannerException error) {
+    final denied = error.errorCode == MobileScannerErrorCode.permissionDenied;
+    return ColoredBox(
+      color: const Color(0xFF0A0618),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.videocam_off_outlined, size: 52, color: Colors.white70),
+            const SizedBox(height: 14),
+            Text(
+              tr(denied ? 'Camera access is blocked. Allow it in your phone settings, or enter the code manually.' : 'The camera could not start. Close other apps that use it, then try again, or enter the code manually.'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(width: 200, child: GradientPillButton(label: 'Try again', icon: Icons.refresh_rounded, height: 46, expand: true, onTap: () => controller.start())),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _round(IconData icon, String tip, VoidCallback? onTap, {bool on = false}) => Tooltip(
         message: tr(tip),
         child: GestureDetector(
@@ -273,7 +323,7 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Stack(fit: StackFit.expand, children: [
-          if (_cameraGranted == true) MobileScanner(controller: controller, onDetect: _onDetect, fit: BoxFit.cover) else const ColoredBox(color: Color(0xFF0A0618)),
+          if (_cameraGranted == true) MobileScanner(controller: controller, onDetect: _onDetect, fit: BoxFit.cover, errorBuilder: (context, error) => _cameraError(error)) else const ColoredBox(color: Color(0xFF0A0618)),
           if (_cameraGranted == true) ...[
             IgnorePointer(child: CustomPaint(painter: _OverlayPainter(frame: frame, offsetY: lift))),
             Center(

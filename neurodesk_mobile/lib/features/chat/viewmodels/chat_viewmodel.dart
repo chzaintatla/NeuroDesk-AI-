@@ -10,6 +10,14 @@ import '../../../core/network/network_config.dart';
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 
+/// The "now playing" card of a media result (play, pause, seek, speed, full screen ...): the state and its buttons travel in the
+/// saved message's meta, and are shown instead of the plain text. Null for any other message.
+String? mediaTaskOutput(Map<String, dynamic> message) {
+  final meta = (message['meta'] as Map?) ?? const {};
+  if (meta['kind'] != 'browser_media' || meta['state'] is! Map) return null;
+  return '__media:${jsonEncode({'state': meta['state'], 'actions': meta['actions'] ?? const []})}\n${(message['content'] as String?) ?? ''}';
+}
+
 class ChatMessage {
   final String text;
   final bool isUser;
@@ -139,7 +147,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     final files = <int, String>{}; // a screenshot or file the task produced, kept with its result
     for (final m in msgs) {
       if (m['message_type'] == 'result' && m['command_id'] is int) {
-        results[m['command_id'] as int] = (m['content'] as String?) ?? '';
+        results[m['command_id'] as int] = mediaTaskOutput(m) ?? (m['content'] as String?) ?? '';
         final meta = (m['meta'] as Map?) ?? const {};
         if (meta['file_id'] is String) files[m['command_id'] as int] = '__file_id:${meta['file_id']}\n__file_name:${meta['file_name'] ?? 'file'}';
       }

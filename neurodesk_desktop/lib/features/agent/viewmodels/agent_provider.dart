@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io' show SocketException;
 import '../../../core/config/agent_key.dart';
+import '../../remote_view/remote_view_relay.dart';
 import '../services/agent_server_service.dart';
 import '../services/python_agent_launcher.dart';
 import '../../../core/network/websocket_service.dart';
@@ -140,6 +141,22 @@ class AgentNotifier extends Notifier<AgentState> {
     }
     if (type == 'agent.resume') {
       await resumeAgent(fromRemote: true);
+      return;
+    }
+    if (type == 'remote_view.start' || type == 'remote_view.stop') {
+      final id = ((msg['payload'] as Map?)?['session_id']) as String?;
+      if (id != null) {
+        final relay = ref.read(remoteViewProvider.notifier);
+        if (type == 'remote_view.start') {
+          if (state.stopped) {
+            await relay.refuse(id, 'Emergency Stop is on.');
+          } else {
+            await relay.start(id);
+          }
+        } else if (ref.read(remoteViewProvider).sessionId == id) {
+          await relay.stop(reason: 'The phone ended the view.', tellServer: false);
+        }
+      }
       return;
     }
     if (type.startsWith('permission.')) return; // approval questions and their outcome: core/permissions/pending_approvals.dart

@@ -33,6 +33,7 @@ ALLOW_LOCAL = False  # tests with a local form turn this on; never on the server
 APPROVAL_MINUTES = 30
 MAX_FIELDS = 150
 MAX_FILES_PER_FORM = 5
+MAX_FIX_TRIES = 2  # automatic re-reads after the site rejects a submission, then the user takes over
 ALLOWED_PORTS = {None, 80, 443, 8080, 8443}
 
 STATES = ["CREATED", "URL_VALIDATION", "OPENING_FORM", "DISCOVERING_FIELDS", "MAPPING_FIELDS", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES",
@@ -521,7 +522,7 @@ def _set_pj(db, s: FormSession, d: dict) -> None:
 def _store_page(s: FormSession, data: dict) -> dict:
     old = _pj(s)
     page = {k: data.get(k) for k in ("has_submit", "has_next", "has_back", "captcha", "login", "login_wall", "closed", "submit_label", "url")}
-    for keep in ("walk", "picks"):  # work in progress that a re-read of the page must not forget
+    for keep in ("walk", "picks", "fix_tries"):  # work in progress that a re-read of the page must not forget
         if old.get(keep):
             page[keep] = old[keep]
     s.page_json = _j(page)
@@ -603,6 +604,9 @@ async def _discovered(db, user, s, data):
     llm_note = await _map_with_model(db, user, s)
     if llm_note:
         saved_note = (saved_note + "\n" if saved_note else "") + llm_note
+    acct_note = _use_account_details(db, user, s)
+    if acct_note:
+        saved_note = (saved_note + "\n" if saved_note else "") + acct_note
     unsupported = [f.label for f in fields if meta_of(f).get("unsupported")]
     lines = [f"**{s.form_title or 'Form'}** on {s.domain} — {len(fields)} field(s)" + (", multi-page (next page after this one)" if page.get("has_next") and not page.get("has_submit") else "") + "."]
     flags = _load(s.risk_json, [])
@@ -617,6 +621,21 @@ async def _discovered(db, user, s, data):
     await _say(db, user, s, "\n".join(lines))
     await _next_step(db, user, s)
     return True
+
+
+def _use_account_details(db, user, s) -> str:
+    """Name and e-mail of the NeuroDesk account for the empty name / e-mail fields, when no saved detail answered them."""
+    mine = {"name": (user.name or "").strip(), "email": (user.email or "").strip()}
+    used = []
+    for f in fields_of(db, s):
+        m = meta_of(f)
+        if not m.get("on_page") or value_of(f) not in (None, "", []) or f.field_type == "file" or is_sensitive(f) or m.get("unsupported") or m.get("disabled"):
+            continue
+        g = form_vault._group(f.label)
+        if g in mine and mine[g] and (g != "name" or _norm(f.label).rstrip(" *") in ("full name", "name", "your name")):
+            _apply(db, s, {f.stable_key: (mine[g], "semantic")}, "account_profile")
+            used.append(f.label.rstrip(" *"))
+    return ("From your NeuroDesk account: " + ", ".join(used) + " (check them in the review).") if used else ""
 
 
 def _use_saved_details(db, user, s, fields) -> str:
@@ -745,6 +764,11 @@ async def _next_step(db, user, s):
                                 "or upload it in the chat." + (f" Or say `find my {hint.replace('_', ' ')}` and I will look in your Documents, Desktop and Downloads." if hint else ""),
                    meta={"kind": "form_attachment_required", "fields": [f.stable_key for f in files]})
         return
+    if ASK_OPTIONAL:
+        queue = _optional_queue(db, s)
+        if queue:
+            await _ask_field(db, user, s, queue[0], len(queue))
+            return
     await _fill(db, user, s)
 
 
@@ -1050,6 +1074,8 @@ async def _review(db, user, s):
     for f in r["fields"]:
         icon = {"valid": "✓", "invalid": "✗", "manual": "✋", "unknown": "•"}.get(f["validation"], "•")
         lines.append(f"{icon} **{f['label']}**{' *' if f['required'] else ''}: {f['display']}" + ("  _(from your saved details)_" if f["source"] == "saved_profile" else "")
+                     + ("  🟡 _not sure this is the right detail, please check_" if f["low_confidence"] else "")
+                     + (f"  _({f['normalized']})_" if f.get("normalized") else "")
                      + (f"  _{f['why']}_" if f["why"] else "")
                      + ("  ⚠️ the form shows a different value" if f["mismatch"] else ""))
     for a in r["attachments"]:
@@ -1063,7 +1089,7 @@ async def _review(db, user, s):
               "Say `set <field> to <value>` to change something, `attach <path> to <field>` to add or replace a file, or **`approve`** to approve exactly this draft. "
               "**Approving will submit the form.**"]
     await _say(db, user, s, "\n".join(lines), meta={"kind": "form_review", "draft_version": r["draft_version"], "draft_hash": r["draft_hash"],
-                                                   "can_approve": r["can_approve"], "fields": [{k: f[k] for k in ("key", "label", "display", "validation", "required")} for f in r["fields"]]})
+                                                   "can_approve": r["can_approve"], "fields": [{k: f[k] for k in ("key", "label", "display", "validation", "required", "low_confidence")} for f in r["fields"]]})
 
 
 # ---------------------------------------------------------------- user actions (chat and API both call these)
@@ -1280,9 +1306,22 @@ async def _submitted(db, user, s, data):
         return True
     if data.get("errors") or data.get("still_has_submit"):
         errs = data.get("errors") or []
+        shown = "The website did **not** accept the form" + (": " + "; ".join(errs[:5]) if errs else " (it is still showing the form)")
+        pj = _pj(s)
+        tries = int(pj.get("fix_tries") or 0)
+        if tries < MAX_FIX_TRIES:
+            # read the form again so the fields the site flagged are marked, then back to review: the old approval is spent,
+            # so nothing is sent again until the user approves the corrected draft
+            pj["fix_tries"] = tries + 1
+            _set_pj(db, s, pj)
+            await set_status(db, s, "VALIDATION_FAILED", "; ".join(errs)[:400] or "The form is still showing")
+            await _say(db, user, s, shown + f". I am checking which fields it flagged (attempt {tries + 1} of {MAX_FIX_TRIES}).", meta={"kind": "form_result", "status": "VALIDATION_FAILED"})
+            await set_status(db, s, "VALIDATING_FORM")
+            await _dispatch(db, user, s, "form_schema", {}, "Read the form back after the site's errors", "form_schema", mode="readback")
+            return True
         await set_status(db, s, "VALIDATION_FAILED", "; ".join(errs)[:400] or "The form is still showing")
-        await _say(db, user, s, "The website did **not** accept the form" + (": " + "; ".join(errs[:5]) if errs else " (it is still showing the form)")
-                   + ". Fix the fields (`set <field> to <value>`), then review and approve again.", meta={"kind": "form_result", "status": "VALIDATION_FAILED"})
+        await _say(db, user, s, shown + f". I tried {MAX_FIX_TRIES} times and stopped. Fix the fields yourself (`set <field> to <value>`), then review and approve again.",
+                   meta={"kind": "form_result", "status": "VALIDATION_FAILED"})
         return True
     await set_status(db, s, "RESULT_UNKNOWN", "No confirmation found")
     await _say(db, user, s, "I clicked submit, but the page shows no clear confirmation or error. **It may have been sent**, so I will not send it again. "
@@ -1451,6 +1490,128 @@ async def _pick_candidate(db, user, text, conv, s):
     return True
 
 
+async def resume_pending(db: Session, user: User, conv: Conversation, device_id: int) -> bool:
+    """The browser profile is connected now: start the form the user asked for before choosing it (once)."""
+    for m in (db.query(Message).filter(Message.conversation_id == conv.id, Message.role == "assistant", Message.meta.isnot(None))
+              .order_by(Message.id.desc()).limit(40)):
+        try:
+            meta = json.loads(m.meta)
+        except ValueError:
+            continue
+        if meta.get("kind") != "form_pending":
+            continue
+        if meta.get("done"):
+            return False
+        meta["done"] = True
+        m.meta = json.dumps(meta)
+        db.commit()
+        if not conv.browser_install_id or active_session(db, conv) is not None:
+            return False
+        try:
+            await start(db, user, conv, device_id, meta["url"], meta.get("rest") or "")
+        except FormError as exc:
+            await _say_conv(db, user, device_id, conv, exc.message)
+        return True
+    return False
+
+
+# ---------------------------------------------------------------- asking for the optional fields, one at a time
+
+ASK_OPTIONAL = True  # after the required ones: ask for every other field too (skip / skip all leave it empty)
+_SKIP = re.compile(r"^\s*(?:skip|pass|no\s+answer|leave\s+(?:it\s+)?(?:empty|blank)|next|-|n/?a)\s*[.!]*$", re.I)
+_SKIP_ALL = re.compile(r"^\s*(?:skip\s+all|that'?s\s+all|done|nothing\s+else|no\s+more|leave\s+the\s+rest(?:\s+empty)?|go\s+ahead)\s*[.!]*$", re.I)
+_YES = re.compile(r"^\s*(?:yes|y|yeah|true|tick|check|checked|on|agree)\s*[.!]*$", re.I)
+_NO = re.compile(r"^\s*(?:no|n|nope|false|untick|off)\s*[.!]*$", re.I)
+
+
+def _optional_queue(db, s) -> list:
+    done = set(_pj(s).get("opt_done") or [])
+    out = []
+    for f in fields_of(db, s):
+        m = meta_of(f)
+        if not m.get("on_page") or f.required or f.stable_key in done or f.field_type == "file":
+            continue
+        if is_sensitive(f) or m.get("unsupported") or m.get("disabled") or value_of(f) not in (None, "", []):
+            continue
+        out.append(f)
+    return out
+
+
+async def _ask_field(db, user, s, f, left: int) -> None:
+    m = meta_of(f)
+    opts = m.get("options") or []
+    pj = _pj(s)
+    pj["asking"] = f.stable_key
+    _set_pj(db, s, pj)
+    await set_status(db, s, "WAITING_FOR_USER_INPUT")
+    name = f.label.rstrip(" *")
+    if f.field_type in ("select", "radio", "listbox") and opts:
+        how = "Choose one (reply with its number or name):\n" + "\n".join(f"{i}. {o}" for i, o in enumerate(opts[:20], 1))
+    elif f.field_type in ("checkbox_group", "multiselect") and opts:
+        how = "Choose one or more (numbers or names, separated by commas):\n" + "\n".join(f"{i}. {o}" for i, o in enumerate(opts[:20], 1))
+    elif f.field_type == "checkbox":
+        how = "Tick it? Reply `yes` or `no`."
+    elif f.field_type == "textarea":
+        how = "Type the text to write there."
+    else:
+        how = "Type what to write there."
+    await _say(db, user, s, f"**{name}** (optional, {left} left)\n{how}\n\nSay `skip` to leave it empty, or `skip all` to leave the rest empty.",
+               meta={"kind": "form_question", "field": f.stable_key, "options": opts[:20]})
+
+
+def _pick_options(f, text: str):
+    """The chosen option(s) of a choice field from "2", "Python, Go", "1 and 3"; None when something is not one of the options."""
+    opts = meta_of(f).get("options") or []
+    parts = [p.strip() for p in re.split(r",|;|\band\b|\n", text) if p.strip()] or [text.strip()]
+    chosen = []
+    for p in parts:
+        o = opts[int(p) - 1] if p.isdigit() and 1 <= int(p) <= len(opts) else _fit_option(f, p)
+        if not o:
+            return None
+        chosen.append(o)
+    return chosen
+
+
+async def _answer_question(db, user, s, text: str):
+    pj = _pj(s)
+    key = pj.get("asking")
+    f = next((x for x in fields_of(db, s) if x.stable_key == key), None)
+    done = list(pj.get("opt_done") or [])
+    if f is None:
+        pj["asking"] = None
+        _set_pj(db, s, pj)
+        return await _next_step(db, user, s)
+    if _SKIP_ALL.match(text):
+        done += [x.stable_key for x in _optional_queue(db, s)]
+    elif _SKIP.match(text):
+        done.append(key)
+    else:
+        value = None
+        if f.field_type in ("select", "radio", "listbox"):
+            c = _pick_options(f, text)
+            if not c or len(c) != 1:
+                return await _say(db, user, s, "That is not one of the choices. Reply with a number or a name from the list, or `skip`.")
+            value = c[0]
+        elif f.field_type in ("checkbox_group", "multiselect"):
+            value = _pick_options(f, text)
+            if not value:
+                return await _say(db, user, s, "Some of those are not choices. Reply with numbers or names from the list, separated by commas, or `skip`.")
+        elif f.field_type == "checkbox":
+            if not (_YES.match(text) or _NO.match(text)):
+                return await _say(db, user, s, "Reply `yes` to tick it or `no` to leave it unticked.")
+            value = bool(_YES.match(text))
+        else:
+            value = text.strip().strip("\"'")
+        _apply(db, s, {key: (value, "exact")}, "user_message")
+        await bump_draft(db, s, "answer added")
+        done.append(key)
+    pj = _pj(s)
+    pj["opt_done"], pj["asking"] = sorted(set(done)), None
+    _set_pj(db, s, pj)
+    return await _next_step(db, user, s)
+
+
+
 async def handle(db: Session, user: User, device_id: Optional[int], text: str, conv: Optional[Conversation], source: str):
     """Returns a Command when a task was started, True when the message was answered here, else None."""
     if conv is None or device_id is None:
@@ -1480,6 +1641,9 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
                 s = await start(db, user, conv, device_id, urls[0].rstrip(".,)"), rest)
             except FormError as exc:
                 from app.services.email_chat import _say as say
+                if exc.code == "no_browser":  # remembered: the form starts by itself once the browser profile is connected
+                    return await say(db, user, device_id, conv, exc.message + "\n\nI will open this form as soon as the browser is connected.",
+                                     meta={"kind": "form_pending", "url": urls[0].rstrip(".,)"), "rest": rest, "done": False})
                 return await say(db, user, device_id, conv, exc.message)
             return db.query(Command).filter(Command.id == s.task_id).first()
         return None
@@ -1546,6 +1710,9 @@ async def _chat_action(db, user, device_id, text, conv, s):
         return True
     fields = fields_of(db, s)
     parsed = parse_answers(text, fields)
+    if st == "WAITING_FOR_USER_INPUT" and _pj(s).get("asking") and not parsed["values"]:
+        await _answer_question(db, user, s, text)
+        return True
     if parsed["values"]:
         _apply(db, s, parsed["values"], "user_message")
         await bump_draft(db, s, "answers added")

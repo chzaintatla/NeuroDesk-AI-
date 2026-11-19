@@ -1,3 +1,4 @@
+import '../theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/agent/services/agent_process_controller.dart';
@@ -15,7 +16,7 @@ class AgentControlCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(agentProcessProvider);
     final c = ref.read(agentProcessProvider.notifier);
-    final color = s.busy ? const Color(0xFFF59E0B) : (s.running ? p.ok : const Color(0xFFEF4444));
+    final color = s.busy ? AppTheme.warningYellow : (s.running ? p.ok : AppTheme.errorRed);
     final label = s.busy ? 'Working...' : (s.running ? 'Agent is running' : 'Agent is stopped');
 
     return AnimatedContainer(
@@ -54,22 +55,22 @@ class AgentControlCard extends ConsumerWidget {
                       onPressed: c.stop,
                       icon: const Icon(Icons.stop_circle_outlined, size: 18),
                       label: Text(tr('Stop')),
-                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFEF4444), side: const BorderSide(color: Color(0xFFEF4444))),
+                      style: OutlinedButton.styleFrom(foregroundColor: AppTheme.errorRed, backgroundColor: AppTheme.errorRed.withValues(alpha: 0.1), side: BorderSide.none),
                     )
                   : ElevatedButton.icon(
                       onPressed: c.start,
                       icon: const Icon(Icons.play_arrow_rounded, size: 20),
                       label: Text(tr('Start')),
-                      style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white),
+                      style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
                     ),
             ],
           ]),
           SizedBox(height: compact ? 0 : 10),
           Row(children: [
             Expanded(child: Text(tr('Start with Windows'), style: TextStyle(color: p.label, fontSize: 13.5))),
-            Transform.scale(scale: compact ? 0.8 : 1, child: Switch(value: s.autostart, activeThumbColor: kPurple, onChanged: c.setAutostart)),
+            Transform.scale(scale: compact ? 0.8 : 1, child: Switch(value: s.autostart, activeTrackColor: AppTheme.primaryBlue, onChanged: c.setAutostart)),
           ]),
-          if (s.message != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(s.message!, style: const TextStyle(color: Color(0xFFEF4444), fontSize: 12.5))),
+          if (s.message != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(s.message!, style: const TextStyle(color: AppTheme.errorRed, fontSize: 12.5))),
         ],
       ),
     );

@@ -490,7 +490,7 @@ def dev_run(req: DevRequest):
     if req.op == "find_folders":
         return {"ok": True, "folders": dev_apps.find_folders(req.name or "")}
     if req.op == "changes":
-        return dev_apps.project_changes(req.folder or "", req.since or 0)
+        return dev_apps.project_changes(req.folder or "", req.since or 0, req.app)
     if not (req.prompt or "").strip():
         return {"ok": False, "code": "error", "error": "The prompt is empty."}
     if req.app == "antigravity":
@@ -643,7 +643,8 @@ class TerminalOpRequest(BaseModel):
 
 
 _TERMINAL_OPS = {"discover", "list", "create", "execute", "output", "cancel", "close", "input", "run_once", "elevated",
-                 "sw_find", "sw_details", "sw_check", "sw_install", "sw_uninstall", "sw_validate", "svc_status", "svc_action"}
+                 "sw_find", "sw_details", "sw_check", "sw_install", "sw_uninstall", "sw_validate", "svc_status", "svc_action",
+                 "sw_prepare", "sw_install_verified", "sw_version", "sw_upgradable"}
 
 
 @app.post("/terminal/op")
@@ -653,7 +654,7 @@ async def terminal_op(req: TerminalOpRequest):
     from agent.services import software as sw, terminal as term
     if req.op not in _TERMINAL_OPS:
         raise HTTPException(status_code=400, detail="Unknown terminal operation")
-    changing = req.op in ("execute", "run_once", "elevated", "sw_install", "sw_uninstall", "svc_action", "input", "create")
+    changing = req.op in ("execute", "run_once", "elevated", "sw_install", "sw_install_verified", "sw_uninstall", "svc_action", "input", "create")
     if changing and stop_control.is_stopped():
         return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
     a = req.args or {}
@@ -698,6 +699,14 @@ async def terminal_op(req: TerminalOpRequest):
             return {"ok": True, **sw.details(a.get("id") or "")}
         if req.op == "sw_check":
             return sw.check_installed(a.get("id"), a.get("name"))
+        if req.op == "sw_prepare":
+            return sw.prepare(a.get("name") or a.get("id") or "", a.get("version"), bool(a.get("allow_prerelease")))
+        if req.op == "sw_install_verified":
+            return sw.install_verified(a.get("id") or "", a.get("version"), bool(a.get("upgrade")), a.get("scope"), on_output=progress, source=a.get("source") or "winget")
+        if req.op == "sw_version":
+            return sw.installed_version(a.get("name") or a.get("id") or "")
+        if req.op == "sw_upgradable":
+            return sw.upgradable()
         if req.op == "sw_install":
             return sw.install(a.get("id") or "", a.get("scope"), bool(a.get("upgrade")), on_output=progress)
         if req.op == "sw_uninstall":
@@ -724,10 +733,15 @@ async def apps_op(req: AppOpRequest):
     """Installed apps, running apps, opening an app from the inventory, and arranging one of its windows
     (agent/services/app_inventory.py). Never runs a path or command sent from outside."""
     from agent.services import app_inventory
-    if req.op not in ("installed", "running", "launch", "open_with", "window", "window_list", "window_snap", "app_kill"):
+    from agent.services import desktop_control
+    known = ("installed", "running", "launch", "open_with", "window")
+    if req.op not in known and req.op not in desktop_control.OPS:
         raise HTTPException(status_code=400, detail="Unknown apps operation")
-    if req.op in ("launch", "open_with", "window", "window_snap", "app_kill") and stop_control.is_stopped():
+    changing = req.op in ("launch", "open_with", "window") or req.op in desktop_control.CHANGING
+    if changing and stop_control.is_stopped():
         return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    if req.op in desktop_control.OPS:
+        return await run_in_threadpool(desktop_control.run, req.op, req.args or {})
     return await run_in_threadpool(app_inventory.run, req.op, req.args or {})
 
 
@@ -892,6 +906,7 @@ class StreamInputRequest(BaseModel):
     y: float = 0.5
     text: str = ""
     delta: int = 0
+    key: str = ""
 
 
 class StreamModeRequest(BaseModel):
@@ -915,14 +930,14 @@ def stream_stop(req: StreamStopRequest):
 
 
 @app.get("/screen/stream/frame")
-def stream_frame(hwnd: Optional[int] = None):
-    return remote_view.capture_frame(hwnd)
+def stream_frame(hwnd: Optional[int] = None, max_width: int = 720, quality: int = 60):
+    return remote_view.capture_frame(hwnd, max_width, quality)
 
 
 @app.post("/screen/stream/input")
 def stream_input(req: StreamInputRequest):
     hwnd = req.hwnd or remote_view._state.hwnd or remote_view.find_browser_window()
-    return remote_view.inject_input(hwnd, req.action, req.x, req.y, req.text, req.delta)
+    return remote_view.inject_input(hwnd, req.action, req.x, req.y, req.text, req.delta, req.key)
 
 
 @app.post("/screen/stream/mobile_mode")
@@ -934,6 +949,51 @@ def stream_mobile_mode(req: StreamModeRequest):
 @app.get("/screen/stream/status")
 def stream_status_endpoint():
     return remote_view.stream_status()
+
+
+# ---- direct video connection (WebRTC) for the remote view: an upgrade to the picture relay (agent/services/rtc_view.py)
+from agent.services import rtc_view
+
+
+class RtcOfferRequest(BaseModel):
+    session_id: str
+    sdp: str
+    ice_servers: list = []
+
+
+class RtcCandidateRequest(BaseModel):
+    session_id: str
+    candidate: str = ""
+    sdpMid: Optional[str] = None
+    sdpMLineIndex: Optional[int] = None
+
+
+class RtcQualityRequest(BaseModel):
+    max_width: int = 720
+
+
+@app.post("/screen/rtc/offer")
+async def rtc_offer(req: RtcOfferRequest):
+    return await rtc_view.accept_offer(req.session_id, req.sdp, req.ice_servers)
+
+
+@app.post("/screen/rtc/candidate")
+async def rtc_candidate(req: RtcCandidateRequest):
+    return await rtc_view.add_candidate(req.session_id, req.candidate, req.sdpMid, req.sdpMLineIndex)
+
+
+@app.post("/screen/rtc/quality")
+def rtc_quality(req: RtcQualityRequest):
+    return rtc_view.set_quality(req.max_width)
+
+
+@app.post("/screen/rtc/close")
+async def rtc_close(req: StreamStopRequest):
+    if req.session_id:
+        await rtc_view.close_session(req.session_id)
+    else:
+        await rtc_view.close_all()
+    return {"ok": True}
 
 
 if __name__ == "__main__":

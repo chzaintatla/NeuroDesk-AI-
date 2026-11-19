@@ -259,8 +259,8 @@ def test_window_controls_are_separate_actions(chat):
     p = chat.plan()
     assert p["args"] == {"action": "exit_fullscreen", "previous_state": "maximized"}  # back to how it was
 
-    chat.say("make the video full screen")
-    assert "press **F** on the video" in chat.last()["content"]
+    chat.say("make the video full screen")  # the player, sent as a real key press by the extension (Phase 11)
+    assert chat.plan()["op"] == "media" and chat.plan()["args"]["action"] == "fullscreen"
 
     chat.say("close the browser window")
     assert chat.plan()["op"] == "get_window_state"
@@ -388,3 +388,93 @@ def test_registry_browser_tools_are_validated_and_separate():
     with pytest.raises(ToolError) as e:
         registry.build("browser.list_tabs", {}, {})  # no profile chosen in the chat
     assert e.value.code == "SELECTION_REQUIRED"
+
+
+# ---------------------------------------------------------------- Phase 11: the rest of the player
+
+def _media_state(**kw):
+    return {"title": "lofi beats", "channel": "Lofi Girl", "playing": True, "volume": 60, "muted": False, "time": 90, "duration": 3600, "speed": 1,
+            "fullscreen": False, "theatre": False, "captions": False, "ad": False, "can_skip_ad": False, "site": "youtube.com", **kw}
+
+
+@pytest.mark.parametrize("text,action,value", [
+    ("skip the ad", "skip_ad", None), ("skip ad", "skip_ad", None), ("theatre mode", "theatre", None), ("theater mode", "theatre", None),
+    ("captions", "captions", None), ("turn on subtitles", "captions", None), ("previous video", "previous", None),
+    ("forward 30 seconds", "seek_forward", 30), ("skip ahead", "seek_forward", 10), ("rewind 15 seconds", "seek_back", 15), ("rewind", "seek_back", 10),
+    ("speed 1.5x", "speed", 1.5), ("set speed to 2", "speed", 2.0), ("double speed", "speed", 2.0), ("normal speed", "speed", 1.0), ("play at 0.5x", "speed", 0.5),
+    ("quality 720p", "quality", "720"), ("set quality to 1080", "quality", "1080"), ("change resolution to auto", "quality", "auto"),
+    ("play in highest quality", "quality", "highest"), ("quality to best", "quality", "highest"),
+    ("full screen the video", "fullscreen", None), ("exit full screen", "exit_fullscreen", None),
+])
+def test_player_commands_become_media_steps(chat, text, action, value):
+    connect(chat)
+    chat.say(text)
+    p = chat.plan()
+    assert p["op"] == ("media" if action != "exit_fullscreen" or True else p["op"]), p
+    assert p["args"]["action"] == action, p
+    if value is not None:
+        assert p["args"]["value"] == value
+
+
+def test_fullscreen_means_the_video_on_a_video_page_and_the_window_otherwise(chat):
+    connect(chat)  # the page in this chat is a YouTube watch page
+    chat.say("full screen")
+    assert chat.plan()["op"] == "media" and chat.plan()["args"]["action"] == "fullscreen"
+    chat.say("make the browser full screen")
+    assert chat.plan()["op"] == "window"                                    # said "browser": the window, as before
+
+
+def test_media_result_is_the_now_playing_card_with_buttons(chat):
+    connect(chat)
+    chat.say("theatre mode")
+    chat.pc({"action": "theatre", "verified": True, "state": _media_state(theatre=True)})
+    meta = chat.meta()
+    assert meta["kind"] == "browser_media" and meta["state"]["theatre"] is True
+    assert {b["action"] for b in meta["actions"]} >= {"toggle", "seek_back", "seek_forward", "mute", "fullscreen", "skip_ad"}
+    assert "Theatre mode" in chat.last()["content"] and "lofi beats" in chat.last()["content"]
+    chat.say("pause")
+    chat.pc({"action": "pause", "verified": False, "state": _media_state(playing=True)})
+    assert "did not change as expected" in chat.last()["content"]
+
+
+def test_skip_ad_when_there_is_nothing_to_skip_says_so(chat):
+    connect(chat)
+    chat.say("skip ad")
+    chat.pc({"action": "skip_ad", "verified": True, "skipped": False, "message": "There is no ad playing.", "state": _media_state()})
+    assert chat.last()["content"] == "There is no ad playing."
+
+
+def test_like_and_subscribe_ask_first_and_then_run(chat):
+    connect(chat)
+    n = len(chat.tasks())
+    chat.say("like this video")
+    assert len(chat.tasks()) == n and "Say **yes**" in chat.last()["content"]       # nothing sent yet
+    chat.say("yes")
+    assert chat.plan()["op"] == "media" and chat.plan()["args"] == {"action": "like"}
+    chat.pc({"action": "like", "verified": True, "state": _media_state()})
+    assert "Liked" in chat.last()["content"]
+    chat.say("subscribe")
+    assert "Say **yes**" in chat.last()["content"]
+    chat.say("no thanks")
+    assert chat.plan()["args"] == {"action": "like"}                              # still the earlier step: subscribe never ran
+
+
+def test_play_on_youtube_searches_then_opens_and_plays_the_first_result(chat):
+    connect(chat)
+    chat.say("play lofi music on youtube")
+    p = chat.plan()
+    assert p["op"] == "web_search" and p["args"]["engine"] == "youtube" and p["args"]["query"] == "lofi music"
+    items = [{"n": 1, "title": "lofi hip hop radio", "url": "https://www.youtube.com/watch?v=one", "domain": "youtube.com", "channel": "Lofi Girl", "duration": "LIVE"},
+             {"n": 2, "title": "lofi mix", "url": "https://www.youtube.com/watch?v=two", "domain": "youtube.com", "channel": "x", "duration": "1:00:00"}]
+    chat.pc({"engine": "youtube", "query": "lofi music", "url": "https://www.youtube.com/results?search_query=lofi+music", "results": items})
+    p = chat.plan()
+    assert p["op"] == "navigate" and p["args"]["url"].endswith("watch?v=one")        # the first result, without asking again
+    chat.pc({"url": "https://www.youtube.com/watch?v=one", "title": "lofi hip hop radio - YouTube", "tab_id": 12})
+    p = chat.plan()
+    assert p["op"] == "media" and p["args"]["action"] == "play"
+
+
+def test_open_youtube_and_play_form(chat):
+    connect(chat)
+    chat.say("open youtube and play arijit singh")
+    assert chat.plan()["op"] == "web_search" and chat.plan()["args"]["query"] == "arijit singh"

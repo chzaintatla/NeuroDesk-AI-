@@ -390,6 +390,7 @@ class PairingRequest(Base):
     user_id = Column(Integer, ForeignKey("users.id"), index=True)
     device_id = Column(Integer, ForeignKey("devices.id"), index=True)
     code_hash = Column(String)
+    short_hash = Column(String, nullable=True)         # the short code typed by hand (manual connection)
     status = Column(String, default="pending")         # pending | claimed | approved | delivered | rejected | expired
     attempts = Column(Integer, default=0)
     issued_token = Column(String, nullable=True)       # held only until the desktop collects it

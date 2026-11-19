@@ -304,7 +304,7 @@ class _HoverLiftState extends State<HoverLift> {
 class TypingDots extends StatefulWidget {
   final Color color;
   final double size;
-  const TypingDots({super.key, this.color = const Color(0xFF6B7280), this.size = 8});
+  const TypingDots({super.key, this.color = const Color(0xFF737B8C), this.size = 8});
 
   @override
   State<TypingDots> createState() => _TypingDotsState();
@@ -352,7 +352,7 @@ class _TypingDotsState extends State<TypingDots> with SingleTickerProviderStateM
 class AnimatedBackdrop extends StatefulWidget {
   final List<Color> colors;
   final Color? base;
-  const AnimatedBackdrop({super.key, this.colors = const [Color(0xFF0052FF), Color(0xFF7C3AED), Color(0xFF06B6D4)], this.base});
+  const AnimatedBackdrop({super.key, this.colors = const [Color(0xFF7C5CFC), Color(0xFF6A4AF0), Color(0xFF36C5F0)], this.base});
 
   @override
   State<AnimatedBackdrop> createState() => _AnimatedBackdropState();
@@ -518,9 +518,9 @@ class AnimatedStatusIcon extends StatefulWidget {
 class _AnimatedStatusIconState extends State<AnimatedStatusIcon> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
 
-  static const _green = Color(0xFF1EC971);
+  static const _green = Color(0xFF22C55E);
   static const _red = Color(0xFFEF4444);
-  static const _blue = Color(0xFF0052FF);
+  static const _blue = Color(0xFF36C5F0); // live activity = cyan
 
   @override
   void initState() {

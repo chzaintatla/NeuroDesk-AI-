@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = "openai/gpt-oss-20b"
     # gpt-oss "thinks" before answering; "low" is ~8x faster and avoids JSON failures for planning.
     GROQ_REASONING_EFFORT: str = "low"
+    # tried in order when the main model is rate limited (429) or down; each model has its own limits on Groq
+    GROQ_FALLBACK_MODELS: str = "openai/gpt-oss-120b,llama-3.3-70b-versatile,llama-3.1-8b-instant"
     OPENAI_API_KEY: Optional[str] = None
 
     # Email (Gmail SMTP). Legacy SMTP_USER / SMTP_PASSWORD names still work.
@@ -27,6 +29,23 @@ class Settings(BaseSettings):
 
     # Web origins allowed to call the API from a browser, comma separated. Empty: none (the apps are not browsers).
     CORS_ORIGINS: str = ""
+
+    # Web search for "chairs dikhao" style requests (an API, not a scraped results page). The first one that is set is used:
+    # Brave Search API, Google Programmable Search (key + engine id), or SerpAPI.
+    BRAVE_SEARCH_API_KEY: Optional[str] = None
+    GOOGLE_CSE_KEY: Optional[str] = None
+    GOOGLE_CSE_ID: Optional[str] = None
+    SERPAPI_KEY: Optional[str] = None
+
+    # TURN relay for the live remote view on networks that block direct paths (coturn). URLS: comma separated, e.g.
+    # turn:turn.example.com:3478?transport=udp. Use either TURN_SHARED_SECRET (coturn static-auth-secret, time-limited logins) or a fixed login.
+    TURN_URLS: Optional[str] = None
+    TURN_SHARED_SECRET: Optional[str] = None
+    TURN_USERNAME: Optional[str] = None
+    TURN_CREDENTIAL: Optional[str] = None
+
+    # A stronger multilingual model for the translate / reply steps of non-English chat only (empty: the normal model).
+    GROQ_TRANSLATE_MODEL: Optional[str] = None
 
     OTP_EXPIRE_MINUTES: int = 5
     OTP_MAX_ATTEMPTS: int = 5

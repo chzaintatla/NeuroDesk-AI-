@@ -1,3 +1,4 @@
+import '../../remote_view/remote_view_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,21 +11,15 @@ import '../../../core/responsive_layout.dart';
 import '../../../core/profile_provider.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/websocket_service.dart';
+import '../../../core/permissions/pending_approvals.dart';
+import '../../../core/settings/app_settings.dart';
 import '../../agent/views/approval_host.dart';
+import '../../agent/viewmodels/agent_provider.dart';
 
 /// Every page in the sidebar: (title, icon, route). Section headers have no route.
 const _nav = <(String, String, String?)>[
   ('Dashboard', 'assets/images/home.svg', '/dashboard'),
-  ('Chat Assistant', 'assets/images/chat.svg', '/chat'),
   ('Task History', 'assets/images/history.svg', '/history'),
-  ('Schedules', 'assets/images/calendar.svg', '/schedules'),
-  ('Files', 'assets/images/folder.svg', '/files'),
-  ('Applications', 'assets/images/apps.svg', '/apps'),
-  ('Browser Automation', 'assets/images/automation.svg', '/browser'),
-  ('Email Assistant', 'assets/images/email.svg', '/email'),
-  ('Fill a Form', 'assets/images/email.svg', '/forms'),
-  ('Terminal', 'assets/images/advanced.svg', '/terminal'),
-  ('System Control', 'assets/images/agent.svg', '/system'),
   ('LEARNING & MEMORY', '', null),
   ('Neuro Memory', 'assets/images/memory.svg', '/memory'),
   ('Smart Habits', 'assets/images/automation (2).svg', '/habits'),
@@ -48,13 +43,14 @@ class DashboardShell extends ConsumerWidget {
     return ApprovalHost(child: Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
       // narrow windows: the same menu, as a drawer opened from the top bar
-      drawer: wide ? null : Drawer(backgroundColor: AppTheme.backgroundWhite, child: const SafeArea(child: _Sidebar(inDrawer: true))),
+      drawer: wide ? null : Drawer(backgroundColor: AppTheme.backgroundWhite, shape: const RoundedRectangleBorder(), child: const SafeArea(child: _Sidebar(inDrawer: true))),
       body: Row(
         children: [
           if (wide) FadeSlideIn(offset: const Offset(-48, 0), child: const _Sidebar()),
           Expanded(
             child: Column(
               children: [
+                const RemoteViewBanner(),
                 FadeSlideIn(offset: const Offset(0, -16), child: _TopBar(showMenu: !wide, padding: responsive.paddingMargin20)),
                 Expanded(child: Container(color: AppTheme.canvas, child: child)),
               ],
@@ -75,10 +71,10 @@ class _TopBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final path = GoRouterState.of(context).uri.path;
     final title = _nav.firstWhere((n) => n.$3 != null && path.startsWith(n.$3!), orElse: () => ('NeuroDesk AI', '', null)).$1;
-    final profile = ref.watch(profileProvider).value;
     final ws = ref.read(desktopWsServiceProvider);
+    final dark = ref.watch(isDarkProvider);
     return Container(
-      height: 60,
+      height: 56,
       padding: EdgeInsets.symmetric(horizontal: padding),
       decoration: BoxDecoration(color: AppTheme.backgroundWhite, border: Border(bottom: BorderSide(color: AppTheme.borderGrey))),
       child: Row(
@@ -86,10 +82,10 @@ class _TopBar extends ConsumerWidget {
           if (showMenu)
             Builder(builder: (ctx) => IconButton(
                   tooltip: tr('Menu'),
-                  icon: Icon(Icons.menu, color: AppTheme.textDark),
+                  icon: Icon(Icons.menu_rounded, color: AppTheme.textDark),
                   onPressed: () => Scaffold.of(ctx).openDrawer(),
                 )),
-          Text(tr(title), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+          Text(tr(title), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
           const Spacer(),
           ValueListenableBuilder<String>(
             valueListenable: ws.status,
@@ -101,120 +97,147 @@ class _TopBar extends ConsumerWidget {
               };
               return Tooltip(
                 message: tr('Connection to the NeuroDesk server, which brings tasks from your phone'),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.circle, size: 8, color: color),
-                    const SizedBox(width: 6),
-                    Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
-                  ]),
-                ),
+                child: StatusBadge(label: label, color: color),
               );
             },
           ),
-          const SizedBox(width: 8),
-          IconButton(
-            tooltip: tr('Show QR code to link your phone again'),
-            icon: Icon(Icons.qr_code_2, color: AppTheme.textDark),
-            onPressed: () => context.go('/connection'),
+          const SizedBox(width: 10),
+          _BarIcon(
+            tooltip: tr(dark ? 'Switch to light theme' : 'Switch to dark theme'),
+            icon: dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            onTap: () => ref.read(appSettingsProvider.notifier).setThemeMode(dark ? ThemeMode.light : ThemeMode.dark),
           ),
-          const SizedBox(width: 8),
-          if (profile != null)
-            Tooltip(
-              message: profile.email,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => context.go('/settings?section=account'),
-                child: Row(children: [
-                  CircleAvatar(
-                    radius: 15,
-                    backgroundColor: AppTheme.secondaryBlue,
-                    foregroundImage: profile.avatar != null ? NetworkImage(profile.avatar!) : null,
-                    child: Text(profile.initials, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.accent)),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(profile.name.isNotEmpty ? profile.name : profile.email, style: TextStyle(fontSize: 13, color: AppTheme.textDark)),
-                ]),
-              ),
-            ),
+          const SizedBox(width: 6),
+          _BarIcon(tooltip: tr('Show QR code to link your phone again'), icon: Icons.qr_code_2_rounded, onTap: () => context.go('/connection')),
         ],
       ),
     );
   }
 }
 
-class _Sidebar extends StatelessWidget {
+class _BarIcon extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+  const _BarIcon({required this.tooltip, required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: tooltip,
+        child: Material(
+          color: AppTheme.backgroundWhite,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: AppTheme.borderGrey)),
+          child: InkWell(
+            customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+            onTap: onTap,
+            child: SizedBox(width: 34, height: 34, child: Icon(icon, size: 18, color: AppTheme.textDark)),
+          ),
+        ),
+      );
+}
+
+/// Pill with a dot and a label: status is never shown by colour alone.
+class StatusBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+  const StatusBadge({super.key, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 24,
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        decoration: BoxDecoration(color: color.withValues(alpha: AppTheme.dark ? 0.16 : 0.12), borderRadius: BorderRadius.circular(999)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: color)),
+        ]),
+      );
+}
+
+class _Sidebar extends ConsumerWidget {
   final bool inDrawer;
   const _Sidebar({this.inDrawer = false});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final currentPath = GoRouterState.of(context).uri.path;
+    final profile = ref.watch(profileProvider).value;
     return Container(
-      width: inDrawer ? null : 250,
+      width: inDrawer ? null : 240,
       decoration: BoxDecoration(
         color: AppTheme.backgroundWhite,
         border: inDrawer ? null : Border(right: BorderSide(color: AppTheme.borderGrey)),
       ),
+      padding: const EdgeInsets.fromLTRB(10, 14, 10, 10),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Row(
-              children: [
-                Image.asset('assets/images/applogo.png', width: 30, height: 30, errorBuilder: (c, e, s) => const Icon(Icons.memory, color: AppTheme.primaryBlue, size: 30)),
-                const SizedBox(width: 12),
-                Flexible(child: Text('NeuroDesk AI Agent', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark))),
-              ],
-            ),
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 14),
+            child: Row(children: [
+              const _LogoMark(),
+              const SizedBox(width: 10),
+              Flexible(child: Text('NeuroDesk AI', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textDark))),
+            ]),
           ),
+          const SizedBox(height: 10),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: EdgeInsets.zero,
               children: [
                 for (final n in _nav)
                   if (n.$3 == null)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-                      child: Text(tr(n.$1), style: TextStyle(fontSize: 10, color: AppTheme.textLight, fontWeight: FontWeight.bold)),
+                      padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
+                      child: Text(tr(n.$1), style: TextStyle(fontSize: 10.5, color: AppTheme.textLight, fontWeight: FontWeight.w600, letterSpacing: 0.8)),
                     )
                   else
                     _item(context, n.$1, n.$2, n.$3!, currentPath),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                Divider(color: AppTheme.borderGrey, height: 1),
-                const SizedBox(height: 4),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    leading: const Icon(Icons.qr_code_2, color: AppTheme.primaryBlue, size: 20),
-                    title: Text(tr('Scan QR again'), style: TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w600, fontSize: 14)),
-                    subtitle: Text(tr('Link your phone again'), style: TextStyle(color: AppTheme.textLight, fontSize: 11)),
-                    onTap: () => context.go('/connection'),
-                  ),
+          const SizedBox(height: 8),
+          const _AgentStatusPill(),
+          const SizedBox(height: 8),
+          Divider(color: AppTheme.borderGrey, height: 1),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppTheme.rSm),
+                onTap: () {
+                  if (inDrawer) Navigator.of(context).pop();
+                  context.go('/settings?section=account');
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Row(children: [
+                    CircleAvatar(
+                      radius: 15,
+                      backgroundColor: AppTheme.fill,
+                      foregroundImage: profile?.avatar != null ? NetworkImage(profile!.avatar!) : null,
+                      child: Text(profile?.initials ?? '', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(profile == null ? tr('Account') : (profile.name.isNotEmpty ? profile.name : profile.email),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
+                        if (profile != null && profile.name.isNotEmpty)
+                          Text(profile.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: AppTheme.textLight)),
+                      ]),
+                    ),
+                  ]),
                 ),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    leading: const Icon(Icons.logout, color: Colors.red, size: 20),
-                    title: Text(tr('Logout'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600, fontSize: 14)),
-                    onTap: () => confirmLogout(context),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+            IconButton(
+              tooltip: tr('Logout'),
+              icon: Icon(Icons.logout_rounded, size: 18, color: AppTheme.textLight),
+              onPressed: () => confirmLogout(context),
+            ),
+          ]),
         ],
       ),
     );
@@ -222,29 +245,118 @@ class _Sidebar extends StatelessWidget {
 
   Widget _item(BuildContext context, String title, String iconPath, String path, String currentPath) {
     final isSelected = currentPath.startsWith(path);
+    final fg = isSelected ? AppTheme.accent : AppTheme.textLight;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: AnimatedContainer(
-        duration: kAnimFast,
-        curve: Curves.easeOut,
-        decoration: BoxDecoration(color: isSelected ? AppTheme.secondaryBlue : Colors.transparent, borderRadius: BorderRadius.circular(14), border: isSelected ? Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.25)) : null),
-        child: Material(
-          color: Colors.transparent,
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: isSelected ? AppTheme.secondaryBlue : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          child: ListTile(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            leading: SvgPicture.asset(iconPath,
-                colorFilter: ColorFilter.mode(isSelected ? AppTheme.accent : AppTheme.textLight, BlendMode.srcIn), width: 20, height: 20),
-            title: Text(tr(title),
-                style: TextStyle(color: isSelected ? AppTheme.accent : AppTheme.textDark, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal, fontSize: 14)),
-            dense: true,
-            onTap: () {
-              if (inDrawer) Navigator.of(context).pop();
-              context.go(path);
-            },
+          hoverColor: AppTheme.fill,
+          onTap: () {
+            if (inDrawer) Navigator.of(context).pop();
+            context.go(path);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(children: [
+              SvgPicture.asset(iconPath, colorFilter: ColorFilter.mode(fg, BlendMode.srcIn), width: 18, height: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(tr(title),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: isSelected ? AppTheme.accent : AppTheme.textDark, fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500, fontSize: 13)),
+              ),
+            ]),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _LogoMark extends StatelessWidget {
+  const _LogoMark();
+
+  @override
+  Widget build(BuildContext context) => Image.asset('assets/images/applogo.png',
+      width: 30, height: 30, errorBuilder: (c, e, s) => const Icon(Icons.memory, color: AppTheme.primaryBlue, size: 30));
+}
+
+/// Persistent agent state shown at the bottom of the sidebar:
+/// Online, Working, Waiting for Approval, Paused, Offline.
+class _AgentStatusPill extends ConsumerWidget {
+  const _AgentStatusPill();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final agent = ref.watch(agentProvider);
+    final pending = ref.watch(pendingApprovalsProvider);
+    final (String label, String sub, Color color, bool live) = !agent.isRunning
+        ? (tr('Agent Offline'), tr('Local agent is not running'), AppTheme.textLight, false)
+        : agent.stopped
+            ? (tr('Agent Paused'), tr('Resume from the dashboard'), AppTheme.accent, false)
+            : pending.items.isNotEmpty
+                ? (tr('Waiting for Approval'), '${pending.items.length} ${tr('pending')}', AppTheme.warningYellow, true)
+                : pending.inFlight.isNotEmpty
+                    ? (tr('Agent Working'), tr('Running your task'), AppTheme.cyan, true)
+                    : (tr('Agent Online'), tr('Ready for tasks'), AppTheme.successGreen, false);
+    return Tooltip(
+      message: tr('Status of the agent on this PC'),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(color: color.withValues(alpha: AppTheme.dark ? 0.14 : 0.10), borderRadius: BorderRadius.circular(AppTheme.rMd)),
+        child: Row(children: [
+          live ? PulseDot(color: color) : Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color)),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: AppTheme.textLight)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// A softly pulsing dot for live agent activity. Holds still under reduced-motion settings.
+class PulseDot extends StatefulWidget {
+  final Color color;
+  const PulseDot({super.key, required this.color});
+
+  @override
+  State<PulseDot> createState() => _PulseDotState();
+}
+
+class _PulseDotState extends State<PulseDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.of(context).disableAnimations;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) {
+        final t = still ? 1.0 : _c.value;
+        return Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: widget.color.withValues(alpha: 0.45 + 0.55 * t),
+            shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: widget.color.withValues(alpha: 0.3), spreadRadius: 2 + 2 * t)],
+          ),
+        );
+      },
     );
   }
 }
@@ -259,7 +371,7 @@ Future<void> confirmLogout(BuildContext context) async {
       content: Text(tr('Are you sure you want to logout?')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Logout'), style: const TextStyle(color: Colors.red))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Logout'), style: const TextStyle(color: AppTheme.errorRed))),
       ],
     ),
   );

@@ -1,0 +1,195 @@
+{
+  "summary": {
+    "sites_tried": 18,
+    "sites_reached": 15,
+    "forms_with_fields": 14,
+    "fields_tried": 69,
+    "fields_filled": 68,
+    "fill_rate": 0.986,
+    "read_back_rate": 0.986
+  },
+  "sites": [
+    {
+      "url": "https://demoqa.com/automation-practice-form",
+      "reached": false,
+      "error": "no answer in time: TimeoutError"
+    },
+    {
+      "url": "https://www.selenium.dev/selenium/web/web-form.html",
+      "reached": false,
+      "error": "no answer in time: TimeoutError"
+    },
+    {
+      "url": "https://httpbin.org/forms/post",
+      "reached": true,
+      "title": "",
+      "fields": 7,
+      "tried": 6,
+      "filled": 6,
+      "read_back_matches": 6,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://testpages.eviltester.com/styled/basic-html-form-test.html",
+      "reached": true,
+      "title": "HTML Form",
+      "fields": 8,
+      "tried": 5,
+      "filled": 5,
+      "read_back_matches": 5,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://practice-automation.com/form-fields/",
+      "reached": true,
+      "title": "Form Fields",
+      "fields": 7,
+      "tried": 6,
+      "filled": 6,
+      "read_back_matches": 6,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://ultimateqa.com/filling-out-forms/",
+      "reached": true,
+      "title": "",
+      "fields": 0,
+      "tried": 0,
+      "filled": 0,
+      "read_back_matches": 0,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://qavbox.github.io/demo/signup/",
+      "reached": true,
+      "title": "Registration Form",
+      "fields": 9,
+      "tried": 6,
+      "filled": 6,
+      "read_back_matches": 6,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://www.tutorialspoint.com/selenium/practice/selenium_automation_practice.php",
+      "reached": true,
+      "title": "Selenium - Automation Practice Form",
+      "fields": 15,
+      "tried": 14,
+      "filled": 14,
+      "read_back_matches": 14,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://formsmarts.com/html-form-example",
+      "reached": true,
+      "title": "Online Form Examples",
+      "fields": 1,
+      "tried": 1,
+      "filled": 1,
+      "read_back_matches": 1,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://www.w3schools.com/howto/howto_css_contact_form.asp",
+      "reached": true,
+      "title": "HOW TO TUTORIAL",
+      "fields": 6,
+      "tried": 6,
+      "filled": 6,
+      "read_back_matches": 6,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Your_first_form",
+      "reached": false,
+      "error": "no answer in time: TimeoutError"
+    },
+    {
+      "url": "https://getbootstrap.com/docs/5.3/forms/overview/",
+      "reached": true,
+      "title": "Forms",
+      "fields": 7,
+      "tried": 5,
+      "filled": 5,
+      "read_back_matches": 5,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://www.lambdatest.com/selenium-playground/input-form-demo",
+      "reached": true,
+      "title": "Form Demo",
+      "fields": 11,
+      "tried": 10,
+      "filled": 10,
+      "read_back_matches": 10,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://letcode.in/edit",
+      "reached": true,
+      "title": "Input",
+      "fields": 6,
+      "tried": 5,
+      "filled": 4,
+      "read_back_matches": 4,
+      "failed": {
+        "dontwrite": "changed_by_page"
+      },
+      "login_wall": false
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/login",
+      "reached": true,
+      "title": "The Internet",
+      "fields": 2,
+      "tried": 1,
+      "filled": 1,
+      "read_back_matches": 1,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/inputs",
+      "reached": true,
+      "title": "The Internet",
+      "fields": 1,
+      "tried": 1,
+      "filled": 1,
+      "read_back_matches": 1,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/dropdown",
+      "reached": true,
+      "title": "The Internet",
+      "fields": 1,
+      "tried": 1,
+      "filled": 1,
+      "read_back_matches": 1,
+      "failed": {},
+      "login_wall": false
+    },
+    {
+      "url": "https://the-internet.herokuapp.com/checkboxes",
+      "reached": true,
+      "title": "The Internet",
+      "fields": 2,
+      "tried": 2,
+      "filled": 2,
+      "read_back_matches": 2,
+      "failed": {},
+      "login_wall": false
+    }
+  ]
+}

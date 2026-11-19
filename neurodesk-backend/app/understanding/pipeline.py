@@ -248,7 +248,11 @@ async def _handle(db: Session, user: User, device_id: Optional[int], text: str, 
 
     # 2. normalise (multilingual detection; original is kept in task log; internal commands in English)
     lang_prof = multilingual.detect_language(text)
-    base_text = multilingual.normalize_to_english(text, lang_prof) if lang_prof.is_multilingual else text
+    how, lang_risk = None, "safe"
+    if lang_prof.is_multilingual:
+        base_text, how, lang_risk = await multilingual.to_english(text, lang_prof)  # rules first, the model only where they fall short
+    else:
+        base_text = text
     names = [n.split()[0] for n in ctx.installed if n]
     norm = normalize(base_text, names)
     working = norm.confirm_phrase if (norm.needs_confirmation and norm.confirm_phrase) else norm.text
@@ -342,6 +346,12 @@ async def _handle(db: Session, user: User, device_id: Optional[int], text: str, 
         return await done(cmd)
 
     verdict = cand.verdict
+    if lang_risk != "safe" and verdict not in ("unsafe", "unsupported"):
+        # the translation step judged a request in another language harmful or impossible; the English rules did not recognise its wording
+        verdict = "unsafe" if lang_risk == "unsafe" else "unsupported"
+        cand.response = ("I can't help with that: it would harm or take over someone else's account, device or data." if verdict == "unsafe"
+                         else "That's not something a computer can do, so I haven't done anything.")
+        cand.alternatives, cand.alternative_text = [], None
 
     # 6. things that must not reach a planner as a plan
     if verdict == "unsafe":

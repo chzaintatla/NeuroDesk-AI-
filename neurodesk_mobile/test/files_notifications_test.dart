@@ -63,6 +63,12 @@ void main() {
       expect(c?.serverUrl, startsWith('https://'));
     });
 
+    test('a typed short code is read however it is typed', () {
+      expect(normalizeShortCode('k7p4-9qxm'), 'K7P49QXM');
+      expect(normalizeShortCode(' K7P4 9QXM '), 'K7P49QXM');
+      expect(normalizeShortCode('k7p4'), hasLength(4));
+    });
+
     test('old codes and anything else are rejected', () {
       for (final raw in [
         '{"server_url":"https://x","device_id":7}',

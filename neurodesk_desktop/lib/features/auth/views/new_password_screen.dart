@@ -75,7 +75,7 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                 height: 92,
                 decoration: BoxDecoration(
                   color: p.softCard,
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [BoxShadow(color: kPurple.withValues(alpha: 0.15), blurRadius: 24, offset: const Offset(0, 10))],
                 ),
                 child: Icon(Icons.verified_user_rounded, size: 46, color: p.accent),

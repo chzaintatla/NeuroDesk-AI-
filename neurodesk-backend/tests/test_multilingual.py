@@ -105,3 +105,33 @@ def test_paths_and_urls_preserved():
     url_inp = "https://github.com/neurodesk chrome mein kholo"
     norm_url = normalize_to_english(url_inp)
     assert "https://github.com/neurodesk" in norm_url
+
+
+import pytest as _pytest
+
+_ROMAN_SOFTWARE = [
+    ("mujhe vlc install kar do", "install vlc"),
+    ("mere pc mein 7zip install karo", "install 7zip"),
+    ("zoom install karna hai", "install zoom"),
+    ("vlc install kar dein please", "install vlc"),
+    ("vlc aur 7zip install karo", "install vlc and 7zip"),
+    ("python install kardo aur phir vscode install kardo", "install python and vscode"),
+    ("vlc hata do", "uninstall vlc"),
+    ("whatsapp uninstall karo", "uninstall whatsapp"),
+    ("mujhe git chahiye", "install git"),
+    ("whatsapp lagao", "install whatsapp"),
+    ("mere liye calculator kholo", "open calculator"),
+    ("zara notepad khol do", "open notepad"),
+    ("mujhe notepad kholna hai", "open notepad"),
+    ("ipconfig chalao", "run ipconfig"),
+    ("python ka version batao", "check my python version"),
+]
+
+
+@_pytest.mark.parametrize("said,english", _ROMAN_SOFTWARE)
+def test_roman_urdu_software_and_open_requests(said, english):
+    assert normalize_to_english(said) == english
+
+
+def test_plain_english_with_me_is_not_roman_urdu():
+    assert not detect_language("get me Notepad++").is_multilingual

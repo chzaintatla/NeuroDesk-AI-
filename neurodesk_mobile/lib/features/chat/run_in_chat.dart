@@ -8,7 +8,8 @@ import 'package:neurodesk/features/tools/services/device_actions.dart' show erro
 
 /// Every request started outside the chat (Tools, Habits, "Run again", Custom Tasks) goes through here, so it
 /// lands in a saved conversation and the user sees it run in Chat — never in a separate, throw-away history.
-/// The open chat is kept (the request joins it); with none open, a new one is made.
+/// Each entry from outside the chat starts its OWN new conversation (it is never joined to the chat that happened to be
+/// open). A chat is only ever closed by the user, so it can be continued for as long as they want.
 
 /// Back to the main screen, on the Chat tab.
 void _showChat(BuildContext context) {
@@ -20,6 +21,7 @@ void _showChat(BuildContext context) {
 /// A typed request ("open chrome and search the news"): sent to the PC from the chat, as if typed there.
 Future<void> runCommandInChat(BuildContext context, String command) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  container.read(conversationControllerProvider.notifier).startNew(forget: false);
   _showChat(context);
   await container.read(chatViewModelProvider.notifier).sendToDesktop(command);
 }
@@ -31,6 +33,7 @@ Future<String?> runActionInChat(BuildContext context, {required int deviceId, re
   final container = ProviderScope.containerOf(context, listen: false);
   final convs = container.read(conversationControllerProvider.notifier);
   try {
+    convs.startNew(forget: false);
     final conversationId = await convs.ensureActive();
     await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action, 'params': params, 'conversation_id': conversationId, 'prompt': prompt});
     if (!context.mounted) return null;

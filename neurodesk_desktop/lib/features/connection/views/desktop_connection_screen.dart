@@ -1,3 +1,4 @@
+import '../../../core/theme.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -43,6 +44,8 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
   // the one-time pairing shown in the QR (see backend app/api/pairing.py)
   String? _pairingId;
   String? _pairingCode;
+  // the same pairing as 8 typed characters (XXXX-XXXX) for the phone's "Enter code manually"
+  final ValueNotifier<String?> _shortCode = ValueNotifier<String?>(null);
   String? _authToken;
   Timer? _poll;
 
@@ -65,6 +68,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
     _timer?.cancel();
     _poll?.cancel();
     _peerSub?.cancel();
+    _shortCode.dispose();
     super.dispose();
   }
 
@@ -133,6 +137,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
         _deviceId = deviceId;
         _pairingId = pairing.$1;
         _pairingCode = pairing.$2;
+        _shortCode.value = pairing.$3;
         _loading = false;
       });
       _startTimer();
@@ -171,7 +176,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
   }
 
   /// A short-lived, one-time pairing request; any older code for this PC stops working.
-  Future<(String, String)?> _createPairing(String token, int deviceId) async {
+  Future<(String, String, String?)?> _createPairing(String token, int deviceId) async {
     try {
       final r = await http
           .post(Uri.parse('$_baseUrl/pairing/requests'),
@@ -180,7 +185,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
           .timeout(const Duration(seconds: 30));
       if (r.statusCode != 201) return null;
       final body = jsonDecode(r.body) as Map<String, dynamic>;
-      return (body['pairing_id'] as String, body['code'] as String);
+      return (body['pairing_id'] as String, body['code'] as String, body['short_code'] as String?);
     } catch (_) {
       return null;
     }
@@ -228,21 +233,33 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: p.card,
-        title: Text(tr('Manual connection'), style: TextStyle(color: p.title, fontWeight: FontWeight.w800)),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tr('If scanning does not work, use these details:'), style: TextStyle(color: p.body)),
-          const SizedBox(height: 14),
-          _kv('Server', AppConfig.backendUrl, p),
-          _kv('Device ID', _deviceId?.toString() ?? 'not registered yet', p),
-          _kv('This PC', _deviceName, p),
-        ]),
+        title: Text(tr('Manual connection'), style: TextStyle(color: p.title, fontWeight: FontWeight.w700)),
+        content: ValueListenableBuilder<String?>(
+          valueListenable: _shortCode,
+          builder: (_, code, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tr('If scanning does not work, open NeuroDesk on your phone, tap Scan QR, then "Enter code manually" and type this code:'), style: TextStyle(color: p.body, height: 1.4)),
+            const SizedBox(height: 16),
+            Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                decoration: BoxDecoration(color: p.softCard, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.accent.withValues(alpha: 0.4))),
+                child: SelectableText(code ?? '…', style: TextStyle(color: p.title, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 4, fontFeatures: const [FontFeature.tabularFigures()])),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _kv('This PC', _deviceName, p),
+            Text(tr('The code works once and expires with the QR code. Your phone must be signed in to the same NeuroDesk account.'), style: TextStyle(color: p.body, fontSize: 12, height: 1.4)),
+          ]),
+        ),
         actions: [
           TextButton(
             onPressed: () {
-              Clipboard.setData(ClipboardData(text: _qrData));
-              showStatusSnackBar(context, 'Connection details copied');
+              final code = _shortCode.value;
+              if (code == null) return;
+              Clipboard.setData(ClipboardData(text: code));
+              showStatusSnackBar(context, 'Code copied');
             },
-            child: Text(tr('Copy details')),
+            child: Text(tr('Copy code')),
           ),
           TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Close'))),
         ],
@@ -280,7 +297,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
           const SizedBox(height: 10),
           AgentControlCard(p: p, compact: true),
           const SizedBox(height: 14),
-          Text(tr('How to Connect'), textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 18)),
+          Text(tr('How to Connect'), textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 18)),
           const SizedBox(height: 12),
           LayoutBuilder(builder: (context, c) {
             final narrow = c.maxWidth < 560;
@@ -323,8 +340,8 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFD9D4FF), width: 1.5),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderGrey),
         boxShadow: [BoxShadow(color: kPurple.withValues(alpha: 0.16), blurRadius: 28, offset: const Offset(0, 8))],
       ),
       child: AnimatedSwitcher(
@@ -335,7 +352,7 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
             ? const Center(key: ValueKey('l'), child: CircularProgressIndicator(color: kPurple))
             : _error != null
                 ? Column(key: const ValueKey('e'), mainAxisAlignment: MainAxisAlignment.center, children: [
-                    const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 36),
+                    const Icon(Icons.error_outline, color: AppTheme.errorRed, size: 36),
                     const SizedBox(height: 8),
                     Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF475569), fontSize: 12)),
                     const SizedBox(height: 8),
@@ -346,8 +363,8 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
                     child: QrImageView(
                       data: _qrData,
                       version: QrVersions.auto,
-                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF1E1B4B)),
-                      dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Color(0xFF1E1B4B)),
+                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF101522)),
+                      dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Color(0xFF101522)),
                     ),
                   ),
       ),
@@ -396,13 +413,13 @@ class _DesktopConnectionScreenState extends ConsumerState<DesktopConnectionScree
               height: 24,
               alignment: Alignment.center,
               decoration: const BoxDecoration(color: kPurple, shape: BoxShape.circle),
-              child: Text('$n', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+              child: Text('$n', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
             ),
             const Spacer(),
           ]),
           Icon(icon, size: 30, color: p.title),
           const SizedBox(height: 8),
-          Text(title, textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 14)),
+          Text(title, textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 14)),
           const SizedBox(height: 4),
           Text(body, textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 12, height: 1.3)),
         ]),

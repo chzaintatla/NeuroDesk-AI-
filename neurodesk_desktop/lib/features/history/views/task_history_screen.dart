@@ -2,13 +2,12 @@ import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
 import '../../../core/i18n.dart';
 import '../../../core/animations.dart';
 import '../../../core/responsive_layout.dart';
 import '../../../core/network/api_client.dart';
-import '../../chat/viewmodels/chat_viewmodel.dart';
+import '../../../core/task_format.dart';
 import '../viewmodels/task_history_viewmodel.dart';
 
 const _filters = {
@@ -118,7 +117,7 @@ class _TaskHistoryScreenState extends ConsumerState<TaskHistoryScreen> {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Padding(
                             padding: const EdgeInsets.all(8),
-                            child: Text(tr(entry.key), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark)),
+                            child: Text(tr(entry.key), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: AppTheme.textDark)),
                           ),
                           for (final c in entry.value) _taskRow(c),
                         ]),
@@ -156,7 +155,7 @@ class _TaskHistoryScreenState extends ConsumerState<TaskHistoryScreen> {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-            child: Text(tr(taskStatusLabel(cmd.status)), style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.bold)),
+            child: Text(tr(taskStatusLabel(cmd.status)), style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.w600)),
           ),
         ]),
       ),
@@ -211,7 +210,7 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
               if (_error != null) Text(trf('Could not load the details: {e}', {'e': _error}), style: const TextStyle(color: AppTheme.errorRed)),
               if (_events == null && _error == null) const SkeletonList(),
               if (_events != null) ...[
-                Text(tr('Steps'), style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+                Text(tr('Steps'), style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark)),
                 const SizedBox(height: 8),
                 if (_events!.isEmpty) Text(tr('No steps were recorded for this task.'), style: TextStyle(color: AppTheme.textLight)),
                 for (final e in _events!)
@@ -226,7 +225,7 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
                   ),
                 if ((_output ?? '').trim().isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  Text(tr('Result'), style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+                  Text(tr('Result'), style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark)),
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
@@ -240,14 +239,6 @@ class _TaskDetailState extends ConsumerState<_TaskDetail> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ref.read(chatViewModelProvider.notifier).sendCommand(widget.cmd.command);
-              context.go('/chat');
-            },
-            child: Text(tr('Run again')),
-          ),
           ElevatedButton(onPressed: () => Navigator.pop(context), child: Text(tr('Close'))),
         ],
       );

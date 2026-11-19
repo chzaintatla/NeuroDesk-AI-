@@ -41,6 +41,12 @@ INSTALL = re.compile(r"^\s*(?:please\s+)?(?P<verb>install|update|upgrade|uninsta
 DEPS = re.compile(r"^\s*(?:please\s+)?install\s+(?:the\s+)?(?:required\s+|project\s+|my\s+)?(?P<eco>flutter\s+|python\s+|node\s+|npm\s+|pip\s+)?(?:packages|dependencies|deps)(?:\s+(?:in|for)\s+(?:my\s+)?(?P<where>.+?))?\s*[.!]*$", re.I)
 SVC_STATUS = re.compile(r"^\s*(?:is|check|show)\s+(?:the\s+)?(?P<name>[\w .-]{2,60}?)\s+service(?:\s+(?:running|status|state))?\s*[?.!]*$|^\s*(?:status|state)\s+of\s+(?:the\s+)?(?P<name2>[\w .-]{2,60}?)\s+service\s*[?.!]*$", re.I)
 SVC_ACTION = re.compile(r"^\s*(?P<action>start|stop|restart)\s+(?:the\s+)?(?P<name>[\w .-]{2,60}?)\s+service\s*[.!]*$", re.I)
+UPDATE_ALL = re.compile(r"^\s*(?:please\s+)?(?:update|upgrade)\s+(?:all|everything|every\s+app|all\s+(?:my\s+)?(?:software|apps|applications|programs))(?:\s+(?:on|in)\s+(?:my|this|the)\s+(?:pc|laptop|computer))?\s*[.!]*$", re.I)
+# "I need X installed", "get me X", "set up X", "download and install X": the same as "install X"
+WANT_INSTALL = re.compile(r"^\s*(?:please\s+)?(?:i\s+(?:need|want)\s+(?:to\s+have\s+)?|get\s+me\s+|set\s*up\s+|download\s+and\s+install\s+|can\s+you\s+get\s+|put\s+)(?P<name>.+?)(?:\s+(?:installed|set\s+up))?(?:\s+(?:on|in)\s+(?:my|this|the)\s+(?:pc|laptop|computer))?\s*[.!]*$", re.I)
+WHICH_VERSION = re.compile(r"^\s*(?:which|what)\s+version\s+of\s+(?P<name>.+?)\s+(?:do\s+i\s+have|is\s+installed|have\s+i\s+got|am\s+i\s+(?:using|running))(?:\s+(?:on|in)\s+(?:my|this)\s+pc)?\s*[?.!]*$"
+                           r"|^\s*(?:which|what)\s+version\s+is\s+(?P<name2>.+?)(?:\s+(?:on|in)\s+(?:my|this)\s+pc)?\s*[?.!]*$", re.I)
+_THEN = re.compile(r"\s+(?:and\s+)?(?:then|after\s+that|afterwards)\b.*$", re.I)
 YES = re.compile(r"^\s*(?:yes|yeah|yep|ok(?:ay)?|sure|confirm|go\s+ahead|do\s+it|proceed)\b(?:[,.!]?\s*(?:run|install|uninstall|update|restart|stop|start|close)?\s*(?:it|them|the\s+command)?)?\s*[.!]*$", re.I)
 NO = re.compile(r"^\s*(?:no|nope|cancel|don't|do\s+not|stop)\b", re.I)
 CHOICE = "terminal_choice"
@@ -48,6 +54,17 @@ _TOOLS = {"python": "python", "flutter": "flutter", "git": "git", "node": "node"
           "npm": "npm", "pip": "pip", "dotnet": "dotnet", ".net": "dotnet", "go": "go", "rust": "rustc", "cargo": "cargo", "docker": "docker",
           "winget": "winget", "powershell": "powershell"}
 _DEV_TOOLS = ["python", "pip", "git", "node", "npm", "flutter", "dart", "java", "dotnet", "docker"]
+
+
+def split_names(raw: str) -> list:
+    """"vlc and 7zip" / "git, node and python" -> several software names (only when each part is short, so a single
+    name that contains "and" stays whole). Anything after "and then ..." is not part of the name."""
+    raw = _THEN.sub("", raw or "").strip(" .!?")
+    raw = re.sub(r"\s+(?:for\s+me|please)$", "", raw, flags=re.I)
+    parts = [p.strip(" .") for p in re.split(r"\s*(?:,|&|\band\b)\s*", raw, flags=re.I) if p.strip(" .")]
+    if len(parts) > 1 and all(len(p.split()) <= 3 for p in parts):
+        return parts[:6]
+    return [raw] if raw else []
 
 
 def _shell(word: Optional[str]) -> Optional[str]:
@@ -167,17 +184,26 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
     if m and not INSTALL.match(text):
         name = (m.group("name") or m.group("name2")).strip()
         return await dispatch(db, user, device_id, conv, "svc_status", {"name": name}, f"Check the {name} service", {"kind": "svc_status"}, "read", source)
+    if UPDATE_ALL.match(text):
+        return await _update_all(db, user, device_id, conv, source)
+    m = WHICH_VERSION.match(text)
+    if m:
+        name = (m.group("name") or m.group("name2") or "").strip(" ?.")
+        if name and not re.fullmatch(r"python|flutter|git|node(?:\.?js)?|java|dart|npm|pip|dotnet|docker", name, re.I):  # dev tools: the version check below
+            return await dispatch(db, user, device_id, conv, "sw_version", {"name": name}, f"Which version of {name} is installed",
+                                  {"kind": "sw_version", "name": name}, "read", source)
     m = INSTALL.match(text)
-    if m and not re.search(r"\b(pip|npm|pnpm|yarn|choco|scoop|winget)\b", m.group("name"), re.I):
-        verb = {"remove": "uninstall", "upgrade": "update"}.get(m.group("verb").lower(), m.group("verb").lower())
-        name = re.sub(r"^(?:the\s+)?(?:latest\s+)?", "", m.group("name").strip(), flags=re.I)
-        return await dispatch(db, user, device_id, conv, "sw_find", {"name": name}, f"Find {name} in the Windows Package Manager",
-                              {"kind": "sw_find", "verb": verb, "name": name}, "read", source)
+    want = None if m else WANT_INSTALL.match(text)
+    if (m or want) and not re.search(r"\b(pip|npm|pnpm|yarn|choco|scoop|winget)\b", (m or want).group("name"), re.I):
+        verb = {"remove": "uninstall", "upgrade": "update"}.get(m.group("verb").lower(), m.group("verb").lower()) if m else "install"
+        return await start_software(db, user, device_id, conv, verb, split_names((m or want).group("name")), source)
     m = RUN.match(text)
     if m:
         cmd = m.group("cmd").strip().strip("`")
         if not cmd or len(cmd) > 4000:
             return None
+        if not m.group("q") and re.match(r"(?:the|a|an|my|this|that|it|all|some|every|any|these|those)\s", cmd, re.I):
+            return None  # "run the setup in downloads" is a request in words, not a command: the planner reads it
         if m.group("n"):
             s = _by_n(st, int(m.group("n")))
             if not s:
@@ -192,6 +218,33 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
             s = _selected(st)
         return await _execute(db, user, device_id, conv, cmd, source, session=s, admin=bool(m.group("admin")))
     return None
+
+
+async def start_software(db, user, device_id, conv, verb: str, names: list, source: str = "mobile") -> Optional[Command]:
+    """Finds the first of `names` in winget (then asks which package / confirms); the rest wait in `queue` and are
+    started one by one as each install finishes."""
+    names = [re.sub(r"^(?:the\s+)?(?:latest\s+)?", "", n.strip(), flags=re.I) for n in names if n and n.strip()]
+    if not names:
+        return await _say(db, user, device_id, conv, "Which software? For example \"install VLC\".")
+    name, queue = names[0], names[1:]
+    if re.fullmatch(r"(?:all|everything)(?:\s+.*)?", name, re.I) and verb == "update":
+        return await _update_all(db, user, device_id, conv, source)
+    return await dispatch(db, user, device_id, conv, "sw_prepare", {"name": name}, f"Check {name}: package, version, publisher, this PC",
+                          {"kind": "sw_find", "verb": verb, "name": name, "queue": queue}, "read", source)
+
+
+UPGRADE_ALL = "winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity"
+
+
+async def _update_all(db, user, device_id, conv, source):
+    """"Update everything": first the list of what has an update, then one yes."""
+    return await dispatch(db, user, device_id, conv, "sw_upgradable", {}, "See which apps have updates", {"kind": "sw_upgradable"}, "read", source)
+
+
+async def _next_in_queue(db, user, conv, device_id, purpose: dict) -> None:
+    queue = purpose.get("queue") or []
+    if queue and conv is not None and user is not None:
+        await start_software(db, user, device_id, conv, purpose.get("verb", "install"), queue)
 
 
 _NAMES = {"powershell": "Windows PowerShell", "pwsh": "PowerShell 7", "cmd": "Command Prompt"}
@@ -277,8 +330,8 @@ async def _pending(db, user, device_id, text, conv, source) -> Optional[Command]
             last_msg.meta = json.dumps(meta)
             db.commit()
             c = meta["choices"][int(m.group(1)) - 1]
-            return await dispatch(db, user, device_id, conv, "sw_details", {"id": c["id"]}, f"Check the package {c['id']}",
-                                  {"kind": "sw_details", "verb": meta.get("verb", "install")}, "read", source, chained=True)
+            return await dispatch(db, user, device_id, conv, "sw_prepare", {"id": c["id"]}, f"Check the package {c['id']}",
+                                  {"kind": "sw_details", "verb": meta.get("verb", "install"), "queue": meta.get("queue") or []}, "read", source, chained=True)
     return None
 
 
@@ -325,7 +378,7 @@ async def on_result(db: Session, command: Command, status: str, output: str) -> 
     conv = db.query(Conversation).filter(Conversation.id == command.conversation_id).first()
     st = _sessions(db, conv)
 
-    if not data.get("ok") and op not in ("execute", "run_once", "output", "sw_install", "sw_uninstall", "svc_action"):
+    if not data.get("ok") and op not in ("execute", "run_once", "output", "sw_install", "sw_install_verified", "sw_uninstall", "svc_action"):
         code = data.get("code")
         text = str(data.get("error") or "It did not work.")[:600]
         if code == "no_session":
@@ -431,12 +484,21 @@ async def on_result(db: Session, command: Command, status: str, output: str) -> 
         return True
     if kind == "deps_inspect":
         return await _deps_plan(db, user, command, conv, data, purpose)
-    if kind == "sw_find":
-        return await _sw_found(db, user, command, conv, data, purpose)
-    if kind == "sw_details":
-        return await _sw_confirm(db, user, command, conv, {**data, "verb": purpose.get("verb", "install")})
+    if kind in ("sw_find", "sw_details"):
+        if data.get("package"):  # a package was settled: facts first, then one question
+            return await _sw_confirm_prepared(db, user, command, conv, data, purpose)
+        if kind == "sw_find":  # several matches, or instructions only
+            return await _sw_found(db, user, command, conv, data, purpose)
+        return await _sw_confirm(db, user, command, conv, {**data, "verb": purpose.get("verb", "install"), "queue": purpose.get("queue") or []})
+    if kind == "sw_version":
+        await _result_message(db, uid, command, "completed", _version_text(data, purpose.get("name") or ""), {"kind": "software_version"})
+        return True
+    if kind == "sw_upgradable":
+        return await _sw_upgradable(db, user, command, conv, data)
     if kind in ("sw_install", "sw_uninstall"):
-        return await _sw_report(db, uid, command, data, kind)
+        done = await _sw_report(db, uid, command, data, kind)
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
+        return done
     if kind == "svc_status":
         return await _svc(db, user, command, conv, data, purpose)
     if kind == "svc_action":
@@ -512,25 +574,40 @@ async def _deps_plan(db, user, command, conv, data, purpose):
 
 async def _sw_found(db, user, command, conv, data, purpose):
     from app.services.email_chat import _result_message
+    queue = purpose.get("queue") or []
     if not data.get("ok"):
         await _result_message(db, user.id, command, "failed", str(data.get("error")))
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
         return True
     if data.get("official_instructions"):
         await _result_message(db, user.id, command, "completed", data["message"] + " NeuroDesk doesn't install it automatically.")
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
         return True
     cands = data.get("candidates") or []
+    if not cands and data.get("chocolatey"):
+        c = data["chocolatey"][:3]
+        await _result_message(db, user.id, command, "completed",
+                              f"\"{purpose['name']}\" is not in the Windows Package Manager, but Chocolatey (a community-maintained repository) has:\n"
+                              + "\n".join(f"- `{x['id']}` {x.get('version') or ''}" for x in c)
+                              + f"\n\nNeuroDesk does not install community packages by itself. If one is what you mean, say **run `{c[0]['command']}` as administrator**: "
+                                "you will see the exact command first, and Windows asks for approval on the PC.")
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
+        return True
     if not cands:
-        await _result_message(db, user.id, command, "completed", f"\"{purpose['name']}\" was not found in the Windows Package Manager. "
-                                                                 "Give the exact product name, or install it from its official website yourself.")
+        from urllib.parse import quote_plus
+        await _result_message(db, user.id, command, "completed", f"\"{purpose['name']}\" is not in the Windows Package Manager (winget). "
+                              f"Try the exact product name, or say \"search the web for {purpose['name']} official download\" "
+                              f"(https://www.google.com/search?q={quote_plus(purpose['name'] + ' official download')}).")
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
         return True
     if data.get("exact") and len(cands) == 1:
         await _result_message(db, user.id, command, "completed", f"Found {cands[0].get('name')} ({cands[0].get('id')}).")
-        return await _sw_confirm(db, user, command, conv, {**cands[0], "verb": purpose.get("verb", "install")})
+        return await _sw_confirm(db, user, command, conv, {**cands[0], "verb": purpose.get("verb", "install"), "queue": queue})
     choices = [{"id": c["id"], "label": f"{c.get('name')} — {c['id']} {c.get('version') or ''}".strip()} for c in cands[:8]]
     await _result_message(db, user.id, command, "completed", f"{len(cands)} package(s) match \"{purpose['name']}\".")
     await _say(db, user, command.device_id, conv, "Which one? (say its number)", options=[f"{i + 1}. {c['label']}" for i, c in enumerate(choices)],
                plan={"type": CHOICE, "tool": "terminal", "action": "ask"},
-               meta={"kind": CHOICE, "choices": choices, "verb": purpose.get("verb", "install")})
+               meta={"kind": CHOICE, "choices": choices, "verb": purpose.get("verb", "install"), "queue": queue})
     return True
 
 
@@ -557,15 +634,107 @@ async def _sw_confirm(db, user, command, conv, info):
     op = {"install": "sw_install", "update": "sw_install", "uninstall": "sw_uninstall"}[verb]
     await _say(db, user, command.device_id, conv, text,
                meta={"kind": "terminal_confirm", "op": op, "args": {"id": pkg, **({"upgrade": True} if verb == "update" else {})},
-                     "label": f"{verb.title()} {info.get('name')} ({pkg})", "purpose": {"kind": op, "name": info.get("name")},
+                     "label": f"{verb.title()} {info.get('name')} ({pkg})", "purpose": {"kind": op, "name": info.get("name"), "verb": verb, "queue": info.get("queue") or []},
                      "action": "uninstall" if verb == "uninstall" else "install"})
+    return True
+
+
+def _size_text(n) -> str:
+    if not n:
+        return "not stated"
+    return f"{n / 1024 ** 2:.0f} MB" if n < 1024 ** 3 else f"{n / 1024 ** 3:.1f} GB"
+
+
+def _version_text(data: dict, name: str) -> str:
+    if not data.get("ok"):
+        return str(data.get("error") or "I could not check that.")
+    shown = data.get("name") or name
+    if not data.get("installed"):
+        return f"{shown} is not installed on this PC."
+    text = f"**{shown}** {data.get('version') or '(version not reported)'} is installed."
+    if data.get("update_available"):
+        text += f" A newer version is available ({data['available']}); say \"update {shown}\"."
+    return text
+
+
+async def _sw_confirm_prepared(db, user, command, conv, prep, purpose):
+    """The one question before an install: what it is, who made it, which version, how big, from where, whether Windows will ask for
+    administrator rights, and whether this PC can take it. Nothing is downloaded before the user says yes."""
+    from app.services.email_chat import _result_message
+    verb = purpose.get("verb", "install")
+    pkg = prep["package"]
+    name, pid = pkg.get("name") or purpose.get("name"), pkg.get("id")
+    queue = purpose.get("queue") or []
+    comp = prep.get("compatibility") or {"ok": True, "blocking": [], "warnings": []}
+    if verb == "uninstall":
+        if not prep.get("installed"):
+            await _result_message(db, user.id, command, "completed", f"{name} is not installed, so there is nothing to uninstall.")
+            await _next_in_queue(db, user, conv, command.device_id, purpose)
+            return True
+        return await _sw_confirm(db, user, command, conv, {**pkg, "verb": "uninstall", "queue": queue})
+    if prep.get("installed") and verb == "install":
+        have = prep.get("installed_version") or "an unknown version"
+        if prep.get("update_available"):
+            await _result_message(db, user.id, command, "completed", f"{name} {have} is already installed; version {prep['version']} is available. Say **update {name}** to update it.")
+        else:
+            await _result_message(db, user.id, command, "completed", f"{name} {have} is already installed" + (" and is the newest version." if prep.get("version") == have else "."))
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
+        return True
+    if verb == "update" and prep.get("installed") and not prep.get("update_available") and prep.get("installed_version"):
+        await _result_message(db, user.id, command, "completed", f"{name} {prep['installed_version']} is already the newest version.")
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
+        return True
+    if not comp["ok"]:
+        await _result_message(db, user.id, command, "failed", f"**{name} cannot be installed on this PC.** " + " ".join(comp["blocking"]) + " Nothing was downloaded.")
+        await _next_in_queue(db, user, conv, command.device_id, purpose)
+        return True
+    store = prep.get("source") == "msstore"
+    warn = [f"⚠️ {w}" for w in comp.get("warnings") or []]
+    if pkg.get("remote_access"):
+        warn.append("⚠️ This is **remote-access** software: once installed and running, it can let someone else see and control this PC. NeuroDesk does not turn on unattended access or set passwords.")
+    if not prep.get("curated"):
+        warn.append("⚠️ This is not one of NeuroDesk's ten checked apps. Its publisher and download address come from the winget package only; check that it is the program you mean.")
+    if pkg.get("installer_from_vendor_domain") is False:
+        warn.append(f"⚠️ The installer is downloaded from {pkg.get('installer_host')}, which is not one of the publisher's own sites ({', '.join(pkg.get('vendor_domains') or []) or 'none listed'}).")
+    admin = {"yes": "yes (Windows will show its UAC prompt on the PC)", "no": "no", "maybe": "maybe (depends on the installer; if it asks, the UAC prompt appears on the PC)"}[prep.get("requires_admin") or "maybe"]
+    ver = prep.get("version") or "managed by the Store"
+    lines = [f"**{'Update' if verb == 'update' else 'Install'} {name}**", f"- Publisher: {pkg.get('publisher') or 'not stated'}",
+             f"- Version: {ver}" + (f" (you have {prep['installed_version']})" if prep.get("installed_version") else "")
+             + (f" — skipped the preview builds {', '.join(prep['skipped_prereleases'][:3])}" if prep.get("skipped_prereleases") else ""),
+             f"- Size: {_size_text(prep.get('size_bytes'))}",
+             "- Source: " + ("Microsoft Store" if store else f"Windows Package Manager (winget), package `{pid}`" + (f"; the publisher's page is {prep['official_url']}" if prep.get("official_url") else "")),
+             f"- Requires administrator: {admin}",
+             "- Safety: " + (prep.get("verification") or "before anything runs, NeuroDesk downloads the installer and checks its SHA-256 against the package manifest and its digital signature against the publisher. If either fails, it is not run."),
+             f"- This PC: {prep['profile'].get('os')}, {prep['profile'].get('architecture')}, {prep['profile'].get('free_disk_gb')} GB free"]
+    text = "\n".join(lines + ([""] + warn if warn else []) + ["", f"Say **yes, {verb} it** to continue, or \"no\"."])
+    await _say(db, user, command.device_id, conv, text,
+               meta={"kind": "terminal_confirm", "op": "sw_install_verified",
+                     "args": {"id": pid, "version": prep.get("version"), "source": prep.get("source") or "winget", **({"upgrade": True} if verb == "update" else {})},
+                     "label": f"{'Update' if verb == 'update' else 'Install'} {name} {ver}", "purpose": {"kind": "sw_install", "name": name, "verb": verb, "queue": queue}, "action": "install"})
+    return True
+
+
+async def _sw_upgradable(db, user, command, conv, data):
+    from app.services.email_chat import _result_message
+    pkgs = data.get("packages") or []
+    if not data.get("ok"):
+        await _result_message(db, user.id, command, "failed", str(data.get("error") or "I could not check for updates."))
+        return True
+    if not pkgs:
+        await _result_message(db, user.id, command, "completed", "Everything winget manages is already up to date.")
+        return True
+    await _result_message(db, user.id, command, "completed", f"**{len(pkgs)} app(s) have updates**\n" + "\n".join(f"- {p['name']}: {p['version']} → {p['available']}" for p in pkgs[:25]))
+    await _say(db, user, command.device_id, conv, "Update all of them now? Each installer is checked by winget (checksum) before it runs, and some may ask for administrator approval on the PC.\n\nSay **yes, update them** to continue.",
+               meta={"kind": "terminal_confirm", "op": "run_once", "args": {"type": "powershell", "command": UPGRADE_ALL, "timeout": 3600},
+                     "label": f"Update {len(pkgs)} apps", "purpose": {"kind": "run", "n": None, "risk": "medium"}, "action": "install"})
     return True
 
 
 _STATUS = {"installed_verified": "Installed and verified", "installed_unverified": "Installation completed but verification incomplete",
            "installed_with_errors": "Installed, but the installer reported an error", "already_installed": "Already installed",
            "failed": "Installation failed", "cancelled": "Cancelled", "blocked_by_uac": "Blocked: the administrator prompt was declined",
-           "unknown": "Unknown (it did not finish in time; check before trying again)", "uninstalled_verified": "Uninstalled and verified",
+           "unknown": "Unknown (it did not finish in time; check before trying again)",
+           "verification_failed": "Not installed: the installer did not pass the safety check", "incompatible": "Not installed: this PC cannot run it", "uninstalled_verified": "Uninstalled and verified",
            "still_installed": "Still installed (uninstall did not complete)"}
 
 
@@ -575,6 +744,8 @@ async def _sw_report(db, uid, command, data, kind):
     ver = data.get("verification") or {}
     wg = ver.get("winget") or {}
     app = (ver.get("apps") or [{}])[0]
+    if data.get("status") == "already_installed" and data.get("installed_version"):
+        wg = {"version": data["installed_version"]}
     status = data.get("status") or ("failed" if not data.get("ok") else "")
     lines = ["**Software report**", f"- Software: {pkg.get('name') or (command.command or '')}",
              f"- Status: **{_STATUS.get(status, status)}**",
@@ -583,6 +754,9 @@ async def _sw_report(db, uid, command, data, kind):
              f"- Location: {app.get('install_location') or 'not detected'}",
              f"- Installer exit code: {data.get('exit_code')} ({data.get('exit_code_hex')})" if data.get("exit_code") is not None else None,
              "- Verification: winget's installed list" + (" ✓" if wg else " ✗") + ", Windows' app list" + (" ✓" if ver.get("apps") else " ✗"),
+             ("- Installer check: SHA-256 matched the manifest ✓, signature valid ✓, signed by " + str((data.get("download_check") or {}).get("signer"))) if (data.get("download_check") or {}).get("signer")
+             else (f"- Installer check: {(data.get('download_check') or {}).get('via')} ✓" if (data.get("download_check") or {}).get("via") else None),
+             f"- Not run because: {(data.get('verification_check') or {}).get('error')}" if (data.get("verification_check") or {}).get("error") else None,
              "- Restart: the installer asked for a restart" if data.get("requires_restart") else None,
              f"- Error: {data.get('error')}" if data.get("error") else None]
     text = "\n".join(l for l in lines if l)

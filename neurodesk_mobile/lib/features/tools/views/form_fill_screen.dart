@@ -106,6 +106,7 @@ class _FormFillScreenState extends ConsumerState<FormFillScreen> with TaskOrigin
     setState(() => _starting = true);
     final nav = Navigator.of(context);
     try {
+      ref.read(conversationControllerProvider.notifier).startNew(forget: false);
       await ref.read(conversationControllerProvider.notifier).ensureActive();
       ref.read(mainTabProvider.notifier).go(MainTab.chat);
       nav.popUntil((r) => r.isFirst);

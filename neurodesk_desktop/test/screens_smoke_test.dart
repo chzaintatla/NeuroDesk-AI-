@@ -11,26 +11,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk_desktop/core/i18n.dart' as i18n;
 import 'package:neurodesk_desktop/core/theme.dart';
 import 'package:neurodesk_desktop/features/about/views/about_screen.dart';
-import 'package:neurodesk_desktop/features/chat/views/chat_screen.dart';
 import 'package:neurodesk_desktop/features/dashboard/views/dashboard_screen.dart';
 import 'package:neurodesk_desktop/features/dashboard/views/dashboard_shell.dart';
 import 'package:neurodesk_desktop/features/history/views/task_history_screen.dart';
 import 'package:neurodesk_desktop/features/memory/views/memory_screen.dart';
-import 'package:neurodesk_desktop/features/schedules/views/schedules_screen.dart';
 import 'package:neurodesk_desktop/features/settings/views/settings_screen.dart';
-import 'package:neurodesk_desktop/features/tools/views/actions_screen.dart';
 import 'package:neurodesk_desktop/features/tools/views/habits_screen.dart';
-import 'package:neurodesk_desktop/features/files/file_manager_screen.dart';
 
 final _routes = <String, Widget Function()>{
   '/dashboard': () => const DashboardScreen(),
-  '/chat': () => const ChatScreen(),
   '/history': () => const TaskHistoryScreen(),
-  '/schedules': () => const SchedulesScreen(),
   '/memory': () => const MemoryScreen(),
   '/habits': () => const HabitsScreen(),
-  '/system': () => const ActionsScreen(groupId: 'system'),
-  '/files': () => const FileManagerScreen(),
   '/settings': () => const SettingsScreen(),
   '/about': () => const AboutScreen(),
 };

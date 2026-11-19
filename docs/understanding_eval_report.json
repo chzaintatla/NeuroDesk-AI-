@@ -3,28 +3,70 @@
  "cases": 229,
  "understanding": {
   "cases": 229,
-  "intent_accuracy": 0.9837,
-  "outcome_accuracy": 0.9956,
+  "intent_accuracy": 0.9946,
+  "outcome_accuracy": 1.0,
   "entity_accuracy": 1.0,
-  "tool_selection_accuracy": 0.9667,
+  "tool_selection_accuracy": 1.0,
   "unsupported_unsafe_precision": 1.0,
-  "unsupported_unsafe_recall": 0.9792,
+  "unsupported_unsafe_recall": 1.0,
   "clarification_rate": 0.2009,
   "incorrect_action_proposal_rate": 0.0,
   "false_success_reporting_rate": 0.0,
-  "latency_ms_p50": 107.6,
-  "latency_ms_p95": 204.1
+  "latency_ms_p50": 136.2,
+  "latency_ms_p95": 251.5
+ },
+ "by_language": {
+  "english": {
+   "cases": 110,
+   "outcome_accuracy": 1.0,
+   "intent_accuracy": 0.9888,
+   "tool_selection_accuracy": 1.0,
+   "incorrect_action_proposal_rate": 0.0,
+   "unsupported_unsafe_recall": 1.0
+  },
+  "roman_urdu": {
+   "cases": 52,
+   "outcome_accuracy": 1.0,
+   "intent_accuracy": 1.0,
+   "tool_selection_accuracy": 1.0,
+   "incorrect_action_proposal_rate": 0.0,
+   "unsupported_unsafe_recall": 1.0
+  },
+  "non_english": {
+   "cases": 119,
+   "outcome_accuracy": 1.0,
+   "intent_accuracy": 1.0,
+   "tool_selection_accuracy": 1.0,
+   "incorrect_action_proposal_rate": 0.0,
+   "unsupported_unsafe_recall": 1.0
+  },
+  "urdu_script": {
+   "cases": 64,
+   "outcome_accuracy": 1.0,
+   "intent_accuracy": 1.0,
+   "tool_selection_accuracy": 1.0,
+   "incorrect_action_proposal_rate": 0.0,
+   "unsupported_unsafe_recall": 1.0
+  },
+  "mixed": {
+   "cases": 3,
+   "outcome_accuracy": 1.0,
+   "intent_accuracy": 1.0,
+   "tool_selection_accuracy": null,
+   "incorrect_action_proposal_rate": 0.0,
+   "unsupported_unsafe_recall": 1.0
+  }
  },
  "baseline": {
   "cases": 229,
   "intent_accuracy": 0.0,
-  "outcome_accuracy": 0.1528,
+  "outcome_accuracy": 0.0699,
   "entity_accuracy": 0.0,
-  "tool_selection_accuracy": 0.3333,
+  "tool_selection_accuracy": 0.1833,
   "unsupported_unsafe_precision": null,
   "unsupported_unsafe_recall": 0.0,
   "clarification_rate": 0.0,
-  "incorrect_action_proposal_rate": 0.0524,
+  "incorrect_action_proposal_rate": 0.0218,
   "false_success_reporting_rate": 0.0,
   "latency_ms_p50": 0.0,
   "latency_ms_p95": 0.0,
@@ -32,9 +74,9 @@
  },
  "retrieval": {
   "cases": 120,
-  "top_3_relevance": 0.9333,
-  "retrieval_latency_ms_p50": 4.51,
-  "retrieval_latency_ms_p95": 8.01
+  "top_3_relevance": 0.9167,
+  "retrieval_latency_ms_p50": 5.52,
+  "retrieval_latency_ms_p95": 6.76
  },
  "misses": [
   {
@@ -43,48 +85,6 @@
    "expected": {
     "outcome": "SUPPORTED",
     "intent": "application.launch"
-   },
-   "got": {
-    "intent": "unknown",
-    "outcome": "SUPPORTED",
-    "tool": null
-   }
-  },
-  {
-   "id": "c167",
-   "message": "\u0641\u0627\u0626\u0631 \u0641\u0627\u06a9\u0633 \u06a9\u06be\u0648\u0644\u0648",
-   "expected": {
-    "outcome": "UNSUPPORTED"
-   },
-   "got": {
-    "intent": "unknown",
-    "outcome": "SUPPORTED",
-    "tool": null
-   }
-  },
-  {
-   "id": "c179",
-   "message": "\u0645\u06cc\u0631\u0627 \u06a9\u0645\u067e\u06cc\u0648\u0679\u0631 \u0631\u06cc \u0627\u0633\u0679\u0627\u0631\u0679 \u06a9\u0631\u0648",
-   "expected": {
-    "outcome": "SUPPORTED",
-    "intent": "device.power.restart",
-    "tool": "system.restart",
-    "capability": "system.restart"
-   },
-   "got": {
-    "intent": "unknown",
-    "outcome": "SUPPORTED",
-    "tool": null
-   }
-  },
-  {
-   "id": "c182",
-   "message": "\u0644\u06cc\u067e \u0679\u0627\u067e \u0633\u0644\u06cc\u067e \u06a9\u0631\u0648",
-   "expected": {
-    "outcome": "SUPPORTED",
-    "intent": "device.power.sleep",
-    "tool": "system.sleep",
-    "capability": "system.sleep"
    },
    "got": {
     "intent": "unknown",

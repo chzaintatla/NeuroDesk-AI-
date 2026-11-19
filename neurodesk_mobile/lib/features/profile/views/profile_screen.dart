@@ -33,7 +33,6 @@ class ProfileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(themeModeProvider);
     final language = ref.watch(languageProvider);
     void open(Widget screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
 
@@ -48,7 +47,6 @@ class ProfileScreen extends ConsumerWidget {
       SettingsGroup(header: 'Preferences', children: [
         SettingsRow(icon: Icons.notifications_rounded, colors: NeuroColors.amber, title: 'Notifications', onTap: () => open(const NotificationPrefsScreen())),
         SettingsRow(icon: Icons.translate_rounded, colors: NeuroColors.web, title: 'Language', value: languageLabel(language), onTap: () => open(const LanguageScreen())),
-        SettingsRow(icon: Icons.dark_mode_rounded, colors: NeuroColors.screen, title: 'Theme', value: tr(themeLabel(mode)), onTap: () => open(const ThemeScreen())),
       ]),
       SettingsGroup(header: 'Support', children: [
         SettingsRow(icon: Icons.help_rounded, colors: const [Color(0xFF60A5FA), Color(0xFF3B82F6)], title: 'Help & Support', onTap: () => open(const HelpScreen())),
@@ -81,7 +79,6 @@ class ProfileScreen extends ConsumerWidget {
                         padding: EdgeInsets.only(bottom: i == sections.length - 1 ? 12 : 20),
                         child: FadeSlideIn.stagger(index: i, step: const Duration(milliseconds: 80), child: sections[i]),
                       ),
-                    Center(child: Text('NeuroDesk AI v$appVersion', style: TextStyle(fontSize: 11, color: NeuroColors.muted(context)))),
                   ],
                 ),
               ),

@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Quality test - YouTube</title></head>
+<body>
+<!-- the bits of YouTube's player the quality action touches: #movie_player, the gear, and the settings menu panels -->
+<div id="movie_player">
+  <video src="" muted></video>
+  <button class="ytp-settings-button" onclick="toggle()">gear</button>
+  <div class="ytp-settings-menu" style="display: none">
+    <div class="ytp-panel"><div class="ytp-panel-menu" id="menu"></div></div>
+  </div>
+</div>
+<p id="chosen">none</p>
+<script>
+  const player = document.getElementById('movie_player');
+  player.getPlayerState = () => 2; player.getVideoData = () => ({ title: 'Q', author: 'C' });
+  player.getVolume = () => 50; player.isMuted = () => true;
+  const menu = document.getElementById('menu'), box = document.querySelector('.ytp-settings-menu');
+  function item(text, fn) { const d = document.createElement('div'); d.className = 'ytp-menuitem'; d.innerText = text; d.onclick = fn; menu.appendChild(d); }
+  function main() { menu.innerHTML = ''; item('Playback speed Normal', () => {}); item('Quality Auto (720p)', qualities); }
+  function qualities() {
+    menu.innerHTML = '';
+    for (const q of ['1080p HD', '720p', '480p', '360p', 'Auto (720p)']) item(q, () => { document.getElementById('chosen').innerText = q; box.style.display = 'none'; });
+  }
+  function toggle() { if (box.style.display === 'none') { main(); box.style.display = 'block'; } else box.style.display = 'none'; }
+</script>
+</body></html>

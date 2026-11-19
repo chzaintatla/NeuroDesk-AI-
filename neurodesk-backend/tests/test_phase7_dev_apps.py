@@ -103,6 +103,29 @@ def test_no_folder_known_asks(chat):
     assert "Which folder" in chat.last()["content"]
 
 
+def test_which_folder_has_a_browse_button_and_a_picked_path_carries_on(chat):
+    chat.say("run this prompt in antigravity: add a dark mode toggle")
+    ask = chat.last()
+    assert "Which folder" in ask["content"] and ask["meta"]["options"] == ["Browse folders on my PC"]
+    chat.say(r"F:\Projects\shop")                                   # what the phone's folder picker sends
+    p = chat.plan()
+    assert p["op"] == "prompt" and p["folder"] == r"F:\Projects\shop" and p["prompt"] == "add a dark mode toggle"
+
+
+def test_a_picked_drive_root_keeps_its_slash(chat):
+    chat.say("open this folder in antigravity")
+    chat.say("D:\\")
+    assert chat.plan()["op"] == "open_folder" and chat.plan()["folder"] == "D:\\"
+
+
+def test_a_name_that_is_not_found_offers_the_picker(chat):
+    chat.say("open my zzz project in antigravity")
+    chat.pc({"ok": True, "folders": []})
+    assert chat.last()["meta"]["options"] == ["Browse folders on my PC"]
+    chat.say(r"E:\zzz")
+    assert chat.plan()["folder"] == r"E:\zzz"
+
+
 def test_antigravity_prompt_is_honest_about_progress_and_changes(chat):
     chat.say(r"open F:\shop in antigravity")
     chat.pc({"ok": True, "verified": True, "folder": r"F:\shop"})

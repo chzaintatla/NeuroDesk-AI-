@@ -87,6 +87,53 @@ void main() {
     expect(find.byType(PcFilesScreen), findsNothing);
   });
 
+  testWidgets('Folder picker: only folders, no file actions, and "Use" returns the open folder path', (tester) async {
+    SharedPreferences.setMockInitialValues({'paired_device_id': 1, 'access_token': 't'});
+    final server = FakeServer();
+    var next = 1;
+    final answers = <int, Map<String, dynamic>>{};
+    server.routes['POST /files/op'] = (o) {
+      final body = Map<String, dynamic>.from(o.data as Map);
+      final id = next++;
+      answers[id] = body['op'] == 'list_drives'
+          ? {'ok': true, 'drives': [{'letter': 'D:', 'path': r'D:\', 'label': 'Data', 'available': true, 'total': 1000e9, 'free': 600e9, 'type': 'fixed'}], 'places': []}
+          : {'ok': true, 'path': r'D:\', 'items': [
+              {'name': 'Projects', 'path': r'D:\Projects', 'kind': 'folder'},
+              {'name': 'Resume.pdf', 'path': r'D:\Resume.pdf', 'kind': 'file', 'ext': '.pdf', 'size': 2048, 'modified': '2026-10-09T10:00:00'},
+            ]};
+      return {'command_id': id, 'status': 'pending'};
+    };
+    for (var i = 1; i < 20; i++) {
+      server.routes['GET /commands/$i/result'] = (o) => {'status': 'completed', 'output': jsonEncode(answers[i] ?? {'ok': true})};
+    }
+    ApiClient().useAdapterForTesting(server);
+    String? picked;
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: Builder(builder: (c) => TextButton(
+      onPressed: () async => picked = await Navigator.of(c).push<String>(MaterialPageRoute(builder: (_) => const PcFilesScreen(pickFolder: true))), child: const Text('go'))))));
+    await tester.tap(find.text('go'));
+    Future<void> settle() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 120)));
+        await tester.pump(const Duration(milliseconds: 700));
+      }
+    }
+    await settle();
+    expect(find.text('Choose a folder'), findsOneWidget);
+    expect(find.byKey(const Key('useThisFolder')), findsNothing);       // nothing chosen at "This PC"
+    expect(find.text('Files'), findsNothing);                           // no file search in the picker
+    await tester.tap(find.text('Data (D:)'));
+    await settle();
+    expect(find.text('Projects'), findsOneWidget);
+    expect(find.text('Resume.pdf'), findsNothing);                      // folders only
+    await tester.longPress(find.text('Projects'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete'), findsNothing);                          // no actions (no delete) from the picker
+    await tester.tap(find.byKey(const Key('useThisFolder')));
+    await tester.pumpAndSettle();
+    expect(picked, r'D:\');
+    expect(find.byType(PcFilesScreen), findsNothing);
+  });
+
   test('sizes read naturally', () {
     expect(humanSize(5301), '5.2 KB');
     expect(humanSize(198797078528), '185 GB');

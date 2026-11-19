@@ -15,11 +15,19 @@ import 'package:neurodesk/core/i18n.dart';
 
 export 'package:neurodesk/features/files/file_ops.dart' show humanSize;
 
+/// The button the server adds to "which folder?" (dev_chat.BROWSE): it opens [PcFilesScreen] as a folder picker.
+const kBrowsePcFolder = 'Browse folders on my PC';
+
 /// File Management for the paired PC: its real drives and folders (read by the PC's NeuroDesk agent), search,
 /// selecting one or several items, and the actions that fit them. Sending and zipping go into the open chat
 /// (or a new one) and the app switches to it, so the result is saved there.
+///
+/// With [pickFolder] it is a folder picker instead: only folders show, there is no search or file actions, and "Use this folder"
+/// closes the screen with the folder's path (the chat uses it to say which project to open).
 class PcFilesScreen extends ConsumerStatefulWidget {
-  const PcFilesScreen({super.key});
+  const PcFilesScreen({super.key, this.pickFolder = false});
+
+  final bool pickFolder;
 
   @override
   ConsumerState<PcFilesScreen> createState() => _PcFilesScreenState();
@@ -356,7 +364,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
           }
         },
         // long-press: the actions for this item (select more from the sheet's "Select" or the checkboxes)
-        onLongPress: () => _selected.isNotEmpty ? setState(() => selected ? _selected.remove(path) : _selected.add(path)) : _actions([e], allowSelect: true),
+        onLongPress: widget.pickFolder ? null : () => _selected.isNotEmpty ? setState(() => selected ? _selected.remove(path) : _selected.add(path)) : _actions([e], allowSelect: true),
         child: Row(children: [
           if (_selected.isNotEmpty)
             Checkbox(value: selected, onChanged: (v) => setState(() => v == true ? _selected.add(path) : _selected.remove(path)))
@@ -380,7 +388,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
 
   @override
   Widget build(BuildContext context) {
-    final list = _results ?? _items;
+    final list = widget.pickFolder ? _items.where((i) => i['kind'] == 'folder').toList() : (_results ?? _items);
     final crumbs = <(String, int)>[(tr('This PC'), -1), for (var i = 0; i < _stack.length; i++) (_stack[i].split('\\').where((x) => x.isNotEmpty).last, i)];
     final selectedItems = list.where((i) => _selected.contains(i['path'])).toList();
     final iconColor = NeuroColors.title(context);
@@ -390,7 +398,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
         if (!didPop) _back();
       },
       child: NeuroScaffold(
-        title: _selected.isEmpty ? tr('File Management') : trf('{n} selected', {'n': '${_selected.length}'}),
+        title: widget.pickFolder ? tr('Choose a folder') : (_selected.isEmpty ? tr('File Management') : trf('{n} selected', {'n': '${_selected.length}'})),
         backIcon: _selected.isEmpty ? Icons.arrow_back_rounded : Icons.close_rounded,
         onBack: _back,
         leadingTile: _selected.isEmpty ? const IconTile(icon: Icons.folder_rounded, colors: NeuroColors.files) : null,
@@ -414,7 +422,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
         ],
         body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const PendingApprovalsBanner(surface: 'file_manager'), // questions for tasks started on this screen
-          Padding(
+          if (!widget.pickFolder) Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             child: GlassSearchField(
               controller: _search,
@@ -423,7 +431,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
               trailing: IconButton(tooltip: tr('Search'), icon: Icon(Icons.arrow_forward_rounded, color: NeuroColors.accent(context)), onPressed: _runSearch),
             ),
           ),
-          Padding(
+          if (!widget.pickFolder) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(children: [
               SizedBox(
@@ -465,6 +473,19 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
             ),
           const SizedBox(height: 8),
           Expanded(child: _body(list)),
+          if (widget.pickFolder && _current != null)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: ElevatedButton.icon(
+                  key: const Key('useThisFolder'),
+                  icon: const Icon(Icons.check_rounded),
+                  label: Text(trf('Use {name}', {'name': _current!.split('\\').where((x) => x.isNotEmpty).last})),
+                  onPressed: () => Navigator.of(context).pop(_current),
+                ),
+              ),
+            ),
         ]),
       ),
     );

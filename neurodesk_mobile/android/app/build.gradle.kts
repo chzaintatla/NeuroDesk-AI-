@@ -31,6 +31,11 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Shrinking broke the QR scanner's camera / ML Kit classes (null reference on opening the scanner).
+            // Keep the app unshrunk; proguard-rules.pro is the safety net if shrinking is turned on later.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }

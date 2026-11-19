@@ -174,17 +174,27 @@ def test_version_check(chat):
     assert "git version 2.55.0" in t and "only the Microsoft Store shortcut" in t
 
 
+def prep(pkg, version=None, **kw):
+    """What the PC's sw_prepare answers for a package (the agent's software.prepare)."""
+    base = {"ok": True, "curated": True, "package": pkg, "version": version or pkg.get("version"), "available_versions": [], "skipped_prereleases": [], "size_bytes": 8553912,
+            "compatibility": {"ok": True, "blocking": [], "warnings": []}, "profile": {"os": "Microsoft Windows 11 Pro", "build": "10.0.22631", "architecture": "AMD64", "free_disk_gb": 40.0, "is_admin": False},
+            "requires_admin": "maybe", "installed": False, "installed_version": None, "update_available": False, "official_url": None, "source": "winget"}
+    base.update(kw)
+    return base
+
+
 def test_install_anydesk_shows_source_and_verifies(chat):
     chat.say("install AnyDesk on my PC")
     p = chat.plan()
-    assert p["op"] == "sw_find" and p["args"] == {"name": "AnyDesk"}
-    chat.pc({"candidates": [ANYDESK], "exact": True})
+    assert p["op"] == "sw_prepare" and p["args"] == {"name": "AnyDesk"}
+    chat.pc(prep({**ANYDESK, "remote_access": True}, official_url="https://anydesk.com/en/downloads/windows"))
     t = chat.last()
-    assert "AnyDesk.AnyDesk" in t and "download.anydesk.com" in t and "remote-access" in t and "UAC prompt on the PC" in t
+    assert "AnyDesk.AnyDesk" in t and "AnyDesk Software GmbH" in t and "9.8.1" in t and "8 MB" in t and "anydesk.com" in t and "remote-access" in t
+    assert "Requires administrator: maybe" in t and "SHA-256" in t and "digital signature" in t and "Windows 11" in t and "40.0 GB free" in t
     assert "yes, install it" in t
     chat.say("yes, install it")
     p = chat.plan()
-    assert p["op"] == "sw_install" and p["args"] == {"id": "AnyDesk.AnyDesk"} and p["action"] == "install"
+    assert p["op"] == "sw_install_verified" and p["args"] == {"id": "AnyDesk.AnyDesk", "version": "9.8.1", "source": "winget"} and p["action"] == "install"
     chat.pc({"status": "installed_verified", "package": ANYDESK, "exit_code": 0, "exit_code_hex": "0x00000000",
              "verification": {"installed": True, "winget": {"id": "AnyDesk.AnyDesk", "version": "9.8.1"},
                               "apps": [{"name": "AnyDesk", "version": "9.8.1", "install_location": "C:\\Program Files (x86)\\AnyDesk"}]}})
@@ -194,7 +204,7 @@ def test_install_anydesk_shows_source_and_verifies(chat):
 
 def test_failed_install_is_reported_not_retried(chat):
     chat.say("install anydesk")
-    chat.pc({"candidates": [ANYDESK], "exact": True})
+    chat.pc(prep(ANYDESK))
     chat.say("yes")
     chat.pc({"status": "failed", "package": ANYDESK, "exit_code": -1978335212, "exit_code_hex": "0x8A150014", "code": "install_failed",
              "error": "No internet connection, or the download server could not be reached.", "verification": {"installed": False},
@@ -212,7 +222,7 @@ def test_several_packages_offer_a_choice(chat):
                             {"name": "OBS Studio Beta", "id": "OBSProject.OBSStudio.Pre-release", "version": "32"}], "exact": False})
     assert "Which one?" in chat.last()
     chat.say("1")
-    assert chat.plan()["op"] == "sw_details" and chat.plan()["args"] == {"id": "OBSProject.OBSStudio"}
+    assert chat.plan()["op"] == "sw_prepare" and chat.plan()["args"] == {"id": "OBSProject.OBSStudio"}
 
 
 def test_flutter_points_to_official_instructions(chat):
@@ -245,3 +255,211 @@ def test_service_restart_warns_for_core_services(chat):
     assert p["op"] == "svc_action" and p["args"] == {"name": "Dnscache", "action": "restart"} and p["action"] == "service"
     chat.pc({"service": "Dnscache", "state": "Running", "verified": True})
     assert "now **Running** (checked)" in chat.last()
+
+
+VLC = {"id": "VideoLAN.VLC", "name": "VLC media player", "version": "3.0.21", "publisher": "VideoLAN", "installer_url": "https://get.videolan.org/vlc.exe",
+       "installer_host": "get.videolan.org", "installer_https": True, "installer_from_vendor_domain": True, "vendor_domains": ["videolan.org"],
+       "installer_sha256": "aa", "license": "GPL"}
+ZIP = {"id": "7zip.7zip", "name": "7-Zip", "version": "24", "publisher": "Igor Pavlov", "installer_url": "https://www.7-zip.org/a/7z.exe",
+       "installer_host": "www.7-zip.org", "installer_https": True, "installer_from_vendor_domain": True, "vendor_domains": ["7-zip.org"],
+       "installer_sha256": "bb", "license": "LGPL"}
+DONE = {"status": "installed_verified", "exit_code": 0, "exit_code_hex": "0x0", "verification": {"installed": True, "winget": {"version": "1"}, "apps": [{"name": "x"}]}}
+
+
+def test_two_programs_install_one_after_the_other(chat):
+    chat.say("install vlc and 7zip")
+    assert chat.plan()["args"] == {"name": "vlc"}
+    chat.pc(prep(VLC, curated=False))
+    chat.say("yes, install it")
+    assert chat.plan()["op"] == "sw_install_verified" and chat.plan()["args"]["id"] == "VideoLAN.VLC"
+    chat.pc({**DONE, "package": VLC})
+    assert chat.plan()["op"] == "sw_prepare" and chat.plan()["args"] == {"name": "7zip"}  # the second one starts by itself
+    chat.pc(prep(ZIP, curated=False))
+    chat.say("yes, install it")
+    assert chat.plan()["args"]["id"] == "7zip.7zip"
+
+
+@pytest.mark.parametrize("text,name", [("I need Python installed on my laptop", "Python"), ("get me VLC", "VLC"), ("set up node js", "node js"),
+                                       ("download and install Zoom", "Zoom")])
+def test_natural_wording_for_install(chat, text, name):
+    chat.say(text)
+    assert chat.plan()["op"] == "sw_prepare" and chat.plan()["args"] == {"name": name}
+
+
+def test_update_everything_lists_the_updates_then_asks_once(chat):
+    chat.say("update all my software")
+    assert chat.plan()["op"] == "sw_upgradable" and chat.plan()["action"] == "read"
+    chat.pc({"count": 2, "packages": [{"name": "Git", "id": "Git.Git", "version": "2.55", "available": "2.56"}, {"name": "VLC", "id": "VideoLAN.VLC", "version": "3.0.20", "available": "3.0.21"}]})
+    t = chat.last()
+    assert "Update all of them" in t and "yes, update them" in t
+    n = len(chat.tasks())
+    chat.say("yes, update them")
+    p = chat.plan()
+    assert len(chat.tasks()) == n + 1 and p["op"] == "run_once" and "winget upgrade --all" in p["args"]["command"]
+
+
+def test_nothing_to_update_says_so(chat):
+    chat.say("update everything")
+    chat.pc({"count": 0, "packages": []})
+    assert "already up to date" in chat.last()
+
+
+def test_planner_software_call_uses_the_checked_flow(chat, monkeypatch):
+    from app.agents import tool_planner
+    monkeypatch.setattr(tool_planner, "plan", lambda *a, **k: {"type": "calls", "calls": [{"tool": "software.install", "arguments": {"name": "Adobe Reader"}}]})
+    chat.say("kindly put adobe reader on this machine, my friend")
+    p = chat.plan()
+    assert p["op"] == "sw_prepare" and p["args"] == {"name": "Adobe Reader"}  # never `winget --id "Adobe Reader"`
+
+
+def test_not_in_winget_points_to_the_web(chat):
+    chat.say("install my special tool")
+    chat.pc({"candidates": [], "exact": False, "count": 0})
+    assert "not in the Windows Package Manager" in chat.last() and "official download" in chat.last()
+
+
+def test_a_request_in_words_is_not_run_as_a_command(chat, monkeypatch):
+    from app.agents import tool_planner
+    monkeypatch.setattr(tool_planner, "plan", lambda *a, **k: {"type": "failed", "code": "X", "reason": "ai_unavailable"})
+    chat.say("run the setup.exe in downloads")
+    assert not chat.tasks()  # nothing was sent to the PC as a PowerShell command
+
+
+def test_without_ai_a_kill_request_never_opens_the_app(chat, monkeypatch):
+    from app.agents import tool_planner
+    assert tool_planner.fallback("kill chrome") is None
+    assert tool_planner.fallback("force close notepad") is None
+    assert tool_planner.fallback("open chrome")["calls"][0]["tool"] == "app.open"
+    assert tool_planner.fallback("close notepad")["calls"][0]["tool"] == "app.close"
+
+
+# ---------------------------------------------------------------- Phase 13: checks before and after an install
+
+def test_already_installed_offers_update_instead(chat):
+    chat.say("install git")
+    chat.pc(prep({**ANYDESK, "id": "Git.Git", "name": "Git", "version": "2.56.0.4"}, installed=True, installed_version="2.55.0.5", update_available=True))
+    t = chat.last()
+    assert "already installed" in t and "2.55.0.5" in t and "2.56.0.4" in t and "update Git" in t
+    n = len(chat.tasks())
+    chat.say("yes")
+    assert len(chat.tasks()) == n                                           # nothing was asked to be installed
+
+
+def test_already_newest_is_just_said(chat):
+    chat.say("install vlc")
+    chat.pc(prep(VLC, version="3.0.21", installed=True, installed_version="3.0.21", update_available=False))
+    assert "already installed and is the newest version" in chat.last()
+
+
+def test_update_runs_the_verified_install_as_an_upgrade(chat):
+    chat.say("update git")
+    chat.pc(prep({**ANYDESK, "id": "Git.Git", "name": "Git", "version": "2.56.0.4"}, installed=True, installed_version="2.55.0.5", update_available=True))
+    t = chat.last()
+    assert "**Update Git**" in t and "(you have 2.55.0.5)" in t and "yes, update it" in t
+    chat.say("yes, update it")
+    p = chat.plan()
+    assert p["op"] == "sw_install_verified" and p["args"] == {"id": "Git.Git", "version": "2.56.0.4", "source": "winget", "upgrade": True}
+
+
+def test_update_when_already_newest(chat):
+    chat.say("update vlc")
+    chat.pc(prep(VLC, version="3.0.21", installed=True, installed_version="3.0.21", update_available=False))
+    assert "already the newest version" in chat.last()
+
+
+def test_a_pc_that_cannot_run_it_is_told_before_any_download(chat):
+    chat.say("install zoom")
+    chat.pc(prep({**ANYDESK, "id": "Zoom.Zoom", "name": "Zoom Workplace", "publisher": "Zoom"},
+                 compatibility={"ok": False, "blocking": ["Not enough free disk space on C:: 0.4 GB free, about 1.0 GB needed."], "warnings": []}))
+    t = chat.last()
+    assert "cannot be installed on this PC" in t and "Not enough free disk space" in t and "Nothing was downloaded" in t
+    assert chat.plan()["op"] == "sw_prepare"                                 # no install step was made
+
+
+def test_warnings_and_preview_builds_are_shown(chat):
+    chat.say("install python")
+    chat.pc(prep({**VLC, "id": "Python.Python.3.13", "name": "Python 3.13", "version": "3.13.17", "publisher": "Python Software Foundation"},
+                 skipped_prereleases=["3.14.0-rc1", "3.14.0-beta4"], requires_admin="yes",
+                 compatibility={"ok": True, "blocking": [], "warnings": ["This installer is for x64; Windows on ARM runs it through emulation, which can be slower."]}))
+    t = chat.last()
+    assert "skipped the preview builds 3.14.0-rc1, 3.14.0-beta4" in t and "Requires administrator: yes" in t and "emulation" in t
+
+
+def test_an_unlisted_package_is_marked_as_unchecked_publisher(chat):
+    chat.say("install some tool")
+    chat.pc(prep({**VLC, "installer_from_vendor_domain": False, "installer_host": "cdn.example.net"}, curated=False))
+    t = chat.last()
+    assert "not one of NeuroDesk's ten checked apps" in t and "cdn.example.net" in t
+
+
+def test_store_app_is_confirmed_and_installed_from_the_store(chat):
+    chat.say("install whatsapp")
+    chat.pc(prep({"id": "9NKSQGP7F2NH", "name": "WhatsApp", "publisher": "WhatsApp Inc.", "version": None, "source": "msstore"}, version=None, size_bytes=None,
+                 source="msstore", requires_admin="no", verification="The Microsoft Store signs and checks this app; there is no separate installer file to hash."))
+    t = chat.last()
+    assert "Microsoft Store" in t and "Requires administrator: no" in t and "Microsoft Store signs and checks" in t and "Size: not stated" in t
+    chat.say("yes, install it")
+    assert chat.plan()["args"] == {"id": "9NKSQGP7F2NH", "version": None, "source": "msstore"} or chat.plan()["args"]["source"] == "msstore"
+
+
+def test_report_says_what_was_checked(chat):
+    chat.say("install anydesk")
+    chat.pc(prep(ANYDESK))
+    chat.say("yes")
+    chat.pc({"status": "installed_verified", "package": ANYDESK, "exit_code": 0, "exit_code_hex": "0x0",
+             "download_check": {"verified": True, "signer": "AnyDesk Software GmbH", "signature": "Valid", "hash_matches": True},
+             "verification": {"installed": True, "winget": {"version": "9.8.1"}, "apps": [{"name": "AnyDesk"}]}})
+    t = chat.last()
+    assert "SHA-256 matched the manifest ✓" in t and "signed by AnyDesk Software GmbH" in t
+
+
+def test_a_failed_check_is_reported_and_nothing_ran(chat):
+    chat.say("install anydesk")
+    chat.pc(prep(ANYDESK))
+    chat.say("yes")
+    chat.pc({"ok": False, "status": "verification_failed", "code": "verification_failed", "package": ANYDESK,
+             "error": "NeuroDesk did not run the installer: its checksum does not match the one in the package's manifest.",
+             "verification_check": {"error": "NeuroDesk did not run the installer: its checksum does not match the one in the package's manifest."}}, ok=False)
+    t = chat.last()
+    assert "did not pass the safety check" in t and "checksum does not match" in t
+    assert not [x for x in chat.tasks() if json.loads(x.execution_plan).get("op") == "sw_install"]       # the plain install was never sent
+
+
+@pytest.mark.parametrize("text", ["which version of anydesk do I have", "what version of Zoom is installed", "what version is AnyDesk"])
+def test_which_version_question(chat, text):
+    chat.say(text)
+    p = chat.plan()
+    assert p["op"] == "sw_version" and p["action"] == "read"
+    chat.pc({"installed": True, "name": "AnyDesk", "version": "9.8.1", "available": "9.8.3", "update_available": True})
+    t = chat.last()
+    assert "AnyDesk" in t and "9.8.1" in t and "9.8.3" in t and "update AnyDesk" in t
+
+
+def test_version_when_not_installed(chat):
+    chat.say("which version of anydesk do I have")
+    chat.pc({"installed": False, "name": "AnyDesk"})
+    assert "AnyDesk is not installed on this PC." in chat.last()
+
+
+def test_uninstall_goes_through_prepare_and_confirms(chat):
+    chat.say("uninstall vlc")
+    assert chat.plan()["op"] == "sw_prepare"
+    chat.pc(prep(VLC, curated=False, installed=True, installed_version="3.0.20"))
+    assert "Uninstall VLC media player" in chat.last() and "yes, uninstall it" in chat.last()
+    chat.say("yes, uninstall it")
+    assert chat.plan()["op"] == "sw_uninstall" and chat.plan()["args"] == {"id": "VideoLAN.VLC"}
+
+
+def test_uninstall_of_something_not_installed(chat):
+    chat.say("uninstall vlc")
+    chat.pc(prep(VLC, curated=False, installed=False))
+    assert "is not installed, so there is nothing to uninstall" in chat.last()
+
+
+def test_chocolatey_is_offered_not_run(chat):
+    chat.say("install some obscure tool")
+    chat.pc({"candidates": [], "exact": False, "count": 0, "curated": False,
+             "chocolatey": [{"id": "obscure-tool", "version": "1.2", "command": "choco install obscure-tool -y"}]})
+    t = chat.last()
+    assert "Chocolatey" in t and "community-maintained" in t and "choco install obscure-tool -y" in t and "as administrator" in t
+    assert chat.plan()["op"] == "sw_prepare"                                        # nothing was installed or queued

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
 import 'package:neurodesk/features/files/pc_files_screen.dart';
+import 'package:neurodesk/features/remote_view/remote_view_screen.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -144,6 +145,15 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
   List<_ToolCard> _cards() => [
         _ToolCard('File Operations', 'Browse your PC, send files', 'files', Icons.folder_rounded, NeuroColors.files,
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const PcFilesScreen())), badge: 'Browse'),
+        _ToolCard('Remote View', 'See and use your PC browser', 'screen', Icons.cast_connected_rounded, NeuroColors.screen, (c) async {
+          final id = (await SharedPreferences.getInstance()).getInt('paired_device_id');
+          if (!c.mounted) return;
+          if (id == null) {
+            showStatusSnackBar(c, 'Pair a PC first (scan its QR code).', kind: StatusKind.failed);
+            return;
+          }
+          await Navigator.of(c).push(MaterialPageRoute(builder: (_) => RemoteViewScreen(deviceId: id)));
+        }, badge: 'Live'),
         _ToolCard('App Control', 'Open, close and arrange apps', 'apps', Icons.apps_rounded, NeuroColors.apps,
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen())), badge: 'Apps'),
         _ToolCard('Web Automation', 'Browse, search, open sites', 'web', Icons.language, NeuroColors.web,

@@ -526,7 +526,7 @@ String middleTruncateEmail(String email, int max) {
 
 /// Glass text field with a label above it.
 class GlassField extends StatelessWidget {
-  const GlassField({super.key, required this.label, this.controller, this.onChanged, this.readOnly = false, this.hint, this.prefix, this.suffix, this.keyboardType, this.errorText, this.maxLines = 1, this.maxLength, this.capitalization = TextCapitalization.none});
+  const GlassField({super.key, required this.label, this.controller, this.onChanged, this.readOnly = false, this.hint, this.prefix, this.suffix, this.keyboardType, this.errorText, this.maxLines = 1, this.maxLength, this.capitalization = TextCapitalization.none, this.inputFormatters});
   final String label;
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
@@ -539,6 +539,7 @@ class GlassField extends StatelessWidget {
   final int maxLines;
   final int? maxLength;
   final TextCapitalization capitalization;
+  final List<TextInputFormatter>? inputFormatters;
 
   @override
   Widget build(BuildContext context) {
@@ -553,6 +554,7 @@ class GlassField extends StatelessWidget {
         maxLines: maxLines,
         maxLength: maxLength,
         textCapitalization: capitalization,
+        inputFormatters: inputFormatters,
         style: TextStyle(fontSize: 15.5, color: readOnly ? NeuroColors.muted(context) : NeuroColors.body(context)),
         decoration: InputDecoration(
           hintText: hint == null ? null : tr(hint!),

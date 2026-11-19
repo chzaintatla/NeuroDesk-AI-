@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -33,8 +32,6 @@ class AccountInfoScreen extends ConsumerWidget {
     final user = ref.watch(profileViewModelProvider).value;
     final history = ref.watch(historyViewModelProvider).value ?? const <CommandModel>[];
 
-    final id = user == null ? '—' : 'ND-${user.id.toString().padLeft(5, '0')}';
-    final created = user?.createdAt == null ? tr('Not recorded') : DateFormat('d MMM yyyy').format(user!.createdAt!);
     final now = DateTime.now();
     final month = history.where((c) {
       final d = _when(c.createdAt);
@@ -61,34 +58,6 @@ class AccountInfoScreen extends ConsumerWidget {
       SettingsGroup(header: 'Account', dividerIndent: 52, children: [
         info(Icons.person_outline_rounded, 'Name', muted(user?.name ?? '—')),
         info(Icons.mail_outline_rounded, 'Email', SelectableText(user?.email ?? '—', textAlign: TextAlign.end, style: TextStyle(fontSize: 14, color: NeuroColors.muted(context)))),
-        info(
-          Icons.badge_outlined,
-          'User ID',
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: muted(id)),
-            IconButton(
-              tooltip: tr('Copy'),
-              visualDensity: VisualDensity.compact,
-              onPressed: user == null
-                  ? null
-                  : () async {
-                      await Clipboard.setData(ClipboardData(text: id));
-                      if (context.mounted) showStatusSnackBar(context, tr('User ID copied.'));
-                    },
-              icon: const Icon(Icons.copy_rounded, size: 18, color: kChevronGrey),
-            ),
-          ]),
-        ),
-        info(
-          Icons.login_rounded,
-          'Sign-in method',
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.alternate_email_rounded, size: 16, color: kChevronGrey),
-            const SizedBox(width: 6),
-            Flexible(child: muted(tr('Email & password'))),
-          ]),
-        ),
-        info(Icons.calendar_month_outlined, 'Account created', muted(created)),
       ]),
       Container(
         padding: const EdgeInsets.all(20),

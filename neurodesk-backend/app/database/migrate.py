@@ -7,6 +7,7 @@ from sqlalchemy import inspect, text
 _NEW_COLUMNS = {
     "devices": {"token_hash": "VARCHAR", "token_issued_at": "TIMESTAMP", "revoked_at": "TIMESTAMP"},
     "commands": {"conversation_id": "INTEGER"},
+    "pairing_requests": {"short_hash": "VARCHAR"},
     "permissions": {"expires_at": "TIMESTAMP"},
     "notifications": {"title": "VARCHAR", "kind": "VARCHAR", "created_at": "TIMESTAMP", "command_id": "INTEGER"},
     "users": {

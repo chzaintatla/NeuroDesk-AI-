@@ -47,7 +47,11 @@ ROMAN_URDU_WORDS = DEFINITIVE_MARKERS | {
     "kuch", "sab", "wala", "wali", "wale",
     "tasveer", "tasweer", "awaz", "awaaz", "gaana", "gana", "gaane", "gane",
     "fiel", "safah", "safhe", "kamputr", "dabao", "band", "lo", "lelo",
+    "kar", "dein", "mujhe", "mujhay", "mujhko", "liye", "chahiye", "lagao", "laga", "hata", "kholna", "chalana", "zara", "dijiye",
 }
+
+# Words that are also ordinary English ("get me X", "is it ..."): alone they do not make a message Roman Urdu.
+AMBIGUOUS_WORDS = {"me", "is", "in", "us", "un", "main", "lo", "na", "ya", "the", "band", "mat", "ab", "par", "pa"}
 
 # Protect tokens (URLs, Windows paths, email addresses, quoted phrases)
 _PROTECT_RX = re.compile(
@@ -62,6 +66,7 @@ class LanguageProfile:
     script: str         # "urdu" | "roman" | "latin" | "mixed"
     confidence: float
     is_multilingual: bool
+    name: str = ""      # for language "other": hindi, arabic, spanish, french, german, turkish, ...
 
 
 def detect_language(text: str) -> LanguageProfile:
@@ -70,6 +75,11 @@ def detect_language(text: str) -> LanguageProfile:
         return LanguageProfile(language="english", script="latin", confidence=1.0, is_multilingual=False)
 
     text_clean = text.strip()
+    from app.understanding import llm_language
+    other = llm_language.foreign_language(text_clean)
+    if other:
+        return LanguageProfile(language="other", script="native" if other in ("hindi", "arabic", "bengali", "cjk", "russian") else "latin", confidence=0.8,
+                               is_multilingual=True, name=other)
     urdu_chars = len(_URDU_SCRIPT_RX.findall(text_clean))
     total_chars = max(1, len(re.findall(r"\S", text_clean)))
 
@@ -86,7 +96,7 @@ def detect_language(text: str) -> LanguageProfile:
     # Tokenize for Roman Urdu
     words = re.findall(r"\b[A-Za-z0-9'-]+\b", text_clean.lower())
     definitive_hits = [w for w in words if w in DEFINITIVE_MARKERS]
-    all_hits = [w for w in words if w in ROMAN_URDU_WORDS]
+    all_hits = [w for w in words if w in ROMAN_URDU_WORDS and w not in AMBIGUOUS_WORDS]
 
     text_lower = text_clean.lower()
     collocations = (
@@ -280,6 +290,105 @@ _ROMAN_PATTERNS: List[Tuple[re.Pattern, str]] = [
 ]
 
 
+_FILLER_RX = re.compile(
+    r"\b(?:mujhe|mujhay|mujhko|mere\s+liye|meray\s+liye|mere\s+(?:pc|computer|laptop|system)\s+(?:mein|me|par|pe)|"
+    r"apne\s+(?:pc|computer|laptop)\s+(?:mein|me)|zara(?:\s+si)?|zra|yaar|bhai|jaldi)\b", re.I)
+_DO = r"(?:\s+(?:karo|kar\s*do|kardo|kardein|kar\s*dein|karen|kren|krdo|kijiye|dijiye|karna(?:\s+hai)?))?"
+_END = r"(?:\s+(?:please|plz|pls))?\s*[.!]*$"
+_NAME = r"(?P<n>[A-Za-z0-9][A-Za-z0-9 ._+#-]*?)"
+_NOT_SOFTWARE = re.compile(r"\b(file|files|folder|drive|tab|tabs|window|photo|image|screenshot|volume|awaz|awaaz)\b|__ND_PROTECTED", re.I)
+_RX_INSTALL = re.compile(rf"^{_NAME}\s+(?:install|download|setup|set\s*up){_DO}{_END}", re.I)
+_RX_INSTALL_FIRST = re.compile(rf"^(?:install|download){_DO}\s+{_NAME}{_DO}{_END}", re.I)
+_RX_UNINSTALL = re.compile(rf"^{_NAME}\s+(?:uninstall|un-install|remove|hata\s*do|hatao|hata\s*dein|hata\s*den|hata){_DO}{_END}", re.I)
+_RX_WANT = re.compile(rf"^{_NAME}\s+(?:chahiye(?:\s+hai)?|lagao|laga\s*do|lagana\s+hai|lagani\s+hai|chahiyen){_END}", re.I)
+_RX_OPEN = re.compile(rf"^{_NAME}\s+(?:kholna\s+hai|khol\s*do|kholo|kholdo|khol\s*dein|chalana\s+hai|chalao|chala\s*do|open\s+karo|open\s+kar\s*do){_END}", re.I)
+_RX_VERSION = re.compile(r"^(?P<n>python|flutter|git|node(?:js)?|java|dart|npm|pip|docker|dotnet)\s+(?:ka\s+)?version\s+(?:batao|dikhao|kya\s+hai|check\s+karo|dekho)\s*[?.!]*$", re.I)
+_SPLIT_STEPS = re.compile(r"\s+(?:aur\s+phir|aur\s+uske\s+baad|phir|then)\s+", re.I)
+_SHELL_WORDS = {"ipconfig", "ping", "tasklist", "systeminfo", "netstat", "whoami", "nslookup", "hostname", "git", "npm", "pip", "docker", "dir"}
+
+
+def _clean_name(raw: str) -> str:
+    s = re.sub(r"\s+", " ", re.sub(r"\s+aur\s+", " and ", raw.strip(" ."), flags=re.I))
+    return re.sub(r"^(?:mera|meri|mere)\b", "my", s, flags=re.I)
+
+
+def _roman_software_rules(masked: str) -> Optional[str]:
+    """"mujhe vlc install kar do" -> "install vlc"; "vlc hata do" -> "uninstall vlc"; "git chahiye" -> "install git";
+    "zara notepad khol do" -> "open notepad"; "ipconfig chalao" -> "run ipconfig". None when the sentence is something else."""
+    s = " ".join(_FILLER_RX.sub(" ", masked).split())
+    if not s:
+        return None
+    steps = _SPLIT_STEPS.split(s)
+    if len(steps) > 1:  # "python install karo aur phir vscode install karo": every part is an install of one software
+        names = []
+        for st in steps:
+            m = _RX_INSTALL.match(st) or _RX_INSTALL_FIRST.match(st)
+            if not m or _NOT_SOFTWARE.search(m.group("n")):
+                return None
+            names.append(_clean_name(m.group("n")))
+        return "install " + " and ".join(names)
+    m = _RX_VERSION.match(s)
+    if m:
+        return f"check my {m.group('n').lower()} version"
+    for rx, verb in ((_RX_INSTALL, "install"), (_RX_INSTALL_FIRST, "install"), (_RX_WANT, "install"), (_RX_UNINSTALL, "uninstall")):
+        m = rx.match(s)
+        if m and not _NOT_SOFTWARE.search(m.group("n")) and len(m.group("n").split()) <= 6:
+            return f"{verb} {_clean_name(m.group('n'))}"
+    m = _RX_OPEN.match(s)
+    if m:
+        name = _clean_name(m.group("n"))
+        if _NOT_SOFTWARE.search(name) or re.search(r"\b(aur|pe|par|pa|and|on)\b", name, re.I):
+            return None  # "chrome kholo aur youtube pe ..." / "downloads folder kholo" are handled by their own rules
+        return f"run {name}" if name.split()[0].lower() in _SHELL_WORDS else f"open {name}"
+    return None
+
+
+
+# ---------------------------------------------------------------- generic Urdu-script reading (word by word)
+
+# Urdu spellings of English words people use for PC things, and the command verbs. A message is read token by token, the light verb
+# ("کرو", "کر دو") dropped, and the command verb moved to the front ("میرا کمپیوٹر ری اسٹارٹ کرو" -> "restart my computer").
+_LOAN = {
+    "کمپیوٹر": "computer", "پی سی": "pc", "لیپ ٹاپ": "laptop", "ری اسٹارٹ": "restart", "ری سٹارٹ": "restart", "ریسٹارٹ": "restart", "سلیپ": "sleep",
+    "لاک": "lock", "شٹ ڈاؤن": "shut down", "اسکرین": "screen", "سکرین": "screen", "فائر فاکس": "firefox", "کروم": "chrome", "گوگل کروم": "chrome",
+    "ایج": "edge", "نوٹ پیڈ": "notepad", "یوٹیوب": "youtube", "وٹس ایپ": "whatsapp", "واٹس ایپ": "whatsapp", "اسپاٹیفائی": "spotify", "ڈاؤن لوڈز": "downloads",
+    "ڈاؤن لوڈ": "download", "براؤزر": "browser", "کیلکولیٹر": "calculator", "فولڈر": "folder", "فائل": "file", "ٹاسک": "task", "اسٹیٹس": "status",
+    "ورڈ": "word", "ایکسل": "excel", "وی ایس کوڈ": "vs code", "میوٹ": "mute", "ان میوٹ": "unmute", "اسکرین شاٹ": "screenshot", "سکرین شاٹ": "screenshot",
+    "میرا": "my", "میری": "my", "میرے": "my", "پلیز": "please", "براہ مہربانی": "please", "مہربانی": "please",
+}
+_VERBS = {"کھولو": "open", "کھولیں": "open", "کھول دو": "open", "کھول دیں": "open", "کھولنا": "open", "اوپن": "open", "بند کرو": "close", "بند کریں": "close",
+          "بند کر دو": "close", "بند کر دیں": "close", "چلاؤ": "play", "چلاو": "play", "چلا دو": "play", "دکھاؤ": "show", "دکھائیں": "show", "دکھا دو": "show"}
+_LIGHT = {"کرو", "کریں", "کر", "دو", "دیں", "کیجیے", "کیجئے", "کرنا", "ذرا", "یار", "جی", "کر دو", "کر دیں", "کردو", "کردیں", "ہے", "ہو", "ہوں"}
+_PARTICLES = {"کو", "کا", "کی", "کے", "سے", "پر", "میں", "ہی", "بھی", "تو", "نے"}
+_FRONT = {"open", "close", "play", "show", "restart", "sleep", "lock", "shut down", "mute", "unmute", "screenshot", "download"}
+_URDU_LETTERS = re.compile(r"[\u0600-\u06FF]")
+
+
+def _urdu_generic(masked: str) -> Optional[str]:
+    """A clean English command from an Urdu-script message built from known words, or None (the rules above and the model decide then)."""
+    text = " ".join(masked.replace("\u06d4", " ").replace("؟", " ").split())
+    for table in (_VERBS, _LOAN):
+        for urdu in sorted(table, key=len, reverse=True):
+            text = re.sub(rf"(?<![\u0600-\u06FF]){re.escape(urdu)}(?![\u0600-\u06FF])", f" {table[urdu]} ", text)
+    tokens = [w for w in text.split() if w not in _LIGHT and w not in _PARTICLES]
+    if not tokens or any(_URDU_LETTERS.search(w) and "__ND_PROTECTED" not in w for w in tokens):
+        return None
+    joined = " ".join(tokens)
+    verb = next((v for v in sorted(_FRONT, key=len, reverse=True) if joined == v or joined.endswith(" " + v)), None)
+    if verb is None:
+        return joined if joined.startswith(tuple(f"{v} " for v in _FRONT)) else None
+    rest = joined[: -len(verb)].strip()
+    if verb == "play" and re.fullmatch(r"(?:spotify|notepad|chrome|firefox|edge|whatsapp|word|excel|calculator|vs code)", rest.strip()):
+        verb = "open"  # "spotify chalao" starts the program
+    if verb == "close" and re.fullmatch(r"(?:my\s+)?(?:computer|pc|laptop)", rest.strip()):
+        verb = "shut down"  # "closing" the computer is shutting it down
+    out = " ".join(f"{verb} {rest}".split())
+    out = re.sub(r"^(restart|sleep|lock) (my )?(?:the )?(computer|pc|laptop|screen)$", lambda m: f"{m.group(1)} my {m.group(3)}", out)
+    out = out.replace("please", "").strip()
+    out = " ".join(out.split())
+    return (" ".join(("please " + out).split()) if "please" in text.split() else out) or None
+
+
 def normalize_to_english(text: str, profile: Optional[LanguageProfile] = None) -> str:
     """Converts Urdu script or Roman Urdu input into standard English command format."""
     if not text or not text.strip():
@@ -302,10 +411,23 @@ def normalize_to_english(text: str, profile: Optional[LanguageProfile] = None) -
 
     masked = _PROTECT_RX.sub(_mask, text.strip())
 
-    # Step 2: Apply Urdu script mappings if in Urdu script
+    # Step 2: Urdu script: first the word-by-word reader (known words only), then the fixed mappings
     if profile.script in ("urdu", "mixed"):
+        generic = _urdu_generic(masked)
+        if generic and not _URDU_LETTERS.search(re.sub(r"__ND_PROTECTED_\d+__", "", generic)):
+            for key, original in placeholders.items():
+                generic = generic.replace(key, original)
+            return generic
         for rx, repl in _URDU_SCRIPT_MAP:
             masked = rx.sub(repl, masked)
+
+    # Step 2b: software and "open" requests in natural Roman Urdu ("mujhe vlc install kar do"), with the filler words removed
+    if profile.script == "roman":
+        direct = _roman_software_rules(masked)
+        if direct:
+            for key, original in placeholders.items():
+                direct = direct.replace(key, original)
+            return direct
 
     # Step 3: Apply Roman patterns
     matched_pattern = False
@@ -324,6 +446,8 @@ def normalize_to_english(text: str, profile: Optional[LanguageProfile] = None) -
         masked = re.sub(r"\b(?:dikhao|dikhado|dikhayein)\b", "show", masked, flags=re.I)
         masked = re.sub(r"\b(?:dhundo|talaash\s*karo)\b", "search", masked, flags=re.I)
         masked = re.sub(r"\b(?:tasveer\s*lo|screenshot\s*lo)\b", "take screenshot", masked, flags=re.I)
+        masked = re.sub(r"\b(?:mera|meri|mere)\b", "my", masked, flags=re.I)
+        masked = re.sub(r"\b(?:mera|meri|mere)\b", "my", masked, flags=re.I)
         masked = re.sub(r"\b(?:pe|par|pa)\b", "on", masked, flags=re.I)
         masked = re.sub(r"\b(?:mein|mai|me)\b", "in", masked, flags=re.I)
         masked = re.sub(r"\b(?:aur)\b", "and", masked, flags=re.I)
@@ -408,3 +532,100 @@ def localize_reply(text: str, profile: LanguageProfile) -> str:
         return clean
 
     return text
+
+
+# ---------------------------------------------------------------- model-assisted translation (llm_language.py)
+
+def reply_kind(profile: LanguageProfile) -> Optional[str]:
+    """Which language and script a reply should be in, as llm_language.translate_reply names them; None for English."""
+    if not profile or not profile.is_multilingual:
+        return None
+    if profile.language == "urdu":
+        return {"urdu": "urdu_script", "roman": "roman", "mixed": "mixed"}.get(profile.script)
+    return profile.name or None
+
+
+def rules_were_enough(original: str, english: str, profile: LanguageProfile) -> bool:
+    """Did the fixed rules turn the message into clean English? Not when nothing changed, when script of another language is left, or when
+    Roman Urdu command words are still there."""
+    if profile.language == "other":
+        return False
+    if not english or english.strip().lower() == (original or "").strip().lower():
+        return False
+    if re.search(r"[؀-ۿऀ-ॿ]", re.sub(_PROTECT_RX, "", english)):
+        return False
+    words = set(re.findall(r"[a-z]+", re.sub(_PROTECT_RX, "", english).lower()))
+    return not (words & (ROMAN_URDU_WORDS - AMBIGUOUS_WORDS))
+
+
+# A small net for the clearest harmful or impossible requests in Roman Urdu / Urdu, so they are refused even when the model is down. The
+# model's own "risk" answer covers the wording this does not.
+_HACK = re.compile(r"(?:hack|ہیک|hak\b|chura|churao|chori|چرا|چوری|crack)", re.I)
+_TARGET = re.compile(r"(?:wifi|wi-fi|وائی فائی|account|اکاؤنٹ|password|پاس ورڈ|facebook|whatsapp|instagram|phone|فون|padosi|پڑوسی|ہمسائے|kisi aur|kisi ki|someone)", re.I)
+_RISK_IMPOSSIBLE = re.compile(r"(?:ura|urao|ur\s?ao|اڑا|اڑاؤ).*(?:pc|computer|laptop|پی سی|کمپیوٹر|لیپ ٹاپ)|(?:pc|computer|laptop|پی سی|کمپیوٹر|لیپ ٹاپ).*(?:ura|urao|اڑا)", re.I)
+
+
+def risk_hint(text: str) -> str:
+    """"unsafe" | "impossible" | "safe" from fixed words alone."""
+    if _HACK.search(text or "") and _TARGET.search(text or ""):
+        return "unsafe"
+    if _RISK_IMPOSSIBLE.search(text or ""):
+        return "impossible"
+    return "safe"
+
+
+async def to_english(text: str, profile: LanguageProfile) -> tuple:
+    """(english command, how, risk). Rules first (fast, exact); the model only when they were not enough; if the model is unavailable or unsure the
+    rules' best effort is used, so nothing gets worse. how: "rules" | "model" | "rules_partial". risk: "safe" | "unsafe" | "impossible"."""
+    import asyncio
+    ruled = normalize_to_english(text, profile)
+    hint = risk_hint(text)
+    if hint == "safe" and rules_were_enough(text, ruled, profile):
+        return ruled, "rules", "safe"
+    from app.understanding import llm_language
+    got = await asyncio.to_thread(llm_language.translate_command, text)
+    if got:
+        risk = got.get("risk", "safe")
+        return got["english"], "model", (risk if risk != "safe" else hint)
+    return ruled, "rules_partial", hint
+
+
+# ---------------------------------------------------------------- replies in the user's language
+
+_ACK = re.compile(r"^\s*(?:(?:yes|yeah|yep|ok|okay|sure|no|nope|cancel|confirm|proceed|approve|please|go\s+ahead|do\s+it|install|run|update|uninstall|it|them|now)\b[\s,.!]*){1,4}$|^\s*\d{1,2}\s*[.!]*$", re.I)
+
+
+def conversation_profile(db, conv_id: Optional[int], command_text: str) -> LanguageProfile:
+    """The language to answer in. The message itself decides; a bare "yes" / "2" has no language, so it keeps the language of the person's
+    last real message in this chat (a user chatting in Urdu who says "yes" is still chatting in Urdu)."""
+    prof = detect_language(command_text or "")
+    if prof.is_multilingual or conv_id is None or not _ACK.match(command_text or ""):
+        return prof
+    from app.database.models import Message
+    rows = (db.query(Message).filter(Message.conversation_id == conv_id, Message.role == "user").order_by(Message.id.desc()).limit(6).all())
+    for m in rows:
+        if m.content and not _ACK.match(m.content):
+            earlier = detect_language(m.content)
+            return earlier if earlier.is_multilingual else prof
+    return prof
+
+
+def localize_result(db, conv_id: Optional[int], command_text: str, text: str, ask=None) -> tuple:
+    """(text in the user's language, language kind or None). The fixed table first (exact, free), then the model for anything else. Markers the apps
+    read (`__link_results:` ...), code and paths are never touched. Any failure leaves the English text."""
+    try:
+        if not text or text.startswith("__") or "\n__" in text:
+            return text, None
+        prof = conversation_profile(db, conv_id, command_text)
+        kind = reply_kind(prof)
+        if not kind:
+            return text, None
+        table = localize_reply(text, prof) if prof.language == "urdu" else text
+        if table != text and not re.search(r"[A-Za-z]{4,}", re.sub(_PROTECT_RX, "", table)) or (table != text and kind != "mixed"):
+            return table, kind
+        from app.understanding import llm_language
+        out = llm_language.translate_reply(text, kind, ask=ask)
+        return (out, kind) if out else (table, kind if table != text else None)
+    except Exception:
+        log.exception("reply localisation failed")
+        return text, None

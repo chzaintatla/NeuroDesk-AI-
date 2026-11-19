@@ -6,7 +6,6 @@ import '../../../core/i18n.dart';
 import '../../../core/permissions/pending_approvals.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets/approval_card.dart';
-import '../../chat/viewmodels/chat_viewmodel.dart';
 
 /// The screen a path belongs to, as the server names the places a task can start from.
 String? surfaceOfPath(String path) {
@@ -31,9 +30,7 @@ class ApprovalHost extends ConsumerWidget {
     final items = ref.watch(pendingApprovalsProvider).items;
     final path = GoRouterState.of(context).uri.path;
     final here = surfaceOfPath(path);
-    final openChat = ref.watch(chatViewModelProvider.select((s) => s.activeId));
-    // on the chat screen only the open conversation's questions are on screen
-    bool onScreen(PermissionItem i) => i.surface == here && (here != 'chat' || i.conversationId == null || i.conversationId == openChat);
+    bool onScreen(PermissionItem i) => i.surface == here;
     final elsewhere = items.where((i) => !onScreen(i)).length;
 
     return Stack(children: [
@@ -45,9 +42,9 @@ class ApprovalHost extends ConsumerWidget {
           child: Material(
             elevation: 6,
             color: AppTheme.errorRed,
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(16),
             child: InkWell(
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: BorderRadius.circular(16),
               onTap: () => showPendingApprovalsDialog(context, ref: ref),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

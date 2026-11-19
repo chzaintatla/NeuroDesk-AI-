@@ -117,3 +117,32 @@ def retrieval_metrics(cases: List[dict], k: int = 3, search: Callable = retrieva
     return {"cases": len(wanted), f"top_{k}_relevance": _ratio(hit, len(wanted)),
             "retrieval_latency_ms_p50": round(lat[len(lat) // 2], 2) if lat else None,
             "retrieval_latency_ms_p95": round(lat[min(len(lat) - 1, int(len(lat) * 0.95))], 2) if lat else None}
+
+
+# ---------------------------------------------------------------- by language (Phase 14)
+
+def language_bucket(text: str) -> str:
+    """english | urdu_script | roman_urdu | mixed | other, from the message alone."""
+    from app.understanding import multilingual
+    p = multilingual.detect_language(text)
+    if not p.is_multilingual:
+        return "english"
+    if p.language == "other":
+        return "other"
+    return {"urdu": "urdu_script", "roman": "roman_urdu", "mixed": "mixed"}.get(p.script, "other")
+
+
+def by_language(cases: List[dict], observed: List[Observed]) -> dict:
+    """The same measures per language bucket, plus "non_english" together, so the gap to English can be read directly."""
+    groups: Dict[str, tuple] = {}
+    for c, o in zip(cases, observed):
+        b = language_bucket(c["message"])
+        for key in (b, "non_english") if b != "english" else (b,):
+            cs, os_ = groups.setdefault(key, ([], []))
+            cs.append(c)
+            os_.append(o)
+    out = {}
+    for key, (cs, os_) in groups.items():
+        m = metrics(cs, os_)
+        out[key] = {k: m[k] for k in ("cases", "outcome_accuracy", "intent_accuracy", "tool_selection_accuracy", "incorrect_action_proposal_rate", "unsupported_unsafe_recall")}
+    return out

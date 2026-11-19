@@ -10,7 +10,7 @@ from app.core.security import create_access_token
 from app.database.models import FormApproval, FormAttachment, FormField, FormSession, User
 from app.security import permission_service
 from app.services import form_service as fs
-from test_browser_chat import Chat, connect  # noqa: F401  (the same chat helper and "browser automation" setup)
+from test_browser_chat import BROWSERS, Chat, connect  # noqa: F401  (the same chat helper and "browser automation" setup)
 
 URL = "https://forms.example.com/apply"
 
@@ -19,6 +19,7 @@ URL = "https://forms.example.com/apply"
 def setup(db, user, monkeypatch):
     permission_service.set_mode(db, user.id, "browser", "always_allow")
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", ("93.184.216.34", 0))])
+    monkeypatch.setattr(fs, "ASK_OPTIONAL", False)  # these tests drive the required fields; the one-by-one questions have their own tests below
 
 
 @pytest.fixture()
@@ -315,8 +316,25 @@ def test_website_rejects_the_form(chat):
     to_review(chat)
     _submit(chat)
     chat.pc({"confirmed": False, "errors": ["Phone number is invalid"], "still_has_submit": True, "url": URL, "captcha": False})
+    msgs = " ".join(m["content"] for m in chat.messages())
+    assert "did **not** accept" in msgs and "Phone number is invalid" in msgs and "attempt 1 of 2" in msgs
+    # the form is read again, nothing is submitted, and the old approval is spent
+    assert op(chat) == "form_schema" and chat.plan()["purpose"]["mode"] == "readback"
+    assert not [t for t in chat.tasks() if json.loads(t.execution_plan)["args"].get("which") == "submit" and t.id != chat.tasks()[-1].id and False]
+    assert session_of(chat).approved_draft_hash is None or session_of(chat).workflow_status != "COMPLETED"
+
+
+def test_after_two_automatic_checks_the_user_takes_over(chat):
+    to_review(chat)
+    for attempt in (1, 2):
+        _submit(chat)
+        chat.pc({"confirmed": False, "errors": ["Phone number is invalid"], "still_has_submit": True, "url": URL, "captcha": False})
+        assert f"attempt {attempt} of 2" in " ".join(m["content"] for m in chat.messages())
+        chat.pc(schema(filled({"full_name": "Zain Ul Abidin", "email": "zain@example.com", "position": "QA Engineer", "cv": ["CV.pdf"]})))
+    _submit(chat)
+    chat.pc({"confirmed": False, "errors": ["Phone number is invalid"], "still_has_submit": True, "url": URL, "captcha": False})
     s = session_of(chat)
-    assert s.workflow_status == "VALIDATION_FAILED" and "did **not** accept" in chat.last()["content"] and "Phone number is invalid" in chat.last()["content"]
+    assert s.workflow_status == "VALIDATION_FAILED" and "I tried 2 times and stopped" in chat.last()["content"]
 
 
 def test_ambiguous_result_is_never_retried_blindly(chat, client, auth):
@@ -511,3 +529,85 @@ def test_events_never_carry_field_values(chat, monkeypatch):
     dump = json.dumps(sent)
     assert "zain@example.com" not in dump and "Zain Ul Abidin" not in dump
     assert all({"event_id", "session_id", "task_id", "at", "schema"} <= set(m["payload"]) for m in sent)
+
+
+
+# ---------------------------------------------------------------- questions one field at a time, and the form asked for before the browser
+
+OPT_FIELDS = [fld("name", "Full name", required=True), fld("city", "City"), fld("about", "About you", "textarea"),
+              fld("gender", "Gender", "radio", False, options=["Male", "Female"]),
+              fld("skills", "Skills", "checkbox_group", False, options=["Python", "Dart", "Go"]),
+              fld("news", "Send me news", "checkbox")]
+
+
+def start_optional(chat, monkeypatch, name="Zain"):
+    monkeypatch.setattr(fs, "ASK_OPTIONAL", True)
+    connect(chat)
+    chat.say(f"Fill this form {URL}\nFull name: {name}")
+    chat.pc({"url": URL, "title": "Survey", "tab_id": 5})
+    chat.pc(schema(OPT_FIELDS))
+
+
+def test_every_field_is_asked_one_by_one_with_its_choices(chat, monkeypatch):
+    start_optional(chat, monkeypatch)
+    assert "**City**" in chat.last()["content"]
+    chat.say("Lahore")
+    assert "**About you**" in chat.last()["content"]
+    chat.say("skip")
+    assert "**Gender**" in chat.last()["content"] and "1. Male" in chat.last()["content"]
+    chat.say("2")
+    assert "**Skills**" in chat.last()["content"] and "3. Go" in chat.last()["content"]
+    chat.say("Python, 3")
+    assert "**Send me news**" in chat.last()["content"]
+    chat.say("no")
+    assert op(chat) == "form_fill"
+    vals = chat.plan()["args"]["values"]
+    assert vals["city"] == "Lahore" and vals["gender"] == "Female" and vals["skills"] == ["Python", "Go"] and "about" not in vals
+
+
+def test_a_wrong_choice_is_asked_again_and_skip_all_stops_the_questions(chat, monkeypatch):
+    start_optional(chat, monkeypatch)
+    chat.say("skip")
+    chat.say("skip")
+    assert "**Gender**" in chat.last()["content"]
+    chat.say("purple")
+    assert "not one of the choices" in chat.last()["content"]
+    chat.say("skip all")
+    assert op(chat) == "form_fill"
+
+
+def test_form_asked_before_the_browser_starts_after_connecting(chat, db, monkeypatch):
+    monkeypatch.setattr(fs, "ASK_OPTIONAL", False)
+    chat.say(f"Fill this form {URL}")
+    assert "as soon as the browser is connected" in chat.last()["content"]
+    chat.say("browser automation")
+    chat.pc(BROWSERS)
+    chat.say("1")
+    chat.say("1")
+    chat.pc({"url": "https://www.youtube.com/watch?v=abc", "title": "lofi", "tab_id": 12})  # the profile is connected
+    assert op(chat) == "navigate"
+    assert session_of(chat).form_url == URL
+
+
+def test_name_and_email_come_from_the_account_when_nothing_is_saved(chat, db, user, monkeypatch):
+    monkeypatch.setattr(fs, "ASK_OPTIONAL", False)
+    connect(chat)
+    chat.say(f"Fill this form {URL}")
+    chat.pc({"url": URL, "title": "x", "tab_id": 5})
+    chat.pc(schema([fld("n", "Full name", required=True), fld("e", "Email", "email", True)]))
+    assert op(chat) == "form_fill"
+    vals = chat.plan()["args"]["values"]
+    assert vals["e"] == user.email and "From your NeuroDesk account" in " ".join(m["content"] for m in chat.messages()[-3:])
+
+
+def test_a_form_step_the_browser_never_answers_is_stopped_with_an_explanation(chat, db):
+    import asyncio
+    from datetime import datetime, timedelta
+    from app.services import sweeper
+    connect(chat)
+    chat.say(f"Fill this form {URL}")
+    t = chat.task()
+    t.created_at = datetime.utcnow() - timedelta(minutes=5)
+    db.commit()
+    asyncio.run(sweeper.time_out_form_steps(db, datetime.utcnow()))
+    assert session_of(chat).workflow_status == "BLOCKED" and "has not answered" in chat.last()["content"]

@@ -123,7 +123,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         dense: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         leading: SvgPicture.asset(s.$3, colorFilter: ColorFilter.mode(selected ? AppTheme.accent : AppTheme.textLight, BlendMode.srcIn), width: 20, height: 20),
-        title: Text(tr(s.$2), style: TextStyle(color: selected ? AppTheme.accent : AppTheme.textDark, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
+        title: Text(tr(s.$2), style: TextStyle(color: selected ? AppTheme.accent : AppTheme.textDark, fontWeight: selected ? FontWeight.w600 : FontWeight.normal)),
         onTap: () => setState(() => _section = s.$1),
         ),
       ),
@@ -136,7 +136,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 Widget _title(String text, [String? sub]) => Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(tr(text), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+        Text(tr(text), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
         if (sub != null) ...[const SizedBox(height: 4), Text(tr(sub), style: TextStyle(color: AppTheme.textLight, fontSize: 13))],
       ]),
     );
@@ -253,7 +253,7 @@ class _AgentSectionState extends ConsumerState<_AgentSection> {
   Widget build(BuildContext context) {
     final s = ref.watch(agentProcessProvider);
     final c = ref.read(agentProcessProvider.notifier);
-    final color = s.busy ? Colors.orange : (s.running ? AppTheme.successGreen : AppTheme.errorRed);
+    final color = s.busy ? AppTheme.warningYellow : (s.running ? AppTheme.successGreen : AppTheme.errorRed);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _title('Agent', 'The background service that carries out tasks on this PC (port 8002, local only).'),
       _row('Status', Row(mainAxisSize: MainAxisSize.min, children: [
@@ -322,7 +322,7 @@ class _ConnectionSectionState extends ConsumerState<_ConnectionSection> {
         content: Text(tr('Your phone will no longer be able to run tasks on this PC until you pair it again.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Unpair'), style: const TextStyle(color: Colors.red))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Unpair'), style: const TextStyle(color: AppTheme.errorRed))),
         ],
       ),
     );
@@ -358,8 +358,8 @@ class _ConnectionSectionState extends ConsumerState<_ConnectionSection> {
         ),
         OutlinedButton.icon(
           onPressed: _thisId == null ? null : _unpair,
-          icon: const Icon(Icons.link_off, size: 18, color: Colors.red),
-          label: Text(tr('Unpair this PC'), style: const TextStyle(color: Colors.red)),
+          icon: const Icon(Icons.link_off, size: 18, color: AppTheme.errorRed),
+          label: Text(tr('Unpair this PC'), style: const TextStyle(color: AppTheme.errorRed)),
         ),
       ]),
       const SizedBox(height: 28),
@@ -548,7 +548,7 @@ class _DefaultsSectionState extends State<_DefaultsSection> {
           value: p['auto_screenshot'] != 'off',
           onChanged: (v) => _set('auto_screenshot', v ? 'on' : 'off'),
         ), help: 'A picture of the result is sent to the chat when a task finishes.'),
-        Text(tr('Tip: in the chat, answering "always Chrome" or "always Personal" also sets these.'), style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
+        Text(tr('Tip: on your phone, answering "always Chrome" or "always Personal" also sets these.'), style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
       ],
     ]);
   }
@@ -610,7 +610,7 @@ class _SecuritySectionState extends ConsumerState<_SecuritySection> {
             contentPadding: EdgeInsets.zero,
             leading: Icon(
               e['result'] == 'denied' ? Icons.block : e['result'] == 'asked' ? Icons.help_outline : Icons.check_circle_outline,
-              color: e['result'] == 'denied' ? AppTheme.errorRed : e['result'] == 'asked' ? Colors.orange : AppTheme.successGreen,
+              color: e['result'] == 'denied' ? AppTheme.errorRed : e['result'] == 'asked' ? AppTheme.warningYellow : AppTheme.successGreen,
               size: 20,
             ),
             title: Text('${e['action']}${e['category'] != null ? ' · ${e['category']}' : ''}', style: TextStyle(color: AppTheme.textDark)),
@@ -680,8 +680,8 @@ class _AccountSectionState extends ConsumerState<_AccountSection> {
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () => confirmLogout(context),
-            icon: const Icon(Icons.logout, color: Colors.red, size: 18),
-            label: Text(tr('Logout'), style: const TextStyle(color: Colors.red)),
+            icon: const Icon(Icons.logout, color: AppTheme.errorRed, size: 18),
+            label: Text(tr('Logout'), style: const TextStyle(color: AppTheme.errorRed)),
           ),
         ]);
       },

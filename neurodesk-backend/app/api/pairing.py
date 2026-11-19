@@ -30,6 +30,17 @@ router = APIRouter(prefix="/pairing", tags=["Pairing"])
 
 PAIRING_TTL = timedelta(minutes=5)
 MAX_ATTEMPTS = 5
+_SHORT_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I: easy to read out and type
+
+
+def new_short_code() -> str:
+    """8 characters shown as XXXX-XXXX, typed by hand on the phone (manual connection)."""
+    raw = "".join(secrets.choice(_SHORT_ALPHABET) for _ in range(8))
+    return raw[:4] + "-" + raw[4:]
+
+
+def _short_key(value: str) -> str:
+    return "".join(c for c in (value or "").upper() if c.isalnum())
 
 
 def hash_secret(value: str) -> str:
@@ -92,12 +103,13 @@ def create_request(body: PairingCreate, db: Session = Depends(get_db), user: Use
     for old in db.query(PairingRequest).filter(PairingRequest.device_id == device.id, PairingRequest.status.in_(("pending", "claimed"))).all():
         old.status = "expired"
     code = secrets.token_urlsafe(24)
+    short = new_short_code()
     req = PairingRequest(id=secrets.token_urlsafe(16), user_id=user.id, device_id=device.id, code_hash=hash_secret(code),
-                         expires_at=datetime.utcnow() + PAIRING_TTL)
+                         short_hash=hash_secret(_short_key(short)), expires_at=datetime.utcnow() + PAIRING_TTL)
     db.add(req)
     db.commit()
     permission_service.log_audit(db, user.id, "pairing_created", result="allowed", device_id=device.id)
-    return {"pairing_id": req.id, "code": code, "expires_at": _iso(req.expires_at), "device_id": device.id}
+    return {"pairing_id": req.id, "code": code, "short_code": short, "expires_at": _iso(req.expires_at), "device_id": device.id}
 
 
 @router.get("/requests/{pairing_id}")
@@ -131,6 +143,10 @@ async def claim(body: PairingClaim, db: Session = Depends(get_db), user: User = 
             req.status = "expired"
         db.commit()
         raise HTTPException(status_code=403, detail="This pairing code is not valid. Show a new QR code on the PC.")
+    return await _finish_claim(db, req, user)
+
+
+async def _finish_claim(db: Session, req: PairingRequest, user: User):
     if req.user_id != user.id:
         # never pair a phone with someone else's PC; the code is spent so it cannot be retried
         req.status = "rejected"
@@ -144,6 +160,30 @@ async def claim(body: PairingClaim, db: Session = Depends(get_db), user: User = 
     await manager.send_to_device(build_message("pairing.claimed", {"pairing_id": req.id}), req.device_id)
     return {"pairing_id": req.id, "status": req.status,
             "device": {"id": device.id, "name": device.device_name, "os": device.os} if device else None}
+
+
+class PairingClaimShort(BaseModel):
+    short_code: str = Field(max_length=32)
+
+
+@router.post("/claim-code")
+async def claim_by_short_code(body: PairingClaimShort, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Manual connection: the phone typed the short code shown on the PC. Only this account's open requests are looked at, and
+    every wrong try counts against all of them, so a code cannot be guessed (5 tries, then a new one is needed)."""
+    key = _short_key(body.short_code)
+    open_reqs = db.query(PairingRequest).filter(PairingRequest.user_id == user.id, PairingRequest.status == "pending").all()
+    for r in open_reqs:
+        _expire_if_due(db, r)
+    open_reqs = [r for r in open_reqs if r.status == "pending"]
+    hit = next((r for r in open_reqs if r.short_hash and hmac.compare_digest(r.short_hash, hash_secret(key))), None) if len(key) == 8 else None
+    if hit is None:
+        for r in open_reqs:
+            r.attempts = (r.attempts or 0) + 1
+            if r.attempts >= MAX_ATTEMPTS:
+                r.status = "expired"
+        db.commit()
+        raise HTTPException(status_code=403, detail="That code is not right. Check the code on your PC (same NeuroDesk account on both) or show a new one.")
+    return await _finish_claim(db, hit, user)
 
 
 @router.post("/requests/{pairing_id}/approve")

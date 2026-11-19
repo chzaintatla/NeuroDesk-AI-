@@ -45,7 +45,18 @@ Rules:
 - "Run the project/backend/app" -> project.run (kind run); "install dependencies" -> project.run (kind install).
 - Websites, searches and email: leave browser and profile out unless the user named them; the user is asked when needed.
 - email.send: only when the user asked to send; you must have recipient and (subject or message), otherwise clarify.
+- Anything on the PC that no other tool covers (settings, volume, brightness, wallpaper, Bluetooth, Wi-Fi, Recycle Bin, temp files, cleanup,
+  processes, network, downloads, startup apps, power plan, ...): use terminal.run with a Windows PowerShell 5.1 command you write (one command
+  or a short script, read-only where the user only asks a question). NEVER answer "unsupported" for something PowerShell can do.
+  Use $env:USERPROFILE for the user's folders (never a made-up user name). Do not disable Defender, the firewall or UAC (use "unsafe").
+- Installing / updating / removing software -> software.install / software.update / software.uninstall with the product name only
+  (several products -> several calls, one per product; "update everything" -> software.update with name "all").
+- Doing something INSIDE an open app ("10+2*5 in Calculator", "type hello in Notepad") -> app.type with the app name and the exact text.
+  Never answer such a request yourself: the user wants the app to do it. If the app may be closed, app.open first, then app.type.
+- Giving a prompt to an AI app (Claude, Codex, ChatGPT, Antigravity): app.send_prompt. Picking a project, "new chat", logging in or out in an
+  app: app.click with the control's visible name (app.scan first when you do not know the names).
 - terminal.execute only when the user asked to run a specific command and no other tool fits.
+- The user may write in English, Roman Urdu / Urdu or a mix: understand it and act the same way.
 - A screenshot is taken automatically after each task; use screenshot.* only when the user asks for one.
 - "answer" must never claim something was done on the PC. If you are not sure it was done, say what the last result was.
 - Prefer acting over asking when one interpretation is clearly the most likely.
@@ -68,7 +79,9 @@ def plan(db, user_id: int, text: str, extra_context: str = "") -> Optional[dict]
     system = _SYSTEM.format(tools=registry.describe_for_llm(), max_calls=MAX_CALLS, context=context)
     raw = ai_service.llm_json([{"role": "system", "content": system}, {"role": "user", "content": text}], max_tokens=1500)
     if not raw:
-        return {"type": "failed", "code": "COMMAND_UNDERSTANDING_FAILED", "reason": "ai_unavailable"}
+        why = ai_service.last_error
+        return {"type": "failed", "code": "COMMAND_UNDERSTANDING_FAILED",
+                "reason": {"rate_limited": "ai_busy", "timeout": "ai_slow"}.get(why, "ai_unavailable")}
     data = parse_reply(raw)
     if data is None:
         log.warning("planner returned unusable output: %s", raw[:200])
@@ -107,11 +120,21 @@ _RULE_TO_TOOL = {
 }
 
 
+def in_app_call(text: str) -> Optional[dict]:
+    m = _IN_APP.match(text or "")
+    if not m:
+        return None
+    return {"type": "calls", "calls": [{"tool": "app.type", "arguments": {"name": "Calculator", "text": re.sub(r"\s+", "", m.group("what")).replace("x", "*").replace("×", "*").replace("÷", "/")}}]}
+
+
 def fallback(text: str) -> Optional[dict]:
     """When the AI is unavailable: the simple keyword rules, mapped onto registry tools. Only requests that
     map onto a tool cleanly are accepted; anything else is "not understood" rather than guessed at."""
     if _RUNNING_APPS.search(text):  # "list running apps", "what apps are open" (also the Home habit card's "Do it")
         return {"type": "calls", "calls": [{"tool": "app.list", "arguments": {}}]}
+    hit = in_app_call(text)  # "10+2*5/8+2+5 (in Calculator)" works without the AI too
+    if hit:
+        return hit
     try:
         rule = json.loads(ai_service._rule_based_plan(text))
     except Exception:
@@ -130,6 +153,14 @@ def fallback(text: str) -> Optional[dict]:
             call = {"tool": "app.open", "arguments": {"name": name}}
     if call is None or registry.get(call["tool"]) is None:
         return None
+    # the keyword rules match words anywhere ("kill chrome" contains "chrome"); with no AI only a request that STARTS
+    # with the matching verb is acted on, anything else is "not understood" instead of a wrong action
+    first = re.sub(r"^\s*(?:(?:please|kindly|can\s+you|could\s+you|would\s+you)\s+)*", "", text.lower())
+    needs = {"app.open": r"(?:open|launch|start|run)\b", "app.close": r"(?:close|quit|exit)\b", "file.search": r"(?:get\s+me|find\s+me|send\s+me|give\s+me|fetch|retrieve)\b"}
+    if call["tool"] in needs and not re.match(needs[call["tool"]], first):
+        return None
+    if call["tool"] == "media.control" and len(first.split()) > 4:
+        return None
     try:
         registry.build(call["tool"], call["arguments"])
     except registry.ToolError:
@@ -140,6 +171,8 @@ def fallback(text: str) -> Optional[dict]:
 _RUNNING_APPS = re.compile(
     r"^\s*(?:please\s+)?(?:(?:list|show|get|see|check)\s+(?:me\s+)?(?:the\s+|my\s+|all\s+)?(?:running|open|opened)\s+(?:apps?|applications?|programs?|windows?)"
     r"|(?:what|which)\s+(?:apps?|applications?|programs?)\s+(?:are\s+)?(?:running|open))\b", re.I)
+
+_IN_APP = re.compile(r"^\s*(?:type\s+|enter\s+|calculate\s+|solve\s+)?(?P<what>[0-9+\-*/x×÷().,%^ ]{3,}[0-9)])\s*(?:=\s*)?[\(\[]?\s*(?:in|on|into|using)\s+(?:the\s+)?(?P<app>calc(?:ulator)?)\s*[\)\]]?\s*[.!]*$", re.I)
 
 _OPEN_WORD = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?", re.I)
 
@@ -173,7 +206,10 @@ def normalise(data) -> Optional[dict]:
     valid = []
     for c in calls[:MAX_CALLS]:
         if _call_ok(c) and registry.get(c["tool"]):
-            valid.append({"tool": c["tool"], "arguments": c.get("arguments") or {}})
+            arguments = dict(c.get("arguments") or {})
+            if c["tool"] in ("terminal.run", "terminal.execute"):
+                arguments["ai_generated"] = True  # written by the model: shown to the user and always asked first
+            valid.append({"tool": c["tool"], "arguments": arguments})
         else:
             log.info("planner proposed an unknown/invalid tool call: %s", str(c)[:200])
     return {"type": "calls", "calls": valid} if valid else None

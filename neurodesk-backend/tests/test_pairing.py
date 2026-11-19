@@ -110,3 +110,28 @@ def test_device_token_on_websocket_rotate_and_revoke(client, auth, device):
         with client.websocket_connect(f"/ws/{device.id}?device_token={new}&client=desktop") as ws:
             ws.receive_json()
     assert client.post(f"/devices/{device.id}/rotate-token", headers=auth).status_code == 409
+
+
+def test_manual_short_code_pairs_and_is_one_time(client, auth, device):
+    req = _create(client, auth, device)
+    import re
+    assert re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", req["short_code"])
+    typed = req["short_code"].lower().replace("-", " ")  # typed any way: case, dash or space
+    r = client.post("/pairing/claim-code", json={"short_code": typed}, headers=auth)
+    assert r.status_code == 200 and r.json()["device"]["id"] == device.id
+    assert client.post(f"/pairing/requests/{req['pairing_id']}/approve", headers=auth).status_code == 200
+    assert client.post("/pairing/claim-code", json={"short_code": req["short_code"]}, headers=auth).status_code == 403  # used
+
+
+def test_manual_short_code_cannot_be_guessed(client, auth, device):
+    req = _create(client, auth, device)
+    for _ in range(5):
+        assert client.post("/pairing/claim-code", json={"short_code": "AAAA-AAAA"}, headers=auth).status_code == 403
+    # five wrong tries spend the code, even the right one no longer works
+    assert client.post("/pairing/claim-code", json={"short_code": req["short_code"]}, headers=auth).status_code == 403
+
+
+def test_new_code_replaces_old_short_code(client, auth, device):
+    old = _create(client, auth, device)
+    _create(client, auth, device)
+    assert client.post("/pairing/claim-code", json={"short_code": old["short_code"]}, headers=auth).status_code == 403

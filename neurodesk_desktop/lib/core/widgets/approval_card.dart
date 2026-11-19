@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/chat/viewmodels/chat_viewmodel.dart';
 import '../i18n.dart';
 import '../permissions/pending_approvals.dart';
 import '../theme.dart';
@@ -15,7 +14,7 @@ Color riskColor(String risk) {
       return AppTheme.errorRed;
     case 'sensitive':
     case 'medium':
-      return const Color(0xFFE08A00);
+      return AppTheme.warningYellow;
     default:
       return AppTheme.successGreen;
   }
@@ -70,17 +69,17 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.backgroundWhite,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colour.withValues(alpha: 0.6), width: 1.4),
+        color: Color.alphaBlend(colour.withValues(alpha: AppTheme.dark ? 0.10 : 0.06), AppTheme.backgroundWhite),
+        borderRadius: BorderRadius.circular(AppTheme.rMd),
+        border: Border.all(color: colour.withValues(alpha: 0.7)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            Icon(Icons.shield_outlined, color: colour, size: 22),
+            Icon(Icons.shield_outlined, color: colour, size: 18),
             const SizedBox(width: 8),
-            Expanded(child: Text(tr('Approval needed'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+            Expanded(child: Text(tr('Approval needed'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: colour))),
             _Chip(text: tr('${item.risk[0].toUpperCase()}${item.risk.substring(1)} risk'), colour: colour),
           ]),
           const SizedBox(height: 10),
@@ -101,9 +100,9 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> {
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 6, children: [
             _Chip(text: tr('From ${item.whereLabel}'), colour: AppTheme.primaryBlue, icon: Icons.near_me_outlined),
-            if (item.platform != null) _Chip(text: tr(item.platform == 'mobile' ? 'Started on your phone' : 'Started on this PC'), colour: Colors.grey, icon: Icons.devices_outlined),
-            if (left != null) _Chip(text: tr('Expires in $left'), colour: Colors.grey, icon: Icons.timer_outlined),
-            if (item.routeNote != null) _Chip(text: item.routeNote!, colour: Colors.deepPurple, icon: Icons.alt_route),
+            if (item.platform != null) _Chip(text: tr(item.platform == 'mobile' ? 'Started on your phone' : 'Started on this PC'), colour: AppTheme.textLight, icon: Icons.devices_outlined),
+            if (left != null) _Chip(text: tr('Expires in $left'), colour: AppTheme.textLight, icon: Icons.timer_outlined),
+            if (item.routeNote != null) _Chip(text: item.routeNote!, colour: AppTheme.primaryBlue, icon: Icons.alt_route),
           ]),
           if (item.details.isNotEmpty) ...[
             InkWell(
@@ -119,7 +118,7 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> {
             if (_details)
               Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: AppTheme.secondaryBlue, borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(AppTheme.rSm)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   for (final e in item.details.entries)
                     Padding(
@@ -166,10 +165,10 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(color: colour.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: colour.withValues(alpha: AppTheme.dark ? 0.16 : 0.12), borderRadius: BorderRadius.circular(999)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (icon != null) ...[Icon(icon, size: 13, color: colour), const SizedBox(width: 4)],
-          Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: colour)),
+          Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: colour)),
         ]),
       );
 }
@@ -181,9 +180,9 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: const Color(0xFFE08A00).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+        decoration: BoxDecoration(color: AppTheme.warningYellow.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.admin_panel_settings_outlined, size: 18, color: Color(0xFFB36B00)),
+          const Icon(Icons.admin_panel_settings_outlined, size: 18, color: AppTheme.warningYellow),
           const SizedBox(width: 8),
           Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, height: 1.35, color: AppTheme.textDark))),
         ]),
@@ -220,8 +219,7 @@ Future<void> openApprovalContext(BuildContext context, WidgetRef ref, Permission
     context.go(path);
     return;
   }
-  context.go('/chat');
-  if (item.conversationId != null) await ref.read(chatViewModelProvider.notifier).open(item.conversationId!);
+  context.go('/dashboard'); // tasks are started on the phone; the PC app has no chat to open
 }
 
 /// Every approval question that is waiting, in one place: the way back to a request after leaving the screen or
@@ -241,7 +239,7 @@ Future<void> showPendingApprovalsDialog(BuildContext context, {WidgetRef? ref}) 
             padding: const EdgeInsets.all(20),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                Expanded(child: Text(tr('Pending approvals'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textDark))),
+                Expanded(child: Text(tr('Pending approvals'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppTheme.textDark))),
                 IconButton(tooltip: tr('Refresh'), icon: const Icon(Icons.refresh_rounded), onPressed: () => ref.read(pendingApprovalsProvider.notifier).refresh()),
                 IconButton(tooltip: tr('Close'), icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(ctx).pop()),
               ]),

@@ -174,7 +174,7 @@ def check_installed(pkg: Optional[str] = None, name: Optional[str] = None) -> di
     return result
 
 
-def install(pkg: str, scope: Optional[str] = None, upgrade: bool = False, on_output=None) -> dict:
+def install(pkg: str, scope: Optional[str] = None, upgrade: bool = False, on_output=None, version: Optional[str] = None) -> dict:
     """Installs (or upgrades) the exact package, then checks it really is installed."""
     info = details(pkg)
     if not info["installer_https"]:
@@ -186,6 +186,8 @@ def install(pkg: str, scope: Optional[str] = None, upgrade: bool = False, on_out
             "--accept-package-agreements", *_FLAGS]
     if scope in ("user", "machine"):
         args += ["--scope", scope]
+    if version:
+        args += ["--version", version]
     cmdline = "winget " + " ".join(args)
     res = terminal.run_once("powershell", "& winget " + " ".join(_ps(a) for a in args), timeout=1800, on_output=on_output)
     out = _clean(res.get("stdout", "") + "\n" + res.get("stderr", ""))
@@ -211,17 +213,33 @@ def install(pkg: str, scope: Optional[str] = None, upgrade: bool = False, on_out
 
 
 def uninstall(pkg: str, on_output=None) -> dict:
+    """Removes the exact package. Programs installed for the whole PC (most .msi installers) cannot be removed without administrator
+    rights, which a plain winget call does not have (Windows error 1730 / exit 1603): when it is still installed afterwards the same
+    uninstall is retried once as administrator, and Windows shows its UAC prompt on the PC. Declined or unanswered, it stays installed
+    and the result says so."""
     pkg = _valid_id(pkg)
     before = check_installed(pkg)
     if not before["installed"]:
         return {"ok": False, "code": "not_installed", "error": f"{pkg} is not installed (according to winget)."}
     args = ["uninstall", "--id", pkg, "--exact", "--silent", *_FLAGS]
-    res = terminal.run_once("powershell", "& winget " + " ".join(_ps(a) for a in args), timeout=900, on_output=on_output)
+    cmd = "& winget " + " ".join(_ps(a) for a in args)
+    res = terminal.run_once("powershell", cmd, timeout=900, on_output=on_output)
     after = check_installed(pkg)
+    elevated = None
+    if after["installed"] and not res.get("timed_out") and res.get("state") != "cancelled":
+        if on_output:
+            on_output({"stdout": "Needs administrator rights: asking Windows (approve the prompt on the PC)…", "stderr": ""})
+        elevated = terminal.run_elevated("powershell", cmd, timeout=900)
+        after = check_installed(pkg)
     ok = not after["installed"]
-    return {"ok": ok, "status": "uninstalled_verified" if ok else "still_installed", "exit_code": res.get("exit_code"),
-            "output_tail": _clean(res.get("stdout", "") + "\n" + res.get("stderr", ""))[-3000:], "verification": after,
-            **({} if ok else {"code": "uninstall_failed", "error": "It is still listed as installed after the uninstall."})}
+    tail = _clean(res.get("stdout", "") + "\n" + res.get("stderr", "") + ("\n" + str(elevated.get("stdout", "")) if elevated else ""))[-3000:]
+    out = {"ok": ok, "status": "uninstalled_verified" if ok else "still_installed", "exit_code": res.get("exit_code"), "output_tail": tail, "verification": after,
+           "used_administrator": bool(elevated and elevated.get("ok")), "elevation": elevated}
+    if not ok:
+        declined = bool(elevated and elevated.get("code") in ("elevation_denied", "elevation_timeout"))
+        out.update({"code": "uninstall_failed", "error": ("Windows asked for administrator approval on the PC and it was not given, so it is still installed."
+                                                          if declined else "It is still listed as installed after the uninstall.")})
+    return out
 
 
 def _failure(out: str, code) -> str:
@@ -348,3 +366,242 @@ def system_profile() -> dict:
         "total_ram_gb": total_ram,
         "is_admin": bool(data.get("is_admin")),
     }
+
+
+# ---------------------------------------------------------------- Phase 13: prepare, verify, install
+
+import os
+import tempfile
+import time
+
+from agent.services import software_catalog as catalog
+
+_PROFILE: dict = {"at": 0.0, "data": None}
+PROFILE_TTL = 15 * 60
+
+
+def cached_profile(force: bool = False) -> dict:
+    """The PC's profile (Windows edition and build, architecture, free space on the system drive, RAM, admin rights), collected once
+    and kept for 15 minutes; free disk is read fresh each time because it changes with every install."""
+    if force or not _PROFILE["data"] or time.time() - _PROFILE["at"] > PROFILE_TTL:
+        _PROFILE["data"], _PROFILE["at"] = system_profile(), time.time()
+    prof = dict(_PROFILE["data"])
+    try:
+        import psutil
+        drive = os.environ.get("SystemDrive", "C:")
+        prof["free_disk_gb"] = round(psutil.disk_usage(drive + "\\").free / 1024 ** 3, 1)
+        prof["system_drive"] = drive
+    except Exception:
+        pass
+    return prof
+
+
+def choco_path() -> Optional[str]:
+    return shutil.which("choco")
+
+
+def choco_search(name: str) -> list:
+    """Chocolatey packages that match, when Chocolatey is installed (the fallback for what winget does not have). Community-maintained:
+    NeuroDesk only lists them; installing one is a separate, administrator-approved command the user sees in full."""
+    exe = choco_path()
+    if not exe or not re.fullmatch(r"[A-Za-z0-9 ._+-]{2,60}", name or ""):
+        return []
+    try:
+        r = subprocess.run([exe, "search", name, "--limit-output", "--page-size", "5"], capture_output=True, text=True, timeout=60,
+                           encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    out = []
+    for line in (r.stdout or "").splitlines():
+        pid, _, ver = line.partition("|")
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{1,80}", pid or ""):
+            out.append({"id": pid, "version": ver.strip(), "command": f"choco install {pid} -y"})
+    return out[:5]
+
+
+def list_versions(pkg: str, source: str = "winget") -> list:
+    code, out = _winget(["show", "--id", _valid_id(pkg), "--exact", "--source", source, "--versions", *_FLAGS])
+    return catalog.parse_versions(out)
+
+
+def installer_size(url: str) -> Optional[int]:
+    """The installer's size from the publisher's server (HEAD, https only); None if the server does not say."""
+    if not (url or "").lower().startswith("https://"):
+        return None
+    try:
+        import requests
+        r = requests.head(url, allow_redirects=True, timeout=8)
+        n = int(r.headers.get("Content-Length") or 0)
+        return n or None
+    except Exception:
+        return None
+
+
+def prepare(name_or_id: str, version: Optional[str] = None, allow_prerelease: bool = False) -> dict:
+    """Everything needed to ask the user, before anything is downloaded: which package (curated list first, then winget), which
+    version, who published it, how big, whether this PC can run it, whether it is already installed (then update is offered).
+    Returns {"ok", "candidates"} when the name is ambiguous."""
+    cur = catalog.curated_for(name_or_id)
+    if not cur and _ID.match(name_or_id or "") and "." in name_or_id and " " not in name_or_id:  # an exact package id (picked from a list)
+        details(name_or_id)
+        cur = catalog.curated_for(name_or_id)
+        pkg_id, source = name_or_id, "winget"
+    elif not cur:
+        found = find(name_or_id)
+        cands = found.get("candidates") or []
+        if found.get("official_instructions"):
+            return {**found, "curated": False}
+        if not cands:  # not in winget: Chocolatey's community repository, if it is installed, only offered, never run from here
+            return {**found, "curated": False, "chocolatey": choco_search(name_or_id)}
+        if not (found.get("exact") and len(cands) == 1):
+            return {**found, "curated": False}
+        pkg_id, source = cands[0]["id"], "winget"
+        cur = catalog.curated_for(pkg_id)
+    else:
+        pkg_id, source = cur["id"], cur.get("source", "winget")
+    if source == "msstore":
+        return _prepare_store(cur)
+    info = details(pkg_id)
+    versions = list_versions(pkg_id)
+    chosen = catalog.pick_version(versions, version, allow_prerelease) if versions else info.get("version")
+    if version and not chosen:
+        return {"ok": False, "code": "no_such_version", "error": f"{info.get('name')} has no version {version}. Available: {', '.join(versions[:8])}."}
+    if chosen and chosen != info.get("version") and versions:  # not the manifest winget showed by default: read that version's own manifest
+        code, out = _winget(["show", "--id", pkg_id, "--exact", "--source", "winget", "--version", chosen, *_FLAGS])
+        other = parse_show(out)
+        if other.get("id"):
+            info.update({k: v for k, v in other.items() if k.startswith("installer_") or k == "version"})
+            info["installer_https"] = str(info.get("installer_url", "")).lower().startswith("https://")
+            info["has_sha256"] = bool(info.get("installer_sha256"))
+    profile = cached_profile()
+    size = installer_size(info.get("installer_url", ""))
+    check = catalog.compatibility(profile, info, size)
+    installed = check_installed(pkg_id, info.get("name"))
+    inst_version = ((installed.get("winget") or {}).get("version") or "").strip() or ((installed.get("apps") or [{}])[0].get("version") or "")
+    skipped_pre = [v for v in versions[:6] if catalog.is_prerelease(v)] if not version else []
+    return {"ok": True, "curated": bool(cur), "package": _brief(info), "version": chosen or info.get("version"), "available_versions": versions[:8],
+            "skipped_prereleases": skipped_pre, "size_bytes": size, "compatibility": check, "profile": {k: profile.get(k) for k in ("os", "build", "architecture", "free_disk_gb", "is_admin")},
+            "requires_admin": catalog.admin_hint(info.get("installer_type", "")), "installed": installed["installed"], "installed_version": inst_version or None,
+            "update_available": bool(installed["installed"] and inst_version and chosen and inst_version != chosen),
+            "official_url": (cur or {}).get("official_url"), "source": "winget"}
+
+
+def _prepare_store(cur: dict) -> dict:
+    code, out = _winget(["show", "--id", cur["id"], "--source", "msstore", *_FLAGS])
+    info = parse_show(out)
+    if not info.get("id"):
+        raise SoftwareError("not_found", f"{cur['name']} was not found in the Microsoft Store source.")
+    info.setdefault("name", cur["name"])
+    profile = cached_profile()
+    installed = check_installed(None, cur["name"])
+    return {"ok": True, "curated": True, "package": {"id": cur["id"], "name": cur["name"], "publisher": info.get("publisher") or cur["publisher"], "version": None,
+                                                     "source": "msstore", "installer_url": None, "installer_sha256": None, "remote_access": False,
+                                                     "license": info.get("license")},
+            "version": None, "available_versions": [], "skipped_prereleases": [], "size_bytes": None,
+            "compatibility": catalog.compatibility(profile, {}, None), "profile": {k: profile.get(k) for k in ("os", "build", "architecture", "free_disk_gb", "is_admin")},
+            "requires_admin": "no", "installed": installed["installed"], "installed_version": ((installed.get("apps") or [{}])[0].get("version")),
+            "update_available": False, "official_url": cur["official_url"], "source": "msstore",
+            "verification": "The Microsoft Store signs and checks this app; there is no separate installer file to hash."}
+
+
+def download_and_verify(pkg: str, version: Optional[str], expected_sha256: Optional[str], publisher: str, curated: Optional[dict] = None,
+                        on_output=None) -> dict:
+    """Downloads the installer into a throw-away folder with winget and checks it BEFORE anything is run: its SHA-256 against the manifest's
+    and its Authenticode signature (valid, and signed by the publisher). Nothing is installed here. Returns what was checked; the folder is
+    removed afterwards."""
+    pkg = _valid_id(pkg)
+    folder = tempfile.mkdtemp(prefix="nd-sw-")
+    try:
+        args = ["download", "--id", pkg, "--exact", "--source", "winget", "--download-directory", folder, "--accept-package-agreements", *_FLAGS]
+        if version:
+            args += ["--version", version]
+        res = terminal.run_once("powershell", "& winget " + " ".join(_ps(a) for a in args), timeout=1200, on_output=on_output)
+        files = sorted([p for p in Path(folder).iterdir() if p.suffix.lower() in (".exe", ".msi", ".msix", ".appx", ".msixbundle", ".appxbundle")],
+                       key=lambda p: p.stat().st_size, reverse=True)
+        if not files:
+            out = _clean(res.get("stdout", "") + "\n" + res.get("stderr", ""))
+            return {"ok": False, "code": "download_failed", "error": _failure(out, res.get("exit_code")), "verified": False}
+        return verify_installer_file(str(files[0]), expected_sha256, publisher, curated)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def verify_installer_file(path: str, expected_sha256: Optional[str], publisher: str, curated: Optional[dict] = None) -> dict:
+    """The decision on a downloaded installer: hash matches the manifest's, signature Valid, signer is the publisher. All three or no."""
+    v = validate_installer(path, expected_sha256)
+    reasons = []
+    if expected_sha256 and v.get("hash_matches") is not True:
+        reasons.append("its checksum does not match the one in the package's manifest")
+    if not expected_sha256:
+        reasons.append("the package's manifest has no checksum to compare")
+    if v.get("signature") != "Valid":
+        reasons.append(f"its digital signature is not valid ({v.get('signature') or 'unsigned'})")
+    elif not catalog.signer_ok(v.get("signer") or "", publisher, curated):
+        reasons.append(f"it is signed by \"{_cn(v.get('signer'))}\", not by {publisher}")
+    return {"ok": not reasons, "verified": not reasons, "signature": v.get("signature"), "signer": _cn(v.get("signer")), "sha256": v.get("sha256"),
+            "hash_matches": v.get("hash_matches"), "file": Path(path).name, **({} if not reasons else {"code": "verification_failed", "error": "NeuroDesk did not run the installer: " + "; ".join(reasons) + "."})}
+
+
+def _cn(subject: Optional[str]) -> str:
+    m = re.search(r"CN=(\"[^\"]+\"|[^,]+)", subject or "")
+    return (m.group(1).strip('"') if m else (subject or "")).strip()
+
+
+def install_verified(pkg: str, version: Optional[str] = None, upgrade: bool = False, scope: Optional[str] = None, on_output=None,
+                     source: str = "winget") -> dict:
+    """The full install: prepare facts -> block if this PC cannot run it -> download and verify (hash + signature publisher) -> winget
+    install of that exact version -> check it is installed and report the version. Microsoft Store apps are installed from the
+    Store source and checked by the Store."""
+    cur = catalog.curated_for(pkg)
+    if source == "msstore" or (cur and cur.get("source") == "msstore"):
+        return _install_store(cur or {"id": pkg, "name": pkg}, on_output)
+    prep = prepare(pkg, version)
+    if not prep.get("ok") or not prep.get("package"):
+        return {"ok": False, "code": prep.get("code") or "not_found", "error": prep.get("error") or prep.get("message") or "That package could not be prepared."}
+    if not prep["compatibility"]["ok"]:
+        return {"ok": False, "status": "incompatible", "code": "incompatible", "error": " ".join(prep["compatibility"]["blocking"]), "preparation": prep}
+    info = prep["package"]
+    if not str(info.get("installer_url", "")).lower().startswith("https://"):
+        raise SoftwareError("untrusted_source", f"The installer address for {pkg} is not https, so NeuroDesk will not install it.")
+    if prep["installed"] and not upgrade:
+        return {"ok": True, "status": "already_installed", "package": info, "installed_version": prep.get("installed_version"), "preparation": prep}
+    if on_output:
+        on_output({"stdout": "Downloading the installer and checking it…", "stderr": ""})
+    check = download_and_verify(info["id"], prep["version"], info.get("installer_sha256"), info.get("publisher") or "", cur, on_output)
+    if not check.get("verified"):
+        return {"ok": False, "status": "verification_failed", "code": check.get("code") or "verification_failed", "error": check.get("error"),
+                "package": info, "verification_check": check, "preparation": prep}
+    result = install(info["id"], scope=scope, upgrade=upgrade, on_output=on_output, version=prep["version"])
+    result["download_check"] = check
+    result["preparation"] = prep
+    return result
+
+
+def _install_store(cur: dict, on_output=None) -> dict:
+    args = ["install", "--id", cur["id"], "--source", "msstore", "--silent", "--accept-package-agreements", *_FLAGS]
+    res = terminal.run_once("powershell", "& winget " + " ".join(_ps(a) for a in args), timeout=1800, on_output=on_output)
+    after = check_installed(None, cur["name"])
+    out = _clean(res.get("stdout", "") + "\n" + res.get("stderr", ""))
+    ok = bool(after["installed"])
+    return {"ok": ok, "status": "installed_verified" if ok else "failed", "package": {"id": cur["id"], "name": cur["name"], "publisher": cur.get("publisher"), "source": "msstore"},
+            "exit_code": res.get("exit_code"), "output_tail": out[-3000:], "verification": after,
+            "download_check": {"verified": True, "via": "Microsoft Store"}, **({} if ok else {"code": "install_failed", "error": _failure(out, res.get("exit_code"))})}
+
+
+def installed_version(name_or_id: str) -> dict:
+    """"Which version do I have?" — from winget's installed list (by id) and the PC's app list (by name)."""
+    cur = catalog.curated_for(name_or_id)
+    pkg = cur["id"] if cur and cur.get("source") != "msstore" else (name_or_id if _ID.match(name_or_id or "") and "." in name_or_id else None)
+    r = check_installed(pkg, (cur or {}).get("name") or name_or_id)
+    wg = r.get("winget") or {}
+    app = (r.get("apps") or [{}])[0]
+    return {"ok": True, "installed": r["installed"], "name": (cur or {}).get("name") or wg.get("name") or app.get("name") or name_or_id,
+            "version": wg.get("version") or app.get("version"), "available": wg.get("available"), "source": wg.get("source"),
+            "update_available": bool(wg.get("available"))}
+
+
+def upgradable() -> dict:
+    """What winget can update: the table of installed packages with a newer version."""
+    code, out = _winget(["upgrade", "--source", "winget", *_FLAGS], timeout=180)
+    rows = parse_table(out)
+    return {"ok": True, "count": len(rows), "packages": [{k: r.get(k) for k in ("name", "id", "version", "available")} for r in rows[:50]]}

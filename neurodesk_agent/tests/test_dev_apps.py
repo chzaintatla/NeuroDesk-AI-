@@ -107,3 +107,16 @@ def test_approval_relay(monkeypatch):
     assert seen[0][1] == "https://srv/commands/7/external-permission" and seen[0][2]["action"] == "Bash"
     assert client.post("/dev/approval", json={"run_id": "nope", "tool_name": "Bash"}).json()["allow"] is False
     _dev_runs.clear()
+
+
+def test_project_changes_looks_for_the_window_of_the_right_ide(tmp_path, monkeypatch):
+    from agent.tools import dev_apps
+    seen = []
+    monkeypatch.setattr(dev_apps, "window_titles", lambda proc: seen.append(proc) or (["proj - Cursor"] if proc == "Cursor" else []))
+    monkeypatch.setattr(dev_apps, "check_folder", lambda f: tmp_path)
+    (tmp_path / "a.txt").write_text("x")
+    r = dev_apps.project_changes(str(tmp_path), 0, "cursor")
+    assert r["ok"] and r["running"] is True and r["app"] == "cursor" and "a.txt" in r["changed_files"]
+    assert dev_apps.project_changes(str(tmp_path), 0, "vscode")["running"] is False
+    assert dev_apps.project_changes(str(tmp_path), 0)["app"] == "antigravity"           # the old call keeps working
+    assert seen == ["Cursor", "Code", "Antigravity IDE"]

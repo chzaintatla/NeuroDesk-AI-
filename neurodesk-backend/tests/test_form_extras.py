@@ -140,7 +140,7 @@ def test_saved_details_are_used_only_with_consent_and_show_their_source(chat, cl
     s = session_of(chat)
     f = {x.stable_key: x for x in db.query(FormField).filter(FormField.session_id == s.id)}
     assert json.loads(f["phone"].proposed_value_json) == "+92 300 1234567" and f["phone"].value_source == "saved_profile"
-    assert f["passport"].proposed_value_json is None and f["full_name"].proposed_value_json is None  # sensitive: offered; unknown: asked
+    assert f["passport"].proposed_value_json is None and f["full_name"].value_source == "account_profile"  # sensitive: offered; the name comes from the account
     texts = " ".join(m["content"] for m in chat.messages())
     assert "From your saved details: Phone number" in texts and "need your OK before use: Passport number" in texts
     chat.say("use saved passport number")

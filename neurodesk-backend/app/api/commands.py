@@ -141,6 +141,8 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
     # "stop" / "cancel" / "emergency stop": stop what is running now, before anything else
     if STOP_WORDS.match(text):
         understanding.cancel_pending(db, user, conv)
+        from app.services import ui_loop
+        ui_loop.cancel(conv.id if conv is not None else None)  # a running "use <app> to ..." stops before its next step
         return await _stop_from_chat(db, user, device_id, text, conv)
 
     # Command understanding (app/understanding): typos and voice slips, "it" / "that file", impossible, unsafe or
@@ -164,6 +166,12 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
     if browsed is not None:
         return browsed
 
+    # "search ...", "show me office chairs": cards from a search API (app/services/search_chat.py); nothing happens without a key
+    from app.services import search_chat
+    searched = await search_chat.handle(db, user, device_id, text, conv, source or "mobile")
+    if searched is not None:
+        return searched
+
     # First (a coding prompt may mention email words). Antigravity / Claude / Claude Code: their own command lines on the PC (app/services/dev_chat.py)
     coded = await dev_chat.handle(db, user, device_id, text, conv, source or "mobile")
     if coded is not None:
@@ -182,6 +190,10 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
 
     # Files and folders on the PC: drives, folders, search, send to chat, ZIP, copy/move/rename/delete
     # Apps on the PC by their names in its app list: open, arrange windows, what is installed / running (app_chat.py)
+    from app.services import ui_loop
+    looped = await ui_loop.handle(db, user, device_id, text, conv, source or "mobile")  # "use <app> to ...": read the screen, act, check
+    if looped is not None:
+        return looped
     from app.services import app_chat
     apped = await app_chat.handle(db, user, device_id, text, conv, source or "mobile")
     if apped is not None:
@@ -201,7 +213,9 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
     else:
         # AI Brain: the model picks tools from the registry (it never writes the script that runs).
         # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
-        planned = await run_in_threadpool(tool_planner.plan, db, user.id, text, extra_context)
+        planned = tool_planner.in_app_call(text)  # "10+2*5 (in Calculator)": a sure thing, no AI needed
+        if planned is None:
+            planned = await run_in_threadpool(tool_planner.plan, db, user.id, text, extra_context)
         failure = None
         if planned is None or planned["type"] == "failed":
             failure = planned
@@ -324,6 +338,8 @@ async def _stop_from_chat(db: Session, user: User, device_id: int, text: str, co
 
 _NOT_UNDERSTOOD = {
     "ai_unavailable": "My language understanding is not available right now, so I could only handle simple requests such as \"open Chrome\". Please try again in a moment.",
+    "ai_busy": "The AI service is busy (usage limit reached for the moment), so I could only handle simple requests such as \"open Chrome\". Please try again in a minute.",
+    "ai_slow": "The AI service did not answer in time, so I could only handle simple requests such as \"open Chrome\". Please send it again.",
     "unparseable": "I couldn't read my own plan for that request. Please try again, or say it with the app, file or website you mean.",
     "no_valid_tool": "I don't have a tool on your PC for that request. I can open apps and websites, work with files, run terminal commands, take screenshots and more. Say which of those you mean.",
 }
@@ -469,7 +485,8 @@ async def update_command_status(
             shown_output = "" if parsed.get("ok") else str(parsed.get("error") or "")
         except (ValueError, AttributeError):
             shown_output = ""
-    if update.status in ("completed", "failed"):
+    if update.status in ("completed", "failed") and '"auto_screenshot": true' not in (command.execution_plan or ""):
+        # (the screenshot taken automatically after a task is part of that task: the user is notified about the task itself)
         first = next((l.strip() for l in (shown_output or "").splitlines() if l.strip()), "")
         if update.status == "completed":
             await notify(db, command.user_id, "Task completed", command.command[:100], kind="task", device_id=command.device_id, command_id=id)

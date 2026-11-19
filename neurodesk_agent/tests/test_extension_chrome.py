@@ -50,9 +50,36 @@ class Cdp:
                 return msg["result"]
 
 
+class _RangeHandler(http.server.SimpleHTTPRequestHandler):
+    """A file server that answers byte ranges, which Chrome needs to seek inside audio and video."""
+
+    def do_GET(self):
+        rng = self.headers.get("Range")
+        path = Path(self.translate_path(self.path))
+        if rng and rng.startswith("bytes=") and path.is_file():
+            data = path.read_bytes()
+            start, _, end = rng[6:].partition("-")
+            a = int(start or 0)
+            b = int(end) if end else len(data) - 1
+            chunk = data[a:b + 1]
+            self.send_response(206)
+            self.send_header("Content-Type", self.guess_type(str(path)))
+            self.send_header("Content-Range", f"bytes {a}-{a + len(chunk) - 1}/{len(data)}")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            self.wfile.write(chunk)
+            return
+        super().do_GET()
+
+    def end_headers(self):
+        self.send_header("Accept-Ranges", "bytes")
+        super().end_headers()
+
+
 @pytest.fixture(scope="module")
 def site():
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(FIXTURES))
+    handler = functools.partial(_RangeHandler, directory=str(FIXTURES))
     handler.log_message = lambda *a: None
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -64,7 +91,7 @@ def site():
 def ext():
     port, profile = _port(), tempfile.mkdtemp(prefix="nd-ext-")
     proc = subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
-                             "--enable-unsafe-extension-debugging", "--no-first-run", "--window-size=1200,800", "about:blank"],
+                             "--enable-unsafe-extension-debugging", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--window-size=1200,800", "about:blank"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
@@ -98,10 +125,11 @@ def ext():
 
         def call(op, **args):
             r = browser.send("Runtime.evaluate", {"expression": f"neurodeskHandle({json.dumps(op)}, {json.dumps(args)})",
-                                                  "awaitPromise": True, "returnByValue": True}, timeout=150, session=wsid)
+                                                  "awaitPromise": True, "returnByValue": True}, timeout=call.timeout, session=wsid)
             if r.get("exceptionDetails"):
                 raise AssertionError(r["exceptionDetails"])
             return r["result"]["value"]
+        call.timeout = 150  # a test that visits slow public sites lowers it
         yield call
     finally:
         proc.kill()
@@ -290,3 +318,191 @@ def test_custom_dropdown_and_split_date(ext, site):
     after = {x["key"]: x for x in ext("form_schema", tab_id=tab)["fields"]}
     assert after[city["key"]]["value"] == "Karachi" and after[date["key"]]["value"] == "2026-11-05"
     assert ext("form_fill", tab_id=tab, values={date["key"]: "05/11/2026"})["results"][date["key"]]["code"] == "bad_date"
+
+
+# ---------------------------------------------------------------- Phase 11: media on a plain HTML5 player
+
+def _media(ext, tab, action, value=None):
+    return ext("media", tab_id=tab, action=action, **({"value": value} if value is not None else {}))
+
+
+def test_media_controls_on_a_plain_html5_player(ext, site):
+    t = ext("new_tab", url=f"{site}/media_test_page.html")
+    assert t["ok"]
+    tab = t["tab_id"]
+    r = _media(ext, tab, "play")
+    assert r["ok"] and r["verified"] and r["state"]["playing"], r
+    assert _media(ext, tab, "pause")["state"]["playing"] is False
+    assert _media(ext, tab, "toggle")["state"]["playing"] is True          # toggle: pause <-> play
+    assert _media(ext, tab, "mute")["state"]["muted"] is True
+    assert _media(ext, tab, "unmute")["state"]["muted"] is False
+    assert _media(ext, tab, "volume", 30)["state"]["volume"] == 30
+    r = _media(ext, tab, "seek", 8)
+    assert abs(r["state"]["time"] - 8) <= 2
+    r = _media(ext, tab, "seek_forward", 4)
+    assert 11 <= r["state"]["time"] <= 15
+    r = _media(ext, tab, "seek_back", 6)
+    assert r["state"]["time"] < 11
+    r = _media(ext, tab, "speed", 1.5)
+    assert r["ok"] and r["verified"] and r["state"]["speed"] == 1.5
+    assert _media(ext, tab, "speed", 9)["state"]["speed"] == 2               # held to a sane range
+    s = _media(ext, tab, "state")["state"]
+    assert {"title", "playing", "volume", "muted", "time", "duration", "speed", "fullscreen", "ad", "site"} <= s.keys() and s["duration"] == 20
+    assert _media(ext, tab, "skip_ad")["code"] == "unsupported"              # YouTube only
+    assert _media(ext, tab, "like")["code"] == "unsupported"
+    assert _media(ext, tab, "dance")["code"] == "bad_args"
+    ext("close_tab", tab_id=tab)
+
+
+def test_youtube_quality_menu(ext, site):
+    """Settings > Quality > the wanted line, on a page that has the player's menu markup (the real site needs a sign-in-free video, so this is offline)."""
+    t = ext("new_tab", url=f"{site}/yt_quality_page.html")
+    tab = t["tab_id"]
+    r = _media(ext, tab, "quality", "720")
+    assert r["ok"] and r["chosen"].startswith("720p"), r
+    assert "720p" in ext("extract_text", tab_id=tab)["text"]
+    r = _media(ext, tab, "quality", "highest")
+    assert r["ok"] and r["chosen"].startswith("1080p"), r
+    assert _media(ext, tab, "quality", "lowest")["chosen"].startswith("360p")
+    bad = _media(ext, tab, "quality", "144")
+    assert not bad["ok"] and bad["code"] == "not_available" and "720p" in bad["error"], bad
+    ext("close_tab", tab_id=tab)
+
+
+def test_media_on_a_page_without_a_player(ext, site):
+    t = ext("new_tab", url=f"{site}/form_test_page.html")
+    assert _media(ext, t["tab_id"], "play")["code"] == "no_media"
+    ext("close_tab", tab_id=t["tab_id"])
+
+
+def test_fullscreen_uses_a_real_input_event(ext, site):
+    """A script cannot enter full screen without a user gesture; the extension sends a real double-click through the browser's
+    debugger interface for that one action, then detaches. The page records whether the click was a trusted event."""
+    t = ext("new_tab", url=f"{site}/media_test_page.html")
+    tab = t["tab_id"]
+    r = _media(ext, tab, "fullscreen")
+    assert r["ok"] or r.get("code") not in ("debugger_refused",), r        # the debugger interface accepted the input
+    text = ext("extract_text", tab_id=tab)["text"]
+    assert "dblclick trusted=true" in text, text                           # a real gesture reached the page
+    if r.get("verified"):                                                   # headless Chrome may not enter full screen at all
+        assert r["state"]["fullscreen"] is True
+        assert _media(ext, tab, "exit_fullscreen")["state"]["fullscreen"] is False
+    ext("close_tab", tab_id=tab)
+
+
+def test_live_youtube_player(ext):
+    """The YouTube adapter on the real site (needs internet): state, pause/play, speed, captions and theatre mode (a real key press)."""
+    t = ext("new_tab", url="https://www.youtube.com/watch?v=jNQXAC9IVRw")      # a short, stable video
+    if not t.get("ok"):
+        pytest.skip("YouTube could not be reached: " + str(t.get("error")))
+    tab = t["tab_id"]
+    s = {}
+    for _ in range(20):                                                       # the player takes a moment to start
+        r = _media(ext, tab, "state")
+        if r.get("ok") and r["state"].get("duration"):
+            s = r["state"]
+            break
+        time.sleep(1)
+    if not s:
+        pytest.skip("the YouTube player did not start here (consent page, region or network)")
+    assert s["site"] == "youtube.com" and "zoo" in s["title"].lower()
+    r = _media(ext, tab, "play")
+    assert r["ok"], r
+    r = _media(ext, tab, "pause")
+    assert r["ok"] and r["verified"] and r["state"]["playing"] is False
+    r = _media(ext, tab, "speed", 1.5)
+    assert r["ok"] and r["state"]["speed"] == 1.5
+    r = _media(ext, tab, "skip_ad")                                          # there is no ad: it says so, it does not click anything
+    assert r["ok"] and r["skipped"] is False
+    r = _media(ext, tab, "theatre")
+    assert r["ok"], r
+    assert r["verified"], "theatre mode did not change after the real key press: " + json.dumps(r.get("state"))
+    ext("close_tab", tab_id=tab)
+
+
+# ---------------------------------------------------------------- real public forms (internet; nothing is ever submitted)
+
+LIVE_FORMS = [
+    "https://demoqa.com/automation-practice-form",
+    "https://www.selenium.dev/selenium/web/web-form.html",
+    "https://httpbin.org/forms/post",
+    "https://testpages.eviltester.com/styled/basic-html-form-test.html",
+    "https://practice-automation.com/form-fields/",
+    "https://ultimateqa.com/filling-out-forms/",
+    "https://qavbox.github.io/demo/signup/",
+    "https://www.tutorialspoint.com/selenium/practice/selenium_automation_practice.php",
+    "https://formsmarts.com/html-form-example",
+    "https://www.w3schools.com/howto/howto_css_contact_form.asp",
+    "https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Your_first_form",
+    "https://getbootstrap.com/docs/5.3/forms/overview/",
+    "https://www.lambdatest.com/selenium-playground/input-form-demo",
+    "https://letcode.in/edit",
+    "https://the-internet.herokuapp.com/login",
+    "https://the-internet.herokuapp.com/inputs",
+    "https://the-internet.herokuapp.com/dropdown",
+    "https://the-internet.herokuapp.com/checkboxes",
+]
+_SAMPLE = {"email": "zain@example.com", "tel": "+923001234567", "number": "3", "date": "2001-03-12", "url": "https://example.com/zain", "textarea": "Hello"}
+
+
+def test_real_public_forms_are_read_and_filled_without_submitting(ext):
+    """Opens real practice forms from the internet, reads their fields, fills each fillable field with a plausible value and reads
+    it back. Never submits, never fills passwords. Writes docs/form_live_report.json; sites that cannot be reached are skipped."""
+    report, reached = [], 0
+    ext.timeout = 45  # a site that does not answer is skipped, it does not stall the run
+    for url in LIVE_FORMS:
+        try:
+            r = ext("navigate", url=url)
+        except (TimeoutError, AssertionError) as e:
+            report.append({"url": url, "reached": False, "error": "no answer in time: " + type(e).__name__})
+            continue
+        if not r.get("ok"):
+            report.append({"url": url, "reached": False, "error": str(r.get("error"))[:120]})
+            continue
+        tab = r["tab_id"]
+        time.sleep(1.5)
+        try:
+            s = ext("form_schema", tab_id=tab)
+        except (TimeoutError, AssertionError) as e:
+            report.append({"url": url, "reached": True, "fields": 0, "error": "form_schema: " + type(e).__name__})
+            continue
+        fields = [f for f in (s.get("fields") or []) if not f.get("sensitive") and f["type"] != "password" and not f.get("disabled")]
+        values = {}
+        for f in fields:
+            t = f["type"]
+            if t in ("select", "radio", "listbox") and f.get("options"):
+                values[f["key"]] = next((o for o in f["options"] if o and not str(o).lower().startswith(("select", "choose", "--"))), f["options"][-1])
+            elif t == "checkbox_group" and f.get("options"):
+                values[f["key"]] = [f["options"][0]]
+            elif t == "checkbox":
+                values[f["key"]] = True
+            elif t in ("text", "textarea", "email", "tel", "number", "date", "url", "search"):
+                values[f["key"]] = _SAMPLE.get(t, "Zain Ul Abidin")
+        try:
+            res = ext("form_fill", tab_id=tab, values=values)["results"] if values else {}
+        except (TimeoutError, AssertionError):
+            res = {k: {"ok": False, "code": "no_answer"} for k in values}
+        ok = sum(1 for v in res.values() if v.get("ok"))
+        # "ok" is what the extension says; the read-back is what the page shows: for text-like fields the two must match
+        same = sum(1 for k, v in res.items() if v.get("ok") and (not isinstance(values[k], str) or str(v.get("value", "")).strip().lower() == values[k].strip().lower()
+                                                               or values[k] in str(v.get("value", ""))))
+        failed = {k: (v.get("code") or v.get("error"))[:60] if isinstance(v.get("code") or v.get("error"), str) else "?" for k, v in res.items() if not v.get("ok")}
+        report.append({"url": url, "reached": True, "title": (s.get("title") or s.get("page_title") or "")[:60], "fields": len(s.get("fields") or []), "tried": len(values), "filled": ok, "read_back_matches": same,
+                       "failed": failed, "login_wall": bool(s.get("login_wall"))})
+        reached += 1
+        try:
+            ext("close_tab", tab_id=tab)
+        except (TimeoutError, AssertionError):
+            pass
+    ext.timeout = 150
+    forms = [x for x in report if x.get("reached") and x["fields"]]
+    tried, filled = sum(x["tried"] for x in forms), sum(x["filled"] for x in forms)
+    matched = sum(x["read_back_matches"] for x in forms)
+    summary = {"sites_tried": len(LIVE_FORMS), "sites_reached": reached, "forms_with_fields": len(forms), "fields_tried": tried, "fields_filled": filled,
+               "fill_rate": round(filled / tried, 3) if tried else None, "read_back_rate": round(matched / tried, 3) if tried else None}
+    out = ROOT / "docs" / "form_live_report.json"
+    out.write_text(json.dumps({"summary": summary, "sites": report}, indent=2), encoding="utf-8")
+    if reached == 0:
+        pytest.skip("no public site could be reached from here")
+    assert forms, "no real form with fields was found on any reachable site"
+    assert summary["fill_rate"] >= 0.8 and summary["read_back_rate"] >= 0.8, json.dumps(summary)

@@ -8,7 +8,6 @@
 import { searchInPage, threadInPage, replyInPage } from './gmail_page.js';
 import * as page from './page_ops.js';
 import * as form from './form_ops.js';
-import * as media from './media_ops.js';
 
 const AGENT_URL = 'ws://127.0.0.1:8002/ext';
 let ws = null;
@@ -74,7 +73,7 @@ async function connect() {
       try {
         result = await handle(msg.op, msg.args || {});
       } catch (e) {
-        result = { ok: false, code: 'error', error: String(e && e.message || e) };
+        result = friendlyScriptError(e) || { ok: false, code: 'error', error: String(e && e.message || e) };
       }
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id: msg.id, result }));
     }
@@ -137,9 +136,21 @@ async function tabFor(accountIndex, expectedEmail) {
   return { tab };
 }
 
+function friendlyScriptError(e) {
+  const m = String(e && e.message || e);
+  if (/Cannot access contents|must request permission|Cannot access a chrome/i.test(m)) {
+    return { ok: false, code: 'site_access', error: 'The NeuroDesk extension is not allowed to read this site. In Chrome open the extensions menu, choose NeuroDesk, set Site access to "On all sites", then try again.' };
+  }
+  return null;
+}
+
 async function inTab(tabId, func, args) {
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', func, args });
-  return res && res.result ? res.result : { ok: false, code: 'error', error: 'Gmail did not respond.' };
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', func, args });
+    return res && res.result ? res.result : { ok: false, code: 'error', error: 'Gmail did not respond.' };
+  } catch (e) {
+    return friendlyScriptError(e) || { ok: false, code: 'error', error: String(e && e.message || e).slice(0, 200) };
+  }
 }
 
 // ---------------------------------------------------------------- general browsing (this profile only)
@@ -202,6 +213,7 @@ async function activeTab(tabId) {
 
 // Chrome sometimes swaps a tab for a new one while it navigates (prerendered / instant pages): same tab for the user,
 // new id. Follow the swap instead of reporting the tab as closed.
+let formTab = null;
 const replacedTabs = new Map();
 chrome.tabs.onReplaced.addListener((added, removed) => replacedTabs.set(removed, added));
 function currentId(tabId) {
@@ -225,6 +237,9 @@ async function waitLoaded(tabId, ms = 30000) {
     await new Promise((r) => setTimeout(r, 250));
   }
   const t = await chrome.tabs.get(tabId).catch(() => null);
+  // A slow page (heavy search results, ads, trackers) is usable long before 'complete'. With a real address and a
+  // title it IS open: report success (slow) instead of failing the whole task.
+  if (t && t.url && /^https?:/i.test(t.url) && t.title) return { ok: true, slow: true, ...tabInfo(t) };
   return { ok: false, code: 'timeout', error: 'The page did not finish loading in time.', ...(t ? tabInfo(t) : {}) };
 }
 
@@ -233,8 +248,70 @@ async function run(tabId, func, args, world = 'ISOLATED') {
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, world, func, args });
     return res && res.result ? res.result : { ok: false, code: 'error', error: 'The page did not answer.' };
   } catch (e) {
+    const friendly = friendlyScriptError(e);
+    if (friendly) return friendly;
     return { ok: false, code: 'not_scriptable', error: 'NeuroDesk cannot work in this tab (' + String(e && e.message || e).slice(0, 120) + '). Browser pages like settings and the Web Store are off limits.' };
   }
+}
+
+// ---------------------------------------------------------------- media with trusted input
+// Fullscreen, theatre mode and captions only work from a real user gesture, which a script in the page cannot make. For
+// those the browser's debugger interface sends a real key / double-click: the "debugging" bar shows only for that moment
+// (attach, send, detach). Everything else (play, pause, volume, seek, speed, skip ad ...) runs in the page.
+const TRUSTED_MEDIA = { fullscreen: 'f', exit_fullscreen: 'f', theatre: 't', captions: 'c' };
+const KEYS = { f: { code: 'KeyF', vk: 70 }, t: { code: 'KeyT', vk: 84 }, c: { code: 'KeyC', vk: 67 }, Escape: { code: 'Escape', vk: 27 } };
+
+async function focusPlayer(tabId) {
+  return run(tabId, () => {
+    const a = document.activeElement;
+    if (a && a !== document.body && (/^(input|textarea|select)$/i.test(a.tagName || '') || a.isContentEditable)) a.blur();
+    const target = document.getElementById('movie_player') || document.querySelector('video');
+    if (!target) return { ok: false, code: 'no_media', error: 'There is no video or audio on this page.' };
+    if (target.focus) target.focus({ preventScroll: true });
+    const v = document.querySelector('video');
+    const r = (v || target).getBoundingClientRect();
+    return { ok: true, yt: !!document.getElementById('movie_player'), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), fullscreen: !!document.fullscreenElement };
+  }, [], 'MAIN');
+}
+
+async function trustedInput(tabId, steps) {
+  const target = { tabId };
+  await chrome.debugger.attach(target, '1.3');
+  try {
+    for (const s of steps) await chrome.debugger.sendCommand(target, s.method, s.params);
+  } finally {
+    try { await chrome.debugger.detach(target); } catch (_) {}
+  }
+}
+
+const keySteps = (k) => ['rawKeyDown', 'keyUp'].map((type) => ({ method: 'Input.dispatchKeyEvent',
+  params: { type, key: k, code: KEYS[k].code, windowsVirtualKeyCode: KEYS[k].vk, nativeVirtualKeyCode: KEYS[k].vk } }));
+
+const clickSteps = (x, y, count) => ['mousePressed', 'mouseReleased'].map((type) => ({ method: 'Input.dispatchMouseEvent', params: { type, x, y, button: 'left', clickCount: count } }));
+
+async function mediaOp(tabId, action, value) {
+  if (!(action in TRUSTED_MEDIA)) return run(tabId, page.media, [action, value], 'MAIN');
+  const before = await run(tabId, page.media, ['state', null], 'MAIN');
+  if (!before.ok) return before;
+  const want = action === 'exit_fullscreen' ? false : action === 'fullscreen' ? true : null;
+  const s0 = before.state || {};
+  if (want !== null && s0.fullscreen === want) return { ...before, action, verified: true, note: want ? 'It was already full screen.' : 'It was not full screen.' };
+  const f = await focusPlayer(tabId);
+  if (!f.ok) return f;
+  try {
+    if (f.yt) await trustedInput(tabId, keySteps(TRUSTED_MEDIA[action]));
+    else if (action === 'fullscreen' || action === 'exit_fullscreen') await trustedInput(tabId, f.fullscreen ? keySteps('Escape') : clickSteps(f.x, f.y, 2));
+    else return { ok: false, code: 'unsupported', error: action + ' is only supported on YouTube.' };
+  } catch (e) {
+    return { ok: false, code: 'debugger_refused', error: 'The browser would not take the key press (' + String(e && e.message || e).slice(0, 100) + '). Another tool may be debugging this tab.' };
+  }
+  await new Promise((r) => setTimeout(r, 900));
+  const after = await run(tabId, page.media, ['state', null], 'MAIN');
+  if (!after.ok) return after;
+  const s = after.state || {};
+  const verified = action === 'fullscreen' ? s.fullscreen === true : action === 'exit_fullscreen' ? s.fullscreen === false
+    : action === 'theatre' ? s.theatre !== s0.theatre : s.captions !== s0.captions;
+  return { ...after, action, verified };
 }
 
 async function withGuard(tabId, result) {
@@ -264,6 +341,7 @@ async function browse(op, args) {
       t = cur ? await chrome.tabs.update(cur.id, { url, active: true }) : await chrome.tabs.create({ url, active: true });
     }
     if (!url) return { ok: true, ...tabInfo(t) };
+    formTab = t.id;  // the form steps that follow (read, fill, attach, next) work in this tab, not in whichever tab is in front later
     const loaded = await waitLoaded(t.id, Number(args.timeout_ms) || 30000);
     return loaded.ok ? withGuard(t.id, loaded) : loaded;
   }
@@ -345,8 +423,10 @@ async function browse(op, args) {
     await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
     return { ok: true, ...tabInfo(t) };
   }
-  const t = await activeTab(args.tab_id);
+  const wantTab = args.tab_id || (/^form_/.test(op) && formTab ? currentId(formTab) : null);
+  const t = (await activeTab(wantTab)) || (wantTab ? await activeTab(null) : null);
   if (!t) return { ok: false, code: 'no_tab', error: 'No browser window is open in this profile.' };
+  if (/^form_/.test(op)) formTab = t.id;
   if (op === 'back' || op === 'forward' || op === 'refresh') {
     try {
       if (op === 'back') await chrome.tabs.goBack(t.id);
@@ -462,9 +542,9 @@ async function browse(op, args) {
     find_on_page: [page.findOnPage, [String(args.query || '')]],
     zoom: [page.zoomPage, [Number(args.level || 1.0)]],
   };
-  if (op === 'media') return { ...(await run(t.id, page.media, [String(args.action || 'state'), args.value ?? null], 'MAIN')), tab_id: t.id };
-  if (op === 'media_ops' || op === 'media_control') return { ...(await run(t.id, media.mediaControl, [String(args.action || 'status'), args.value ?? null], 'MAIN')), tab_id: t.id };
-  if (op === 'media_status') return { ...(await run(t.id, media.mediaStatus, [], 'MAIN')), tab_id: t.id };
+  if (op === 'media' || op === 'media_ops' || op === 'media_control' || op === 'media_status') {
+    return { ...(await mediaOp(t.id, op === 'media_status' ? 'state' : String(args.action || 'state'), args.value ?? null)), tab_id: t.id };
+  }
   if (pageOps[op]) {
     const [func, fargs] = pageOps[op];
     const res = await run(t.id, func, fargs);
@@ -495,6 +575,11 @@ chrome.runtime.onMessage.addListener((msg) => {
     if (ws) try { ws.close(); } catch (_) {}
     backoff = 2000;
     connect();
+  }
+  if (msg && msg.type === 'disconnect') {
+    // the popup already removed the pairing code; drop the live connection so NeuroDesk stops seeing this profile
+    if (ws) try { ws.close(); } catch (_) {}
+    setStatus(false, 'Disconnected. Enter a pairing code to connect again.');
   }
 });
 chrome.runtime.onStartup.addListener(connect);

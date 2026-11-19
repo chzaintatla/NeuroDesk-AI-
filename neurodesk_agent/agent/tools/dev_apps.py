@@ -226,13 +226,16 @@ def antigravity_prompt(folder: str, prompt: str) -> dict:
     return {"ok": True, "submitted": True, "folder": str(path), "since": since, "window_verified": ok, "windows": titles}
 
 
-def project_changes(folder: str, since: float) -> dict:
+IDE_PROCESS = {"antigravity": "Antigravity IDE", "cursor": "Cursor", "vscode": "Code"}
+
+
+def project_changes(folder: str, since: float, app: Optional[str] = None) -> dict:
     try:
         path = check_folder(folder)
     except ValueError as exc:
         return {"ok": False, "code": "bad_folder", "error": str(exc)}
     files = changes_since(path, float(since))
-    return {"ok": True, "folder": str(path), "changed_files": files, "running": bool(window_titles("Antigravity IDE"))}
+    return {"ok": True, "folder": str(path), "changed_files": files, "running": bool(window_titles(IDE_PROCESS.get(app or "antigravity", "Antigravity IDE"))), "app": app or "antigravity"}
 
 
 def claude_code_run(folder: str, prompt: str, run_id: str, resume: Optional[str], on_progress: Callable[[str], None],

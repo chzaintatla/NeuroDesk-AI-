@@ -87,7 +87,15 @@ def _profile_label(p: dict) -> str:
 
 # ------------------------------------------------------------------ resolving a browser call
 
-def resolve_browser(db: Session, user_id: int, device_id: int, state: dict, args: dict) -> Tuple[dict, Optional[dict]]:
+def chat_used_browser(db: Session, conv) -> bool:
+    """True when an earlier task in this conversation already used a browser (the user chose it in this chat)."""
+    if conv is None:
+        return False
+    from app.database.models import Command
+    return db.query(Command.id).filter(Command.conversation_id == conv.id, Command.execution_plan.like('%"browser": "%')).first() is not None
+
+
+def resolve_browser(db: Session, user_id: int, device_id: int, state: dict, args: dict, in_chat: bool = True) -> Tuple[dict, Optional[dict]]:
     """Fills in `browser` and `profile` for a browser tool call. Returns (arguments, None) when everything is
     known, or (arguments so far, selection) when the user must choose, where selection is
     {"kind": "browser"|"profile", "question", "options": [{"label", "value"}]} or {"kind": "discover_profiles"}."""
@@ -96,7 +104,9 @@ def resolve_browser(db: Session, user_id: int, device_id: int, state: dict, args
     browser = {"google chrome": "chrome", "microsoft edge": "edge", "mozilla firefox": "firefox"}.get(browser, browser)
     if browser not in q._BROWSERS:
         browser = ""
-        last = state.get("last_browser")
+        # a NEW chat asks which browser (and profile) again; only a follow-up in the same chat, or a default the user
+        # saved with "always", is reused
+        last = state.get("last_browser") if in_chat else None
         pref = get_pref(db, user_id, "preferred_browser")
         if last in q._BROWSERS:
             browser = last                      # the browser in use in this session
@@ -121,7 +131,7 @@ def resolve_browser(db: Session, user_id: int, device_id: int, state: dict, args
         match = _match_profile(profile, profiles or [])
         args["profile"] = match["dir"] if match else profile
         return args, None
-    if browser == state.get("last_browser") and state.get("last_browser_profile"):
+    if in_chat and browser == state.get("last_browser") and state.get("last_browser_profile"):
         args["profile"] = state["last_browser_profile"]
         return args, None
     pref = get_pref(db, user_id, PROFILE_PREF + browser)

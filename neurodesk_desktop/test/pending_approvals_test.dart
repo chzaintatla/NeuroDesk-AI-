@@ -11,7 +11,6 @@ import 'package:neurodesk_desktop/core/network/websocket_service.dart';
 import 'package:neurodesk_desktop/core/permissions/pending_approvals.dart';
 import 'package:neurodesk_desktop/core/widgets/approval_card.dart';
 import 'package:neurodesk_desktop/features/agent/views/approval_host.dart';
-import 'package:neurodesk_desktop/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A socket stand-in that lets a test push the server's live events.
@@ -47,13 +46,6 @@ class SeededApprovals extends PendingApprovals {
     state = state.copyWith(items: state.items.where((i) => i.id != id).toList(), inFlight: {...state.inFlight}..remove(id));
     return const ApprovalResult(true, 'Approved.');
   }
-}
-
-class StubChat extends ChatViewModel {
-  final int? active;
-  StubChat(this.active);
-  @override
-  ChatState build() => ChatState(activeId: active);
 }
 
 Map<String, dynamic> req(int id, {String surface = 'chat', String risk = 'sensitive', String requirement = 'app_approval', int? conv = 7, String? expires, Map<String, dynamic>? details, String platform = 'desktop', String routing = 'delivered'}) => {
@@ -325,7 +317,7 @@ void main() {
   group('the badge and the list of everything waiting', () {
     late SeededApprovals seeded;
 
-    Future<void> mount(WidgetTester t, String start, List<Map<String, dynamic>> items, {int? openChat}) async {
+    Future<void> mount(WidgetTester t, String start, List<Map<String, dynamic>> items) async {
       seeded = SeededApprovals(items.map(PermissionItem.fromJson).toList());
       final router = GoRouter(initialLocation: start, routes: [
         for (final p in ['/files', '/apps', '/chat', '/terminal'])
@@ -336,7 +328,6 @@ void main() {
         overrides: [
           desktopWsServiceProvider.overrideWithValue(ws),
           pendingApprovalsProvider.overrideWith(() => seeded),
-          chatViewModelProvider.overrideWith(() => StubChat(openChat)),
         ],
         child: MaterialApp.router(routerConfig: router),
       ));
@@ -360,10 +351,6 @@ void main() {
       expect(find.text('screen /apps'), findsOneWidget); // taken to where the application task started
     });
 
-    testWidgets('on the chat, another conversation\'s question is not treated as on screen', (t) async {
-      await mount(t, '/chat', [req(1, conv: 7), req(2, conv: 9)], openChat: 7);
-      expect(find.text('1 approval waiting'), findsOneWidget);
-    });
 
     testWidgets('on a screen with no tool (e.g. the dashboard path), every question is in the badge', (t) async {
       await mount(t, '/terminal', [req(1, surface: 'chat'), req(2, surface: 'file_manager')]);

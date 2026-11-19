@@ -348,32 +348,6 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        Positioned(
-          right: 0,
-          top: 10,
-          child: Tooltip(
-            message: tr('Close'),
-            triggerMode: TooltipTriggerMode.longPress,
-            child: GestureDetector(
-              onTap: onClose,
-              child: ClipOval(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: NeuroColors.glass(context),
-                      border: Border.all(color: NeuroColors.border(context)),
-                    ),
-                    child: Icon(Icons.close_rounded, size: 18, color: NeuroColors.title(context), semanticLabel: tr('Close')),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
       ],
     ),
   );

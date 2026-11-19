@@ -50,6 +50,9 @@ def _app_key(raw: str, for_prompt: bool = False) -> str:
     return "claude_code" if for_prompt else "claude_desktop"
 
 
+import logging
+
+log = logging.getLogger("neurodesk.dev_chat")
 APP_NAMES = {"antigravity": "Antigravity", "claude_desktop": "Claude", "claude_code": "Claude Code"}
 
 
@@ -125,15 +128,15 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
             return await _with_folder(db, user, device_id, conv, what, {"kind": "prompt", "app": app, "prompt": prompt}, source)
 
     run = _last(db, conv, "dev_run")
-    if run and CONTINUE.match(text):
+    if run and CONTINUE.match(text) and run["app"] not in ("cursor", "vscode"):  # only Claude Code and Antigravity have a session to continue
         more = (CONTINUE.match(text).group("more") or "").strip()
         intent = {"kind": "prompt", "app": run["app"], "prompt": more or "Continue the task.", "resume": run.get("session_id")}
         return await _run(db, user, device_id, conv, run["folder"], intent, source)
     if run and PROGRESS.search(text):
-        if run["app"] == "antigravity":
+        if run["app"] in IDES:
             return await _dispatch(db, user, device_id, conv, "Check what changed in the project",
-                                   {"op": "changes", "folder": run["folder"], "since": run.get("since")},
-                                   {"kind": "changes", "folder": run["folder"]}, source, action="status")
+                                   {"op": "changes", "folder": run["folder"], "since": run.get("since"), "app": run["app"]},
+                                   {"kind": "changes", "folder": run["folder"], "app": run["app"]}, source, action="status")
         return await _say(db, user, device_id, conv, "The last Claude Code task has finished; its result and changed files are above. "
                                                      "Say \"continue\" to give it more to do in the same session.")
     return None
@@ -148,11 +151,20 @@ async def _with_folder(db, user, device_id, conv, what: str, intent: dict, sourc
         folder = _project(db, conv, device_id)
         if folder:
             return await _run(db, user, device_id, conv, folder, intent, source)
-        return await _say(db, user, device_id, conv, "Which folder? Give its full path (e.g. F:\\Projects\\shop) or its name (\"open my shop project in antigravity\").")
+        return await _ask_folder(db, user, device_id, conv, intent, "Which folder? Pick it on your PC, give its full path (e.g. F:\\Projects\\shop) or its name (\"open my shop project in antigravity\").")
     name = re.sub(r"^(?:my|the|our)\s+", "", what, flags=re.I)
     name = re.sub(r"\s+(?:project|folder|directory|repo|workspace)$", "", name, flags=re.I).strip()
     return await _dispatch(db, user, device_id, conv, f"Find the \"{name}\" folder", {"op": "find_folders", "name": name},
                            {"kind": "find", "name": name, "next": intent}, source, action="status")
+
+
+BROWSE = "Browse folders on my PC"  # the phone app opens its PC folder picker for this button; any other app sends it as text
+
+
+async def _ask_folder(db, user, device_id, conv, intent: dict, text: str) -> Command:
+    """Ask which folder, with a Browse button; the next message that is a full path (the picker sends one) carries on with `intent`."""
+    return await _say(db, user, device_id, conv, text, options=[BROWSE],
+                      plan={"type": CHOICE, "tool": "application", "action": "ask", "choices": [], "next": intent})
 
 
 async def _run(db, user, device_id, conv, folder: str, intent: dict, source: str) -> Command:
@@ -180,6 +192,12 @@ async def _answer_choice(db, user, device_id, text, conv, source) -> Optional[Co
         return None
     folders = plan.get("choices") or []
     picked = next((f for f in folders if f.lower() == text.strip().lower()), None)
+    if picked is None and not folders:  # "which folder?" with the Browse button: a full path is the answer
+        said = text.strip().strip("\"'")
+        if re.fullmatch(r"[A-Za-z]:\\", said):  # a drive's root, as the picker sends it
+            picked = said
+        elif _PATH.fullmatch(said):
+            picked = said.rstrip(" .\\")
     if picked is None:
         ordinal = re.match(r"^\s*(?:the\s+)?(first|second|third|fourth|fifth|1|2|3|4|5)\b", text, re.I)
         if ordinal:
@@ -239,7 +257,9 @@ async def on_result(db: Session, command: Command, status: str, output: str) -> 
         nxt = purpose.get("next") or {}
         if not folders:
             await _result_message(db, command.user_id, command, "completed",
-                                  f"I couldn't find a folder named \"{purpose.get('name')}\" in the usual places. Give its full path, e.g. F:\\Projects\\{purpose.get('name')}.")
+                                  f"I couldn't find a folder named \"{purpose.get('name')}\" in the usual places.")
+            if conv is not None and user is not None:
+                await _ask_folder(db, user, command.device_id, conv, nxt, f"Pick the folder on your PC, or give its full path, e.g. F:\\Projects\\{purpose.get('name')}.")
         elif len(folders) == 1 and conv is not None and user is not None:
             await _result_message(db, command.user_id, command, "completed", f"Found {folders[0]}.")
             await _run(db, user, command.device_id, conv, folders[0], nxt, "mobile")
@@ -284,9 +304,83 @@ async def on_result(db: Session, command: Command, status: str, output: str) -> 
 
     if kind == "changes":
         files = data.get("changed_files") or []
-        running = "Antigravity is still open." if data.get("running") else "Antigravity is not open now."
+        ide = IDE_NAMES.get(app or data.get("app") or "antigravity", "The IDE")
+        running = f"{ide} is still open." if data.get("running") else f"{ide} is not open now."
         text = (f"{len(files)} file(s) changed since the prompt: " + ", ".join(f"`{f}`" for f in files[:40]) if files
                 else "No files have changed since the prompt yet.") + f" {running}"
         await _result_message(db, command.user_id, command, "completed", text)
         return True
+    if kind == "changes_followup":
+        return await _followed_up(db, command, data, purpose)
     return False
+
+
+# ---------------------------------------------------------------- following an IDE's agent after a task was typed into it
+
+IDES = ("antigravity", "cursor", "vscode")
+IDE_NAMES = {"antigravity": "Antigravity", "cursor": "Cursor", "vscode": "VS Code"}
+FOLLOW_UP_FIRST = 45     # seconds before the first look at the project's files
+FOLLOW_UP_EVERY = 60     # seconds between looks
+FOLLOW_UP_MAX = 10       # looks in all (about ten minutes)
+QUIET_TO_FINISH = 2      # looks in a row with nothing new before it is called finished
+
+
+def schedule_follow_up(ctx: dict, delay: float) -> None:
+    """Look at the project's files again after `delay` seconds. The IDE tells nobody when its agent is done, so the files are the evidence."""
+    import asyncio
+    try:
+        asyncio.get_running_loop().create_task(_follow_up_later(ctx, delay))
+    except RuntimeError:
+        log.warning("no event loop to follow up the IDE task on")
+
+
+async def _follow_up_later(ctx: dict, delay: float) -> None:
+    import asyncio
+    from app.database.db import SessionLocal
+    await asyncio.sleep(delay)
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == ctx["user_id"]).first()
+        conv = db.query(Conversation).filter(Conversation.id == ctx["conv_id"]).first()
+        if user is None or conv is None:
+            return
+        await _dispatch(db, user, ctx["device_id"], conv, "Check what the IDE's agent changed", {"op": "changes", "folder": ctx["folder"], "since": ctx["since"], "app": ctx["app"]},
+                        {"kind": "changes_followup", "app": ctx["app"], **{k: ctx[k] for k in ("folder", "since", "n", "last", "quiet", "user_id", "device_id", "conv_id")}},
+                        "system", action="status")
+    except Exception:
+        log.exception("IDE follow-up failed")
+    finally:
+        db.close()
+
+
+async def _followed_up(db, command, data: dict, p: dict) -> bool:
+    """One look at the files: say so when something changed, say it looks finished after quiet looks, and plan the next look."""
+    from app.services.email_chat import _result_message
+    ide = IDE_NAMES.get(p.get("app"), "The IDE")
+    n = int(p.get("n") or 0) + 1
+    if not data.get("ok"):
+        return True  # the PC did not answer: the user can still ask "what changed?"
+    files = data.get("changed_files") or []
+    count, last, quiet = len(files), int(p.get("last") or 0), int(p.get("quiet") or 0)
+    nxt = {k: p[k] for k in ("user_id", "device_id", "conv_id", "app", "folder", "since")}
+    listing = ", ".join(f"`{f}`" for f in files[:12]) + (f" and {count - 12} more" if count > 12 else "")
+    if count != last:
+        await _result_message(db, command.user_id, command, "completed", f"{ide} is working: {count} file(s) changed so far: {listing}.", {"kind": "dev_progress", "count": count})
+        quiet = 0
+    elif count:
+        quiet += 1
+        if quiet >= QUIET_TO_FINISH:
+            await _result_message(db, command.user_id, command, "completed",
+                                  f"{ide} looks finished: no new changes for {FOLLOW_UP_EVERY * QUIET_TO_FINISH} s. **{count} file(s) changed:** {listing}. "
+                                  "Its answer is in its own window; say \"what changed?\" to look again.", {"kind": "dev_done", "count": count})
+            return True
+    if n >= FOLLOW_UP_MAX:
+        await _result_message(db, command.user_id, command, "completed",
+                              (f"I stopped watching after about {FOLLOW_UP_MAX} minutes. {count} file(s) changed so far: {listing}." if count
+                               else f"I saw no file changes for about {FOLLOW_UP_MAX} minutes. {ide} may be waiting for you (a prompt, or a question), so look at its window."))
+        return True
+    if not data.get("running") and not count:
+        await _result_message(db, command.user_id, command, "completed", f"{ide} is not open any more and nothing changed, so I stopped watching.")
+        return True
+    schedule_follow_up({**nxt, "n": n, "last": count, "quiet": quiet}, FOLLOW_UP_EVERY)
+    return True

@@ -63,14 +63,17 @@ SAMPLES = {
     "window.restore": {"name": "Chrome"},
     "window.close": {"name": "Notepad"},
     "window.snap": {"name": "Chrome", "position": "left"},
+    "app.type": {"name": "Calculator", "text": "10+2*5/8+2+5"},
+    "app.scan": {"name": "Claude"}, "app.click": {"name": "Claude", "control": "New chat"}, "app.send_prompt": {"name": "Claude", "text": "hello"},
     "app.kill": {"name": "Notepad"},
     "cursor.open": {"path": r"F:\\Fyp"},
     "antigravity.open": {"path": r"F:\\Fyp"},
     "ide.recent_projects": {},
+    "ide.open": {"ide": "cursor", "path": r"F:\\Fyp"}, "ide.open_file": {"ide": "vscode", "path": r"F:\\Fyp\\a.py"},
+    "ide.new_terminal": {"ide": "vscode"}, "ide.save_all": {"ide": "cursor"}, "ide.close_folder": {"ide": "cursor"},
+    "ide.send_task": {"ide": "cursor", "folder": r"F:\\Fyp", "task": "add tests"},
+    "app.ui_tree": {"hwnd": 5}, "app.ui_act": {"hwnd": 5, "element": 2, "action": "click"},
     "web.search_results": {"query": "flutter release notes"},
-    "software.install": {"name": "AnyDesk.AnyDesk"},
-    "software.uninstall": {"name": "AnyDesk.AnyDesk"},
-    "software.update": {"name": "Git.Git"},
     "software.profile": {}, "app.close": {"name": "Notepad"}, "app.list": {},
     "window.focus": {"name": "Chrome"}, "window.minimize": {"name": "Chrome"}, "window.maximize": {"name": "Chrome"},
     "vscode.open": {"path": r"F:\Fyp"}, "vscode.install_extension": {"extension": "python"}, "vscode.uninstall_extension": {"extension": "python"},
@@ -84,7 +87,7 @@ SAMPLES = {
     "file.list_drives": {}, "file.details": {"path": r"F:\Fyp"}, "archive.extract": {"path": r"F:\a.zip"}, "archive.verify": {"path": r"F:\a.zip"},
     "project.run": {"kind": "run", "folder": r"F:\Fyp\neurodesk-backend"}, "terminal.open": {"folder": r"F:\Fyp"},
     "terminal.execute": {"command": "git status"}, "terminal.discover": {}, "terminal.list_sessions": {},
-    "terminal.run": {"command": "python --version"}, "system.get_installed_software": {}, "software.find": {"name": "AnyDesk"},
+    "terminal.run": {"command": "python --version"}, "system.get_installed_software": {}, "software.find": {"name": "AnyDesk"}, "software.version": {"name": "AnyDesk"}, "software.check_updates": {},
     "software.check_installed": {"name": "Git"}, "windows_service.get_status": {"name": "Spooler"}, "browser.open": {"url": "youtube.com", "browser": "chrome", "profile": "Default"},
     "browser.search": {"query": "flutter", "site": "youtube", "browser": "edge", "profile": "Default"},
     "browser.list_profiles": {"browser": "chrome"}, "email.compose": {"to": "a@b.com", "subject": "Hi", "browser": "chrome", "profile": "Default"},
@@ -108,8 +111,26 @@ BROWSER_SESSION_SAMPLES = {
 }
 
 
+SOFTWARE_CHAT_ONLY = {"software.install", "software.uninstall", "software.update"}
+
+
+def test_software_tools_need_the_chat_flow():
+    # a name is not a winget id: unattended builds are refused; the chat finds, shows and confirms the exact package
+    for name in SOFTWARE_CHAT_ONLY:
+        with pytest.raises(ToolError) as e:
+            registry.build(name, {"name": "Adobe Photoshop"})
+        assert e.value.code == "SELECTION_REQUIRED"
+
+
+def test_ai_written_commands_are_always_asked_first():
+    _, plan = registry.build("terminal.run", {"command": "Get-Date", "ai_generated": True})
+    assert plan["ask_first"] and plan["ai_generated"]
+    _, plan = registry.build("terminal.run", {"command": "Get-Date"})
+    assert not plan.get("ask_first")
+
+
 def test_every_tool_builds_a_plan():
-    assert set(SAMPLES) | set(BROWSER_SESSION_SAMPLES) == set(registry.REGISTRY), "every registered tool needs a sample here"
+    assert set(SAMPLES) | set(BROWSER_SESSION_SAMPLES) | SOFTWARE_CHAT_ONLY == set(registry.REGISTRY), "every registered tool needs a sample here"
     for name, args in {**SAMPLES, **BROWSER_SESSION_SAMPLES}.items():
         label, plan = registry.build(name, args, {"browser_install_id": "i1"} if name in BROWSER_SESSION_SAMPLES else None)
         assert label and plan["registry_tool"] == name and plan["registry_risk"] in registry.RISK_ORDER

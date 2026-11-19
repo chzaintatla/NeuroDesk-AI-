@@ -169,8 +169,21 @@ async def run_calls(db: Session, user: User, device_id: int, text: str, calls: L
     args = dict(call.get("arguments") or {})
     pending = {"calls": calls, "index": index, "text": text, "source": source}
 
+    if call.get("tool") in ("software.install", "software.update", "software.uninstall") and conv is not None:
+        # never a raw `winget --id <name>`: find the exact package, show it, confirm, install, verify (terminal_chat)
+        from app.services import terminal_chat
+        verb = call["tool"].split(".")[1]
+        if index + 1 < len(calls):
+            msg = conversation_service.add_message(
+                db, conv, "assistant", "I will do the software step first (it needs your confirmation). The steps after it did not start: "
+                "ask for them again once it is installed.", "text", None, {"status": "stopped"})
+            await conversation_service.push_message(db, user.id, msg)
+        started = await terminal_chat.start_software(db, user, device_id, conv, verb, terminal_chat.split_names(str(args.get("name") or "")), source or "mobile")
+        if started is not None:
+            return started
+
     if tool.needs_browser:
-        args, selection = selection_service.resolve_browser(db, user.id, device_id, state, args)
+        args, selection = selection_service.resolve_browser(db, user.id, device_id, state, args, in_chat=conv is None or selection_service.chat_used_browser(db, conv))
         calls = [*calls[:index], {**call, "arguments": args}, *calls[index + 1:]]
         pending["calls"] = calls
         if selection and selection["kind"] == "discover_profiles":

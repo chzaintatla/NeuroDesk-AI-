@@ -69,6 +69,23 @@ MEDIA = [
     (re.compile(r"^\s*(?:skip(?:\s+to)?\s+(?:the\s+)?next(?:\s+video)?|next\s+video|play\s+(?:the\s+)?next(?:\s+video)?)\s*[.!]*$", re.I), "next", None),
     (re.compile(r"^\s*(?:what(?:'s|\s+is)\s+playing|show\s+(?:the\s+)?current\s+video(?:'s)?\s+(?:title|details)(?:\s+and\s+channel)?|which\s+video\s+is\s+this)\b", re.I), "state", None),
 ]
+# Phase 11: the rest of what a person does with a player
+MEDIA_MORE = [
+    (re.compile(r"^\s*(?:full\s*-?\s*screen|fullscreen)\s+(?:the\s+|this\s+)?(?:video|player)\s*[.!]*$", re.I), "fullscreen", None),
+    (re.compile(r"^\s*(?:(?:go|switch)\s+(?:to\s+)?|turn\s+on\s+|toggle\s+)?(?:theat(?:re|er)(?:\s+mode)?)\s*[.!]*$", re.I), "theatre", None),
+    (re.compile(r"^\s*(?:turn\s+|switch\s+)?(?:on|off)?\s*(?:the\s+)?(?:captions?|subtitles?|cc)(?:\s+(?:on|off))?\s*[.!]*$|^\s*(?:show|hide|enable|disable)\s+(?:the\s+)?(?:captions?|subtitles?)\s*[.!]*$", re.I), "captions", None),
+    (re.compile(r"^\s*(?:skip|close|remove)\s+(?:the\s+)?(?:this\s+)?ad(?:s|vert(?:isement)?)?\s*[.!]*$", re.I), "skip_ad", None),
+    (re.compile(r"^\s*(?:play\s+)?(?:the\s+)?(?:previous|last)\s+(?:video|song|track)\s*[.!]*$|^\s*previous\s*[.!]*$", re.I), "previous", None),
+    (re.compile(r"^\s*(?:skip|go|fast[\s-]*forward|forward)\s+(?:ahead\s+|forward\s+)?(?:by\s+)?(?P<n>\d{1,3})\s*(?:s|sec|secs|seconds?)\s*(?:ahead|forward)?\s*[.!]*$|^\s*(?:forward|skip\s+ahead)\s*[.!]*$", re.I), "seek_forward", 10),
+    (re.compile(r"^\s*(?:rewind|go\s+back|back|skip\s+back|backward)\s+(?:by\s+)?(?P<n>\d{1,3})\s*(?:s|sec|secs|seconds?)\s*[.!]*$|^\s*rewind\s*[.!]*$", re.I), "seek_back", 10),
+]
+SPEED = re.compile(r"^\s*(?:(?:set|change|make)\s+)?(?:the\s+)?(?:playback\s+)?speed\s*(?:to\s+)?(?P<x>\d(?:\.\d+)?)\s*x?\s*[.!]*$|^\s*(?:play\s+(?:it\s+)?(?:at\s+)?)(?P<y>\d(?:\.\d+)?)\s*x\s*(?:speed)?\s*[.!]*$|^\s*(?P<word>normal|double|half)\s+speed\s*[.!]*$", re.I)
+QUALITY = re.compile(r"^\s*(?:(?:set|change|make|switch)\s+)?(?:the\s+)?(?:video\s+)?(?:quality|resolution)\s*(?:to\s+)?(?P<q>\d{3,4}\s*p?|auto(?:matic)?|highest|best|lowest|hd)\s*[.!]*$|^\s*(?:play\s+(?:it\s+)?(?:in|at)\s+)(?P<q2>\d{3,4}\s*p|highest|best|lowest)(?:\s+quality)?\s*[.!]*$", re.I)
+LIKE_SUB = re.compile(r"^\s*(?:please\s+)?(?P<what>like|subscribe(?:\s+to)?)(?:\s+(?:this|the)\s+(?:video|channel))?\s*[.!]*$", re.I)
+PLAY_ON_YT = re.compile(r"^\s*(?:please\s+)?(?:open\s+youtube\s+(?:and|then)\s+)?(?:play|watch|chalao|laga\s*do)\s+(?P<q>.+?)\s+(?:on|in|from)\s+youtube\s*[.!]*$|^\s*(?:open|go\s+to)\s+youtube\s+(?:and|then)\s+(?:play|search(?:\s+for)?|watch)\s+(?P<q2>.+?)\s*[.!]*$", re.I)
+# the buttons of the "now playing" card in the apps: each sends the same media step as the matching chat command
+MEDIA_BUTTONS = [{"label": "Pause / Play", "action": "toggle"}, {"label": "-10s", "action": "seek_back"}, {"label": "+10s", "action": "seek_forward"},
+                 {"label": "Mute", "action": "mute"}, {"label": "Full screen", "action": "fullscreen"}, {"label": "Skip ad", "action": "skip_ad"}]
 VOLUME_SET = re.compile(r"\b(?:set\s+(?:the\s+)?volume\s+to|volume\s+(?:to|at))\s+(\d{1,3})\s*%?", re.I)
 SEEK = re.compile(r"^\s*(?:go|skip|jump|seek)\s+to\s+(?:(\d+):)?(\d{1,2})(?::(\d{2}))?\b", re.I)
 NAV_SIMPLE = {"back": re.compile(r"^\s*(?:go\s+)?back\s*[.!]*$", re.I), "forward": re.compile(r"^\s*(?:go\s+)?forward\s*[.!]*$", re.I),
@@ -124,6 +141,7 @@ ALL_RESULTS = re.compile(r"^\s*(?:show\s+(?:me\s+)?)?(?:all|every)\s+(?:the\s+)?
 RECOMMEND = re.compile(r"\b(?:which\s+(?:one|website|site|option|tool|result)\s+(?:is|would\s+be)\s+(?:the\s+)?best|recommend\s+(?:me\s+)?(?:the\s+best|one|a\s+website)|what\s+do\s+you\s+recommend)\b", re.I)
 OPEN_CHEAPEST = re.compile(r"^\s*open\s+(?:the\s+)?(?:cheapest|lowest[\s-]priced?)\b", re.I)
 VIDEO_FULLSCREEN = re.compile(r"\b(?:video|player)\b", re.I)
+BROWSER_WORD = re.compile(r"\b(?:browser|window)\b", re.I)
 # Several steps in one message: split only where every later part starts with a browser verb
 _VERBS = (r"open|close|switch|make|search|find|play|pause|go|minimi[sz]e|maximi[sz]e|restore|exit|enter|show|list|compare|pin|unpin|duplicate|"
           r"re-?open|summari[sz]e|take|mute|unmute|scroll|click|type|refresh|reload")
@@ -144,6 +162,12 @@ def _n(raw: str, size: int) -> Optional[int]:
     if n == -1:
         n = size
     return n if n and 1 <= n <= size else None
+
+
+def _on_video(db: Session, conv: Conversation) -> bool:
+    """The page last shown in this chat is a video (a YouTube watch page) or something is playing."""
+    _, page = _last(db, conv, "browser_page", "browser_media", "browser_window")
+    return bool(page) and page.get("kind") != "browser_window" and (page.get("kind") == "browser_media" or "youtube.com/watch" in str(page.get("url") or ""))
 
 
 def _last(db: Session, conv: Conversation, *kinds) -> tuple:
@@ -255,6 +279,11 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
         return None  # no profile chosen in this chat: everything else stays with the rest of NeuroDesk
     pc = conv.browser_device_id or device_id
 
+    m = PLAY_ON_YT.match(text)  # "play lofi on youtube" / "open youtube and play lofi" is one step, not a two-step workflow
+    if m and (m.group("q") or m.group("q2")):
+        q = (m.group("q") or m.group("q2")).strip(" .?")
+        return await dispatch(db, user, pc, conv, "web_search", {"engine": "youtube", "query": q, "max": 5}, f"Search YouTube for \"{q}\" and play the first result",
+                              {"kind": "results", "engine": "youtube", "filters": {}, "play_first": True}, source)
     if not in_workflow:
         wf = await _workflow_command(db, user, pc, text, conv, source)
         if wf is not None:
@@ -272,6 +301,35 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
             return await dispatch(db, user, pc, conv, "navigate", {"url": res["page_url"]}, "Back to the results", {"kind": "page"}, source)
         return await _say(db, user, pc, conv, "There are no earlier results in this chat to go back to.")
 
+    m = PLAY_ON_YT.match(text)
+    if m:
+        q = (m.group("q") or m.group("q2") or "").strip(" .?")
+        if q:
+            return await dispatch(db, user, pc, conv, "web_search", {"engine": "youtube", "query": q, "max": 5}, f"Search YouTube for \"{q}\" and play the first result",
+                                  {"kind": "results", "engine": "youtube", "filters": {}, "play_first": True}, source)
+    m = LIKE_SUB.match(text)
+    if m:
+        action = "like" if m.group("what").lower() == "like" else "subscribe"
+        return await _say(db, user, pc, conv, f"This will **{action}** the video you have open on YouTube, as your account. Say **yes** to do it.",
+                          meta={"kind": "browser_confirm", "op": "media", "args": {"action": action}, "label": action.capitalize(), "purpose": {"kind": "media"}})
+    m = QUALITY.match(text)
+    if m:
+        q = re.sub(r"\s|p$", "", (m.group("q") or m.group("q2")).lower())
+        q = {"automatic": "auto", "hd": "1080", "best": "highest"}.get(q, q)
+        return await dispatch(db, user, pc, conv, "media", {"action": "quality", "value": q}, f"Set the video quality to {q if not q.isdigit() else q + 'p'}", {"kind": "media"}, source)
+    m = SPEED.match(text)
+    if m:
+        rate = float(m.group("x") or m.group("y")) if (m.group("x") or m.group("y")) else {"normal": 1.0, "double": 2.0, "half": 0.5}[m.group("word").lower()]
+        rate = max(0.25, min(2.0, rate))
+        return await dispatch(db, user, pc, conv, "media", {"action": "speed", "value": rate}, f"Play at {rate:g}x speed", {"kind": "media"}, source)
+    for rx, action, default in MEDIA_MORE:
+        mm = rx.match(text)
+        if mm:
+            groups = mm.groupdict()
+            value = int(groups["n"]) if groups.get("n") else default
+            labels = {"fullscreen": "Full screen", "exit_fullscreen": "Leave full screen", "theatre": "Theatre mode", "captions": "Captions", "skip_ad": "Skip the ad",
+                      "previous": "Previous video", "seek_forward": f"Forward {value} seconds", "seek_back": f"Back {value} seconds"}
+            return await dispatch(db, user, pc, conv, "media", {"action": action, **({"value": value} if value else {})}, labels[action], {"kind": "media"}, source)
     m = VOLUME_SET.search(text)
     if m:
         return await dispatch(db, user, pc, conv, "media", {"action": "volume", "value": max(0, min(100, int(m.group(1))))},
@@ -508,10 +566,9 @@ async def _tabs_windows_results(db, user, pc, text, conv, source) -> Optional[Co
         return await dispatch(db, user, pc, conv, "list_windows", {}, "Show the browser windows", {"kind": "windows"}, source)
     for rx, action in WINDOW:
         if rx.search(text):
-            if action == "fullscreen" and VIDEO_FULLSCREEN.search(text):
-                return await _say(db, user, pc, conv, "Browsers only let a video go full screen after a real click or key press on it, so I can't "
-                                                      "do that one for you: press **F** on the video. I can make the whole browser window full "
-                                                      "screen instead — say \"make the browser full screen\".")
+            if action in ("fullscreen", "exit_fullscreen") and (VIDEO_FULLSCREEN.search(text) or (not BROWSER_WORD.search(text) and _on_video(db, conv))):
+                # the player, not the browser window: sent as a real key press by the extension (a script cannot make that gesture)
+                return await dispatch(db, user, pc, conv, "media", {"action": action}, "Full screen" if action == "fullscreen" else "Leave full screen", {"kind": "media"}, source)
             args = {"action": action}
             if action == "exit_fullscreen":
                 _, w = _last(db, conv, "browser_window")
@@ -1071,6 +1128,9 @@ async def _on_result(db: Session, command: Command, status: str, output: str) ->
         text += "\n\nTell me what to do: \"open youtube\", \"search for …\", \"summarize this page\". Say \"switch browser\" any time."
         await _result_message(db, uid, command, "completed", text + _guard_note(data),
                               {"kind": "browser_page", "url": data.get("url"), "title": data.get("title"), "tab_id": data.get("tab_id")})
+        if user and conv:  # a form asked for before the browser was chosen starts now
+            from app.services import form_service
+            await form_service.resume_pending(db, user, conv, command.device_id)
         return True
 
     if kind == "results":
@@ -1126,6 +1186,10 @@ async def _on_result(db: Session, command: Command, status: str, output: str) ->
                               {"kind": "browser_results", "engine": engine, "query": data.get("query"), "page_url": data.get("url"),
                                "items": before + items, **({"all_items": before + items} if before else {}),
                                "filters": purpose.get("filters"), "checked_at": checked})
+        if purpose.get("play_first") and items and user and conv:  # "play X on YouTube": open the first result and play it
+            first = items[0]
+            await dispatch(db, user, command.device_id, conv, "navigate", {"url": first["url"]}, f"Open: {first['title'][:80]}",
+                           {"kind": "open_result", "item": first, "n": 1, "engine": engine, "play": True}, chained=True)
         return True
 
     if kind == "open_result":
@@ -1145,14 +1209,19 @@ async def _on_result(db: Session, command: Command, status: str, output: str) ->
         action = data.get("action")
         what = {"play": "Playing", "pause": "Paused", "mute": "Muted", "unmute": "Unmuted", "volume": f"Volume {s.get('volume')}%",
                 "volume_up": f"Volume {s.get('volume')}%", "volume_down": f"Volume {s.get('volume')}%", "next": "Next video", "seek": "Moved",
-                "state": "Now"}.get(action, "Done")
+                "state": "Now", "seek_forward": "Skipped ahead", "seek_back": "Went back", "speed": f"Speed {s.get('speed')}x", "previous": "Previous video",
+                "fullscreen": "Full screen", "exit_fullscreen": "Left full screen", "theatre": "Theatre mode", "captions": "Captions",
+                "skip_ad": "Skip ad", "quality": f"Quality {data.get('chosen') or 'set'}", "like": "Liked", "subscribe": "Subscribed"}.get(action, "Done")
+        if action == "skip_ad" and data.get("message"):
+            await _result_message(db, uid, command, "completed", data["message"], {"kind": "browser_media", "state": s, "actions": MEDIA_BUTTONS})
+            return True
         detail = f"**{s.get('title') or 'the video'}**" + (f" — {s['channel']}" if s.get("channel") else "")
         when = f" at {s['time'] // 60}:{s['time'] % 60:02d}" if s.get("time") is not None else ""
         playing = "playing" if s.get("playing") else "paused"
         text = f"{what}: {detail} ({playing}{when}, volume {s.get('volume')}%{', muted' if s.get('muted') else ''})."
         if not data.get("verified"):
             text = f"I sent \"{action}\", but the player did not change as expected (it is {playing}). The page may need one click first; try again."
-        await _result_message(db, uid, command, "completed", text, {"kind": "browser_media", "state": s})
+        await _result_message(db, uid, command, "completed", text, {"kind": "browser_media", "state": s, "actions": MEDIA_BUTTONS})
         return True
 
     if kind == "tabs":

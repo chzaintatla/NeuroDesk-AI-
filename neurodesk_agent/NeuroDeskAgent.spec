@@ -3,7 +3,7 @@
 # Output: dist\NeuroDeskAgent\NeuroDeskAgent.exe  (picked up by installer\neurodesk.iss)
 from PyInstaller.utils.hooks import collect_submodules
 
-hiddenimports = collect_submodules("uvicorn") + collect_submodules("agent")
+hiddenimports = collect_submodules("uvicorn") + collect_submodules("agent") + collect_submodules("aiortc") + collect_submodules("aioice")
 
 a = Analysis(
     ["run_installed_agent.py"],

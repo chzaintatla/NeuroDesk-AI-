@@ -9,6 +9,7 @@ import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/i18n.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
+import 'package:neurodesk/features/chat/conversations.dart';
 import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
@@ -771,6 +772,8 @@ class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> with TaskOr
     );
     if (text == null || text.isEmpty || !mounted) return;
     // tasks go through the chat, so they are planned, approved and saved like every other task
+    // a new chat for every app task; it stays open until the user ends it
+    ref.read(conversationControllerProvider.notifier).startNew(forget: false);
     ref.read(mainTabProvider.notifier).go(MainTab.chat);
     ref.read(chatViewModelProvider.notifier).sendToDesktop('$text (in ${widget.app.name})');
     Navigator.of(context).popUntil((r) => r.isFirst);

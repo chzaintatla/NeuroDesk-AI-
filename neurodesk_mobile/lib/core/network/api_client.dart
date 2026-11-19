@@ -84,6 +84,11 @@ class ApiClient {
     return await _dio.post(endpoint, data: body);
   }
 
+  /// A binary answer (a picture). Statuses below 500 are returned, not thrown, so 204 "nothing new" and 404 "ended" can be told apart.
+  Future<Response<List<int>>> getBytes(String endpoint) async {
+    return await _dio.get<List<int>>(endpoint, options: Options(responseType: ResponseType.bytes, validateStatus: (s) => s != null && s < 500));
+  }
+
   Future<Response> postFormData(String endpoint, Map<String, String> body) async {
     return await _dio.post(
       endpoint,

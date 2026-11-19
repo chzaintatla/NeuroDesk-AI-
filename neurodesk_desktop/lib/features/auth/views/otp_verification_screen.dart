@@ -163,7 +163,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                 height: 92,
                 decoration: BoxDecoration(
                   color: p.softCard,
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [BoxShadow(color: kPurple.withValues(alpha: 0.15), blurRadius: 24, offset: const Offset(0, 10))],
                 ),
                 child: Stack(alignment: Alignment.center, children: [
@@ -187,7 +187,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           Text(widget.reset ? 'We have sent a 6-digit password reset code to' : 'We have sent a 6-digit verification code to',
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15)),
           const SizedBox(height: 4),
-          Text(_email, textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w800, fontSize: 16)),
+          Text(_email, textAlign: TextAlign.center, style: TextStyle(color: p.title, fontWeight: FontWeight.w700, fontSize: 16)),
           const SizedBox(height: 30),
           Shake(
             trigger: _failures,
@@ -253,7 +253,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           onChanged: (v) => _onChanged(i, v),
-          style: TextStyle(color: p.title, fontSize: 24, fontWeight: FontWeight.w700),
+          style: TextStyle(color: p.title, fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3),
           cursorColor: p.accent,
           decoration: InputDecoration(
             counterText: '',

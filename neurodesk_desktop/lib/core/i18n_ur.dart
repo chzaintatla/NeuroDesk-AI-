@@ -306,7 +306,7 @@ const Map<String, String> urdu = {
   'Used when you have more than one PC and do not say which.': 'جب آپ کے پاس ایک سے زیادہ پی سی ہوں اور آپ نہ بتائیں کون سا۔',
   'Screenshot after each task': 'ہر کام کے بعد اسکرین شاٹ',
   'A picture of the result is sent to the chat when a task finishes.': 'کام ختم ہونے پر نتیجے کی تصویر چیٹ میں بھیجی جاتی ہے۔',
-  'Tip: in the chat, answering "always Chrome" or "always Personal" also sets these.': 'مشورہ: چیٹ میں "always Chrome" یا "always Personal" کہنے سے بھی یہ سیٹ ہو جاتے ہیں۔',
+  'Tip: on your phone, answering "always Chrome" or "always Personal" also sets these.': 'مشورہ: فون پر "always Chrome" یا "always Personal" کہنے سے بھی یہ سیٹ ہو جاتے ہیں۔',
   "This PC's credential": 'اس پی سی کی شناخت',
   'The key this PC uses to connect. Replace it if you think it was copied.': 'وہ کلید جس سے یہ پی سی منسلک ہوتا ہے۔ اگر لگے کہ کاپی ہوئی ہے تو بدل دیں۔',
   'This PC has a new credential; the old one no longer works.': 'اس پی سی کی نئی شناخت بن گئی؛ پرانی اب کام نہیں کرتی۔',
@@ -338,7 +338,7 @@ const Map<String, String> urdu = {
   'Add a habit': 'عادت شامل کریں',
   'Something you ask for often': 'کوئی چیز جو آپ اکثر مانگتے ہیں',
   'e.g. Open my FYP project in VS Code': 'مثلاً میرا FYP پروجیکٹ وی ایس کوڈ میں کھولو',
-  'Choices NeuroDesk remembers so it does not ask again. Saying "always ..." in the chat adds one.': 'وہ انتخاب جو نیورو ڈیسک یاد رکھتا ہے تاکہ دوبارہ نہ پوچھے۔ چیٹ میں "always ..." کہنے سے ایک شامل ہوتا ہے۔',
+  'Choices NeuroDesk remembers so it does not ask again. Saying "always ..." on your phone adds one.': 'وہ انتخاب جو نیورو ڈیسک یاد رکھتا ہے تاکہ دوبارہ نہ پوچھے۔ فون پر "always ..." کہنے سے ایک شامل ہوتا ہے۔',
   'Change defaults in Settings': 'ترتیبات میں ڈیفالٹس بدلیں',
   'Default terminal': 'ڈیفالٹ ٹرمینل',
   'Default development environment': 'ڈیفالٹ ڈیولپمنٹ ماحول',
@@ -348,7 +348,7 @@ const Map<String, String> urdu = {
   'Search notes': 'نوٹس تلاش کریں',
   'Could not load notes: {e}': 'نوٹس لوڈ نہیں ہو سکے: {e}',
   'No notes yet.': 'ابھی کوئی نوٹ نہیں۔',
-  'Run a few tasks from the chat. The ones that succeed will show up here.': 'چیٹ سے چند کام چلائیں۔ کامیاب ہونے والے یہاں نظر آئیں گے۔',
+  'Run a few tasks from your phone. The ones that succeed will show up here.': 'فون سے چند کام چلائیں۔ کامیاب ہونے والے یہاں نظر آئیں گے۔',
   'Your most-used commands. NeuroDesk learns them as tasks succeed.': 'آپ کی سب سے زیادہ استعمال ہونے والی کمانڈز۔ کام کامیاب ہونے پر نیورو ڈیسک انہیں سیکھتا ہے۔',
 
   // ---------------------------------------------------------------- about

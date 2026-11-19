@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
+import '../urdu_text.dart';
 
 /// A chat message rendered as Markdown: headings, lists, links, inline code, and code blocks
 /// that scroll sideways (long lines never overflow) with a Copy button.
@@ -15,8 +16,10 @@ class ChatMarkdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final base = TextStyle(color: color, fontSize: 14, height: 1.4);
-    return MarkdownBody(
+    final base = urduStyle(text, TextStyle(color: color, fontSize: 14, height: 1.4));
+    return Directionality(
+      textDirection: directionOf(text) ?? Directionality.of(context), // Urdu / Arabic replies read right to left
+      child: MarkdownBody(
       data: text,
       selectable: true,
       softLineBreak: true,
@@ -26,7 +29,7 @@ class ChatMarkdown extends StatelessWidget {
         code: TextStyle(fontFamily: 'Consolas', fontFamilyFallback: const ['monospace'], fontSize: 13, color: color, backgroundColor: scheme.surfaceContainerHighest),
       ),
       builders: {'pre': _CodeBlock(color: color, copyLabel: copyLabel, copiedLabel: copiedLabel)},
-    );
+    ));
   }
 }
 

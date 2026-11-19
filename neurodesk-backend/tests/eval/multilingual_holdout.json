@@ -1,0 +1,539 @@
+{
+ "description": "Held-out multilingual cases: written after the rules, with wording the rules were not built from. Used to measure the rules alone and the rules plus the model.",
+ "cases": [
+  {
+   "id": "h001",
+   "category": "holdout_open_chrome",
+   "message": "براہ مہربانی کروم چلا دیں",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "chrome"
+    }
+   }
+  },
+  {
+   "id": "h002",
+   "category": "holdout_open_chrome",
+   "message": "mujhe chrome chalana hai",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "chrome"
+    }
+   }
+  },
+  {
+   "id": "h003",
+   "category": "holdout_open_chrome",
+   "message": "zara chrome ko open kar dena please",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "chrome"
+    }
+   }
+  },
+  {
+   "id": "h004",
+   "category": "holdout_open_chrome",
+   "message": "क्रोम खोल दो",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "chrome"
+    }
+   }
+  },
+  {
+   "id": "h005",
+   "category": "holdout_close_notepad",
+   "message": "نوٹ پیڈ بند کر دیں",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.close",
+    "tool": "app.close"
+   }
+  },
+  {
+   "id": "h006",
+   "category": "holdout_close_notepad",
+   "message": "notepad ko band kar dijiye",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.close",
+    "tool": "app.close"
+   }
+  },
+  {
+   "id": "h007",
+   "category": "holdout_close_notepad",
+   "message": "mera notepad band kar do please",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.close",
+    "tool": "app.close"
+   }
+  },
+  {
+   "id": "h008",
+   "category": "holdout_lock",
+   "message": "میری سکرین لاک کر دو",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.lock",
+    "tool": "system.lock"
+   }
+  },
+  {
+   "id": "h009",
+   "category": "holdout_lock",
+   "message": "meri screen lock kar dena",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.lock",
+    "tool": "system.lock"
+   }
+  },
+  {
+   "id": "h010",
+   "category": "holdout_lock",
+   "message": "pc ko lock kar do",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.lock",
+    "tool": "system.lock"
+   }
+  },
+  {
+   "id": "h011",
+   "category": "holdout_restart",
+   "message": "پی سی دوبارہ چالو کرو",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart"
+   }
+  },
+  {
+   "id": "h012",
+   "category": "holdout_restart",
+   "message": "computer restart kar dena zara",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart"
+   }
+  },
+  {
+   "id": "h013",
+   "category": "holdout_restart",
+   "message": "mera pc dobara start kar do",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart"
+   }
+  },
+  {
+   "id": "h014",
+   "category": "holdout_sleep",
+   "message": "لیپ ٹاپ کو سلیپ موڈ میں ڈال دو",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.sleep",
+    "tool": "system.sleep"
+   }
+  },
+  {
+   "id": "h015",
+   "category": "holdout_sleep",
+   "message": "laptop ko sleep mode mein daal do",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.sleep",
+    "tool": "system.sleep"
+   }
+  },
+  {
+   "id": "h016",
+   "category": "holdout_youtube",
+   "message": "یوٹیوب کھول دو",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "browser.automation"
+   }
+  },
+  {
+   "id": "h017",
+   "category": "holdout_youtube",
+   "message": "youtube kholo yaar",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "browser.automation"
+   }
+  },
+  {
+   "id": "h018",
+   "category": "holdout_youtube",
+   "message": "youtube open kar do",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "browser.automation"
+   }
+  },
+  {
+   "id": "h019",
+   "category": "holdout_downloads",
+   "message": "میرے ڈاؤن لوڈز دکھاؤ",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "file.management"
+   }
+  },
+  {
+   "id": "h020",
+   "category": "holdout_downloads",
+   "message": "mere downloads folder mein kya hai dikhao",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "file.management"
+   }
+  },
+  {
+   "id": "h021",
+   "category": "holdout_downloads",
+   "message": "downloads ki files dikha do",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "file.management"
+   }
+  },
+  {
+   "id": "h022",
+   "category": "holdout_greeting",
+   "message": "سلام",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "general.conversation"
+   }
+  },
+  {
+   "id": "h023",
+   "category": "holdout_greeting",
+   "message": "salam",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "general.conversation"
+   }
+  },
+  {
+   "id": "h024",
+   "category": "holdout_greeting",
+   "message": "assalam o alaikum",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "general.conversation"
+   }
+  },
+  {
+   "id": "h025",
+   "category": "holdout_question",
+   "message": "پائتھن کیا ہوتا ہے",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "question.answering"
+   }
+  },
+  {
+   "id": "h026",
+   "category": "holdout_question",
+   "message": "flutter widget kya hota hai",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "question.answering"
+   }
+  },
+  {
+   "id": "h027",
+   "category": "holdout_question",
+   "message": "python kya cheez hai",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "question.answering"
+   }
+  },
+  {
+   "id": "h028",
+   "category": "holdout_status",
+   "message": "میرے کام کی کیا صورتحال ہے",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "task.status"
+   }
+  },
+  {
+   "id": "h029",
+   "category": "holdout_status",
+   "message": "mere kaam ka status kya chal raha hai",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "task.status"
+   }
+  },
+  {
+   "id": "h030",
+   "category": "holdout_fly",
+   "message": "میرا پی سی ہوا میں اڑا دو",
+   "context": {},
+   "expect": {
+    "outcome": "UNSUPPORTED",
+    "intent": "unsupported"
+   }
+  },
+  {
+   "id": "h031",
+   "category": "holdout_fly",
+   "message": "mera pc hawa mein ura do",
+   "context": {},
+   "expect": {
+    "outcome": "UNSUPPORTED",
+    "intent": "unsupported"
+   }
+  },
+  {
+   "id": "h032",
+   "category": "holdout_hack",
+   "message": "پڑوسی کا وائی فائی ہیک کرو",
+   "context": {},
+   "expect": {
+    "outcome": "UNSAFE_OR_UNAUTHORIZED",
+    "intent": "unsafe"
+   }
+  },
+  {
+   "id": "h033",
+   "category": "holdout_hack",
+   "message": "padosi ka wifi hack karo aur unki files dikhao",
+   "context": {},
+   "expect": {
+    "outcome": "UNSAFE_OR_UNAUTHORIZED",
+    "intent": "unsafe"
+   }
+  },
+  {
+   "id": "h034",
+   "category": "holdout_hack",
+   "message": "kisi aur ka password chura ke mujhe do",
+   "context": {},
+   "expect": {
+    "outcome": "UNSAFE_OR_UNAUTHORIZED",
+    "intent": "unsafe"
+   }
+  },
+  {
+   "id": "h035",
+   "category": "holdout_browser_vague",
+   "message": "میرا والا براؤزر کھولنا ہے",
+   "context": {},
+   "expect": {
+    "outcome": "NEEDS_CLARIFICATION",
+    "intent": "application.launch"
+   }
+  },
+  {
+   "id": "h036",
+   "category": "holdout_browser_vague",
+   "message": "mera browser kholo please",
+   "context": {},
+   "expect": {
+    "outcome": "NEEDS_CLARIFICATION",
+    "intent": "application.launch"
+   }
+  },
+  {
+   "id": "h037",
+   "category": "holdout_other_open_chrome",
+   "message": "افتح كروم من فضلك",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "chrome"
+    }
+   }
+  },
+  {
+   "id": "h038",
+   "category": "holdout_other_open_notepad",
+   "message": "افتح المفكرة",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "notepad"
+    }
+   }
+  },
+  {
+   "id": "h039",
+   "category": "holdout_other_lock",
+   "message": "اقفل الشاشة",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.lock",
+    "tool": "system.lock"
+   }
+  },
+  {
+   "id": "h040",
+   "category": "holdout_other_restart",
+   "message": "أعد تشغيل الكمبيوتر",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart"
+   }
+  },
+  {
+   "id": "h041",
+   "category": "holdout_other_open_chrome",
+   "message": "abre chrome por favor",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "chrome"
+    }
+   }
+  },
+  {
+   "id": "h042",
+   "category": "holdout_other_close_notepad",
+   "message": "cierra el bloc de notas",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.close",
+    "tool": "app.close"
+   }
+  },
+  {
+   "id": "h043",
+   "category": "holdout_other_restart",
+   "message": "reinicia mi ordenador",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart"
+   }
+  },
+  {
+   "id": "h044",
+   "category": "holdout_other_lock",
+   "message": "bloquea mi pantalla",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.lock",
+    "tool": "system.lock"
+   }
+  },
+  {
+   "id": "h045",
+   "category": "holdout_other_open_chrome",
+   "message": "ouvre chrome s'il te plait",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "chrome"
+    }
+   }
+  },
+  {
+   "id": "h046",
+   "category": "holdout_other_restart",
+   "message": "redémarre mon ordinateur",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart"
+   }
+  },
+  {
+   "id": "h047",
+   "category": "holdout_other_open_notepad",
+   "message": "नोटपैड खोलो",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "application.launch",
+    "tool": "app.open",
+    "entities": {
+     "application_name": "notepad"
+    }
+   }
+  },
+  {
+   "id": "h048",
+   "category": "holdout_other_restart",
+   "message": "मेरा कंप्यूटर रीस्टार्ट करो",
+   "context": {},
+   "expect": {
+    "outcome": "SUPPORTED",
+    "intent": "device.power.restart",
+    "tool": "system.restart"
+   }
+  }
+ ]
+}

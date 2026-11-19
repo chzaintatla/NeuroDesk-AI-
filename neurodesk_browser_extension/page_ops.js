@@ -300,6 +300,8 @@ export async function media(action, value) {
   const video = document.querySelector('video');
   if (!player && !video) return { ok: false, code: 'no_media', error: 'There is no video or audio on this page.' };
   const yt = player && typeof player.getPlayerState === 'function';
+  const adShowing = () => !!document.querySelector('.ad-showing, .ytp-ad-player-overlay, .ytp-ad-text');
+  const skipButton = () => document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button');
   const state = () => {
     const v = document.querySelector('video');
     const data = yt && player.getVideoData ? player.getVideoData() : {};
@@ -309,8 +311,15 @@ export async function media(action, value) {
       muted: yt ? player.isMuted() : !!(v && v.muted),
       time: v ? Math.round(v.currentTime) : null, duration: v && isFinite(v.duration) ? Math.round(v.duration) : null,
       title: data.title || document.title.replace(/ - YouTube$/, ''), channel: data.author || '',
+      speed: v ? v.playbackRate : (yt && player.getPlaybackRate ? player.getPlaybackRate() : 1),
+      fullscreen: !!document.fullscreenElement,
+      theatre: !!document.querySelector('ytd-watch-flexy[theater], ytd-watch-flexy[theater-requested_]'),
+      captions: !![...document.querySelectorAll('.ytp-subtitles-button')].find((b) => b.getAttribute('aria-pressed') === 'true'),
+      ad: yt && adShowing(), can_skip_ad: yt && !!skipButton(),
+      site: location.hostname.replace(/^www\./, ''),
     };
   };
+  if (action === 'toggle') action = state().playing ? 'pause' : 'play';
   try {
     if (action === 'play' || action === 'resume') { if (yt) player.playVideo(); else await video.play(); }
     else if (action === 'pause') { if (yt) player.pauseVideo(); else video.pause(); }
@@ -328,6 +337,62 @@ export async function media(action, value) {
       if (yt) player.seekTo(s, true); else video.currentTime = s;
     } else if (action === 'next') {
       if (yt && player.nextVideo) player.nextVideo(); else return { ok: false, code: 'unsupported', error: 'This player has no next video.' };
+    } else if (action === 'seek_forward' || action === 'seek_back') {
+      const by = (Number(value) || 10) * (action === 'seek_forward' ? 1 : -1);
+      const now = video ? video.currentTime : player.getCurrentTime();
+      const to = Math.max(0, now + by);
+      if (yt) player.seekTo(to, true); else video.currentTime = to;
+    } else if (action === 'speed') {
+      const rate = Math.max(0.25, Math.min(2, Number(value) || 1));
+      if (yt && player.setPlaybackRate) player.setPlaybackRate(rate);
+      if (video) video.playbackRate = rate;
+    } else if (action === 'quality') {
+      // YouTube: Settings (gear) > Quality > the wanted line. value: "1080", "720p", "auto" or "highest".
+      if (!yt) return { ok: false, code: 'unsupported', error: 'Changing quality is only for YouTube.' };
+      const want = String(value || 'auto').toLowerCase();
+      const gear = document.querySelector('.ytp-settings-button');
+      if (!gear) return { ok: false, code: 'no_button', error: 'The player settings button is not on the page.' };
+      const menuOpen = () => !!document.querySelector('.ytp-settings-menu:not([style*="display: none"]) .ytp-panel');
+      if (!menuOpen()) gear.click();
+      await sleep(400);
+      const items = () => [...document.querySelectorAll('.ytp-panel-menu .ytp-menuitem')];
+      const q = items().find((i) => /quality/i.test(i.innerText));
+      if (!q) { if (menuOpen()) gear.click(); return { ok: false, code: 'no_button', error: 'This video has no quality menu (it may be an ad or live stream).' }; }
+      q.click();
+      await sleep(400);
+      const options = items().map((i) => ({ el: i, label: i.innerText.replace(/\s+/g, ' ').trim() })).filter((o) => /\d+p|auto/i.test(o.label));
+      const num = (o) => parseInt((o.label.match(/(\d+)p/) || [])[1] || '0', 10);
+      let pick;
+      if (want === 'auto') pick = options.find((o) => /^auto/i.test(o.label));
+      else if (want === 'highest' || want === 'best') pick = options.filter((o) => num(o)).sort((a, b) => num(b) - num(a))[0];
+      else if (want === 'lowest') pick = options.filter((o) => num(o)).sort((a, b) => num(a) - num(b))[0];
+      else { const n = parseInt(want, 10); pick = options.find((o) => num(o) === n); }
+      const available = options.map((o) => o.label.replace(/\s*\(.*\)|\s*(HD|4K|8K)\b.*$/i, '').trim());
+      if (!pick) { gear.click(); return { ok: false, code: 'not_available', error: 'That quality is not offered for this video. Available: ' + available.join(', ') + '.', available }; }
+      pick.el.click();
+      await sleep(700);
+      if (menuOpen()) gear.click();
+      return { ok: true, action, verified: true, chosen: pick.label, available, state: state() };
+    } else if (action === 'previous') {
+      if (yt && player.previousVideo) player.previousVideo(); else return { ok: false, code: 'unsupported', error: 'This player has no previous video.' };
+    } else if (action === 'skip_ad') {
+      if (!yt) return { ok: false, code: 'unsupported', error: 'Skipping ads is only for YouTube.' };
+      const b = skipButton();
+      if (!b) return { ok: true, action, verified: true, skipped: false, state: state(), message: adShowing() ? 'The ad cannot be skipped yet (YouTube shows Skip after a few seconds).' : 'There is no ad playing.' };
+      b.click();
+      await sleep(900);
+      return { ok: true, action, verified: !skipButton(), skipped: true, state: state() };
+    } else if (action === 'like' || action === 'subscribe') {
+      if (!yt) return { ok: false, code: 'unsupported', error: action + ' is only for YouTube.' };
+      const b = action === 'like'
+        ? document.querySelector('like-button-view-model button, #segmented-like-button button, ytd-toggle-button-renderer#like-button button')
+        : document.querySelector('#subscribe-button button, ytd-subscribe-button-renderer button, yt-subscribe-button-view-model button');
+      if (!b) return { ok: false, code: 'no_button', error: 'The ' + action + ' button is not on the page (you may not be signed in to YouTube).' };
+      const mark = () => b.getAttribute('aria-pressed') || (/subscribed/i.test(b.innerText) ? 'true' : 'false');
+      const before = mark();
+      b.click();
+      await sleep(900);
+      return { ok: true, action, verified: before !== mark(), state: state(), note: before === mark() ? 'The page did not show a change. YouTube may need you to sign in.' : undefined };
     } else if (action !== 'state') {
       return { ok: false, code: 'bad_args', error: 'Unknown media action.' };
     }
@@ -336,7 +401,7 @@ export async function media(action, value) {
   }
   await sleep(action === 'state' ? 0 : 900);
   const s = state();
-  const expect = { play: s.playing, resume: s.playing, pause: !s.playing, mute: s.muted, unmute: !s.muted }[action];
+  const expect = { play: s.playing, resume: s.playing, pause: !s.playing, mute: s.muted, unmute: !s.muted, speed: Math.abs(s.speed - Math.max(0.25, Math.min(2, Number(value) || 1))) < 0.01 }[action];
   return { ok: true, action, verified: expect === undefined ? true : !!expect, state: s };
 }
 

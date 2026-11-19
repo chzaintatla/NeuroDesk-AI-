@@ -2,72 +2,101 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'animations.dart';
 
-/// App colours. The neutral ones follow the chosen theme (light / dark / system): [dark] is set by
-/// the app before it rebuilds (see main.dart), so every screen reads the right colour.
-/// Same palette as the mobile app (purple brand, indigo-tinted dark mode).
+/// NeuroDesk AI design system tokens (see design/neurodesk-design-system.html).
+/// The neutral colours follow the chosen theme (light / dark / system): [dark] is set by the app
+/// before it rebuilds (see main.dart), so every screen reads the right colour.
+/// Purple = primary actions, AI elements, active navigation. Cyan = live agent activity only.
 class AppTheme {
   static bool dark = false;
 
-  static const Color primaryBlue = Color(0xFF6D4AFF); // the brand purple (name kept: it is used across the app)
-  static const Color brandEnd = Color(0xFF9B5CFF);
-  static const Color successGreen = Color(0xFF1EC971);
-  static const Color warningYellow = Color(0xFFFBBF24);
+  // ── Brand ──
+  static const Color primaryBlue = Color(0xFF7C5CFC); // primary accent (name kept: it is used across the app)
+  static const Color brandEnd = Color(0xFF8B6DFF);
+  static const Color cyanAccent = Color(0xFF36C5F0);
+  // ── Status ──
+  static const Color successGreen = Color(0xFF22C55E);
+  static const Color warningYellow = Color(0xFFF59E0B);
   static const Color errorRed = Color(0xFFEF4444);
+  static const Color infoBlue = Color(0xFF38BDF8);
+  /// Kept for existing callers; the design system avoids gradients, so both ends are close.
   static const LinearGradient brandGradient = LinearGradient(colors: [primaryBlue, brandEnd], begin: Alignment.centerLeft, end: Alignment.centerRight);
 
-  static Color get secondaryBlue => dark ? const Color(0xFF2A2468) : const Color(0xFFEDE9FE);
-  static Color get backgroundWhite => dark ? const Color(0xFF17153B) : const Color(0xFFFFFFFF);
+  // ── Radius ──
+  static const double rSm = 10, rMd = 12, rLg = 16;
+
+  // ── Neutrals (theme-aware) ──
+  /// Soft accent fill: selected nav item, AI chips.
+  static Color get secondaryBlue => dark ? const Color(0xFF2A2350) : const Color(0xFFEFEAFF);
+  /// Panels, sidebar, cards.
+  static Color get backgroundWhite => dark ? const Color(0xFF171E2D) : const Color(0xFFFFFFFF);
   /// The content area behind the cards.
-  static Color get canvas => dark ? const Color(0xFF0B0A22) : const Color(0xFFF8FAFC);
-  static Color get fill => dark ? const Color(0xFF211F4A) : const Color(0xFFF1F5F9);
-  static Color get textDark => dark ? const Color(0xFFF4F4FF) : const Color(0xFF111827);
-  static Color get textLight => dark ? const Color(0xFFA3A7C8) : const Color(0xFF6B7280);
-  static Color get borderGrey => dark ? const Color(0xFF2E2B5C) : const Color(0xFFE2E8F0);
-  /// Links and accents on dark backgrounds need a lighter purple to stay readable.
-  static Color get accent => dark ? const Color(0xFFB9A6FF) : primaryBlue;
+  static Color get canvas => dark ? const Color(0xFF101522) : const Color(0xFFF7F8FC);
+  /// Inputs, hover, secondary surface.
+  static Color get fill => dark ? const Color(0xFF202A3A) : const Color(0xFFEEF1F7);
+  static Color get textDark => dark ? const Color(0xFFE8EBF3) : const Color(0xFF171B2C);
+  static Color get textLight => dark ? const Color(0xFF8E97AA) : const Color(0xFF737B8C);
+  static Color get borderGrey => dark ? const Color(0xFF263044) : const Color(0xFFE1E5EE);
+  /// Purple for text/icons; lifted on dark surfaces to keep contrast.
+  static Color get accent => dark ? const Color(0xFF8B6DFF) : primaryBlue;
+  /// Cyan for live activity text/icons.
+  static Color get cyan => dark ? cyanAccent : const Color(0xFF0EA5C9);
+  static Color get cyanSoft => dark ? const Color(0xFF12313D) : const Color(0xFFE3F6FC);
+  static List<BoxShadow> get shadow => dark
+      ? const [BoxShadow(color: Color(0x4D000000), blurRadius: 2, offset: Offset(0, 1)), BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, 8))]
+      : const [BoxShadow(color: Color(0x0F101522), blurRadius: 2, offset: Offset(0, 1)), BoxShadow(color: Color(0x0F101522), blurRadius: 16, offset: Offset(0, 4))];
 
   static ThemeData get lightTheme => _build(Brightness.light);
   static ThemeData get darkTheme => _build(Brightness.dark);
 
   static ThemeData _build(Brightness b) {
     final isDark = b == Brightness.dark;
-    final bg = isDark ? const Color(0xFF0B0A22) : const Color(0xFFF8FAFC);
-    final surface = isDark ? const Color(0xFF17153B) : Colors.white;
-    final text = isDark ? const Color(0xFFF4F4FF) : const Color(0xFF111827);
-    final subtle = isDark ? const Color(0xFFA3A7C8) : const Color(0xFF6B7280);
-    final line = isDark ? const Color(0xFF2E2B5C) : const Color(0xFFE2E8F0);
-    final lightAccent = isDark ? const Color(0xFFB9A6FF) : primaryBlue;
+    final bg = isDark ? const Color(0xFF101522) : const Color(0xFFF7F8FC);
+    final surface = isDark ? const Color(0xFF171E2D) : Colors.white;
+    final surface2 = isDark ? const Color(0xFF202A3A) : const Color(0xFFEEF1F7);
+    final text = isDark ? const Color(0xFFE8EBF3) : const Color(0xFF171B2C);
+    final subtle = isDark ? const Color(0xFF8E97AA) : const Color(0xFF737B8C);
+    final line = isDark ? const Color(0xFF263044) : const Color(0xFFE1E5EE);
+    final acc = isDark ? const Color(0xFF8B6DFF) : primaryBlue;
+    final inverse = isDark ? const Color(0xFF2A3548) : const Color(0xFF171B2C);
     final scheme = ColorScheme(
       brightness: b,
-      primary: primaryBlue,
+      primary: acc,
       onPrimary: Colors.white,
-      secondary: const Color(0xFF8B5CF6),
+      secondary: isDark ? cyanAccent : const Color(0xFF0EA5C9),
       onSecondary: Colors.white,
       error: errorRed,
       onError: Colors.white,
       surface: surface,
       onSurface: text,
+      surfaceContainerHighest: surface2,
+      outline: line,
+      outlineVariant: line,
     );
     RoundedRectangleBorder round(double r) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
-    OutlineInputBorder field(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: w));
+    OutlineInputBorder field(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(rSm), borderSide: BorderSide(color: c, width: w));
+    const btnPad = EdgeInsets.symmetric(vertical: 14, horizontal: 18);
+    const btnText = TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500);
     return ThemeData(
       brightness: b,
-      primaryColor: primaryBlue,
+      primaryColor: acc,
       scaffoldBackgroundColor: bg,
       canvasColor: bg,
       pageTransitionsTheme: kNeuroPageTransitions,
       colorScheme: scheme,
       dividerColor: line,
-      iconTheme: IconThemeData(color: text),
+      dividerTheme: DividerThemeData(color: line, thickness: 1, space: 1),
+      iconTheme: IconThemeData(color: text, size: 20),
       textTheme: GoogleFonts.interTextTheme(
         TextTheme(
-          displayLarge: TextStyle(color: text, fontWeight: FontWeight.w800),
-          displayMedium: TextStyle(color: text, fontWeight: FontWeight.w800),
-          titleLarge: TextStyle(color: text, fontWeight: FontWeight.w600),
-          titleMedium: TextStyle(color: text),
-          bodyLarge: TextStyle(color: text),
-          bodyMedium: TextStyle(color: text),
-          bodySmall: TextStyle(color: subtle),
+          displayLarge: TextStyle(color: text, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+          displayMedium: TextStyle(color: text, fontWeight: FontWeight.w700, letterSpacing: -0.5),
+          headlineSmall: TextStyle(color: text, fontWeight: FontWeight.w600, fontSize: 24),
+          titleLarge: TextStyle(color: text, fontWeight: FontWeight.w600, fontSize: 18),
+          titleMedium: TextStyle(color: text, fontWeight: FontWeight.w600, fontSize: 15),
+          bodyLarge: TextStyle(color: text, fontSize: 14),
+          bodyMedium: TextStyle(color: text, fontSize: 14),
+          bodySmall: TextStyle(color: subtle, fontSize: 12),
+          labelSmall: TextStyle(color: subtle, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.8),
         ),
       ),
       appBarTheme: AppBarTheme(
@@ -76,88 +105,97 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleTextStyle: TextStyle(color: text, fontSize: 18, fontWeight: FontWeight.w700),
+        titleTextStyle: TextStyle(color: text, fontSize: 16, fontWeight: FontWeight.w600),
       ),
-      dialogTheme: DialogThemeData(backgroundColor: surface, surfaceTintColor: Colors.transparent, shape: round(24)),
+      dialogTheme: DialogThemeData(backgroundColor: surface, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(rLg), side: BorderSide(color: line))),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(rLg))),
       ),
-      cardTheme: CardThemeData(color: surface, surfaceTintColor: Colors.transparent, elevation: 0, shape: round(18)),
-      popupMenuTheme: PopupMenuThemeData(color: surface, surfaceTintColor: Colors.transparent, shape: round(14)),
-      listTileTheme: ListTileThemeData(iconColor: subtle, textColor: text),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(color: primaryBlue),
+      cardTheme: CardThemeData(color: surface, surfaceTintColor: Colors.transparent, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(rLg), side: BorderSide(color: line))),
+      popupMenuTheme: PopupMenuThemeData(color: surface, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(rMd), side: BorderSide(color: line))),
+      menuTheme: MenuThemeData(style: MenuStyle(backgroundColor: WidgetStatePropertyAll(surface), surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent))),
+      listTileTheme: ListTileThemeData(iconColor: subtle, textColor: text, shape: round(rSm)),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: acc, linearTrackColor: surface2, circularTrackColor: Colors.transparent),
       tooltipTheme: TooltipThemeData(
-        decoration: BoxDecoration(color: isDark ? const Color(0xFF2A2760) : const Color(0xFF111827), borderRadius: BorderRadius.circular(8)),
+        decoration: BoxDecoration(color: inverse, borderRadius: BorderRadius.circular(6)),
         textStyle: const TextStyle(color: Colors.white, fontSize: 12),
         waitDuration: const Duration(milliseconds: 400),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? const Color(0xFF2A2760) : const Color(0xFF111827),
-        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
-        shape: round(14),
+        backgroundColor: inverse,
+        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13.5),
+        shape: round(rMd),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : const Color(0xFF9CA3AF)),
-        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? primaryBlue : line),
-        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+        thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : subtle),
+        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? acc : surface2),
+        trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.transparent : line),
       ),
       checkboxTheme: CheckboxThemeData(
         shape: round(5),
         side: BorderSide(color: line, width: 1.5),
-        fillColor: WidgetStateProperty.resolveWith<Color>((s) => s.contains(WidgetState.selected) ? primaryBlue : Colors.transparent),
+        fillColor: WidgetStateProperty.resolveWith<Color>((s) => s.contains(WidgetState.selected) ? acc : Colors.transparent),
       ),
+      radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? acc : subtle)),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryBlue,
+          backgroundColor: acc,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: primaryBlue.withValues(alpha: 0.4),
+          disabledBackgroundColor: acc.withValues(alpha: 0.4),
           disabledForegroundColor: Colors.white70,
-          shape: round(14),
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+          shape: round(rSm),
+          padding: btnPad,
+          textStyle: btnText,
           elevation: 0,
         ),
       ),
-      filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: primaryBlue, shape: round(14), padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24))),
+      filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: acc, foregroundColor: Colors.white, shape: round(rSm), padding: btnPad, textStyle: btnText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: isDark ? const Color(0xFFD7CCFF) : primaryBlue,
-          side: BorderSide(color: isDark ? const Color(0xFF4A44A0) : primaryBlue.withValues(alpha: 0.5)),
-          shape: round(14),
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 22),
+          foregroundColor: text,
+          backgroundColor: surface,
+          side: BorderSide(color: line),
+          shape: round(rSm),
+          padding: btnPad,
+          textStyle: btnText,
         ),
       ),
-      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: lightAccent, shape: round(12))),
+      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: acc, shape: round(rSm), textStyle: btnText)),
+      iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(shape: round(rSm))),
       chipTheme: ChipThemeData(
-        backgroundColor: (isDark ? const Color(0xFF1C1745) : Colors.white).withValues(alpha: 0.85),
-        selectedColor: primaryBlue,
-        side: WidgetStateBorderSide.resolveWith((s) => s.contains(WidgetState.selected) ? BorderSide.none : BorderSide(color: isDark ? const Color(0xFF2E2B5C) : const Color(0xFFE0E7FF))),
-        shape: round(14),
-        labelStyle: TextStyle(color: isDark ? const Color(0xFFD1D5F0) : const Color(0xFF4B5563), fontWeight: FontWeight.w600, fontSize: 13),
-        secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+        backgroundColor: surface,
+        selectedColor: acc,
+        side: WidgetStateBorderSide.resolveWith((s) => s.contains(WidgetState.selected) ? BorderSide.none : BorderSide(color: line)),
+        shape: round(8),
+        labelStyle: TextStyle(color: text, fontWeight: FontWeight.w500, fontSize: 12.5),
+        secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5),
         checkmarkColor: Colors.white,
         showCheckmark: false,
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? primaryBlue : surface),
+          backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? acc : surface),
           foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : subtle),
           side: WidgetStatePropertyAll(BorderSide(color: line)),
+          shape: WidgetStatePropertyAll(round(rSm)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? const Color(0xFF1A1842) : Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        fillColor: surface,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: field(line),
         enabledBorder: field(line),
-        focusedBorder: field(primaryBlue, 2),
-        prefixIconColor: lightAccent,
+        focusedBorder: field(acc, 1.5),
+        errorBorder: field(errorRed),
+        prefixIconColor: subtle,
         suffixIconColor: subtle,
-        hintStyle: TextStyle(color: isDark ? const Color(0xFF7C7FA8) : const Color(0xFF9CA3AF)),
+        hintStyle: TextStyle(color: subtle),
       ),
+      scrollbarTheme: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(line), radius: const Radius.circular(8)),
     );
   }
 }
