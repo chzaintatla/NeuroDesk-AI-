@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 STALE_AFTER = timedelta(hours=24)
 AUTO_REFRESH = True  # find the app list when a PC connects and it is missing / stale (tests of other features turn it off)
 WINDOW_ACTIONS = ("focus", "minimize", "maximize", "restore", "close")
-_ACTION = {"installed": "list", "running": "list", "launch": "open", "open_with": "open", "window": "focus"}
+_ACTION = {"installed": "list", "running": "list", "launch": "open", "open_with": "open", "window": "focus", "outlook_mail": "read"}
 _PENDING = ("pending", "waiting_for_device", "dispatched", "running", "awaiting_permission", "queued")
 
 

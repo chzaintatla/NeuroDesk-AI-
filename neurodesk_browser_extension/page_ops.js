@@ -180,6 +180,14 @@ export function googleResults(maxItems) {
   return { ok: true, url: location.href, results: out };
 }
 
+// YouTube lazy-loads its <img>, so the tag is often empty; the picture address follows from the video id.
+function ytThumb(href) {
+  try {
+    const id = new URL(href).searchParams.get('v');
+    return id ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : '';
+  } catch (_) { return ''; }
+}
+
 export function youtubeResults(maxItems) {
   const max = Math.min(Number(maxItems) || 10, 30);
   const out = [];
@@ -191,7 +199,7 @@ export function youtubeResults(maxItems) {
     const img = r.querySelector('img');
     const meta = [...r.querySelectorAll('#metadata-line span, .inline-metadata-item')].map((s) => s.innerText.trim()).filter(Boolean);
     out.push({ title: (a.getAttribute('title') || a.innerText).trim(), url: a.href, channel: channel ? channel.innerText.trim() : '',
-      duration: duration ? duration.innerText.trim() : '', thumbnail: img && img.src && img.src.startsWith('http') ? img.src : '', meta: meta.slice(0, 2) });
+      duration: duration ? duration.innerText.trim() : '', thumbnail: ytThumb(a.href) || (img && img.src && img.src.startsWith('http') ? img.src : ''), meta: meta.slice(0, 2) });
     if (out.length >= max) break;
   }
   return { ok: true, url: location.href, results: out };

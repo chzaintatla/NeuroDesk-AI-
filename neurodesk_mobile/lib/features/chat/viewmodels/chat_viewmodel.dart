@@ -14,6 +14,14 @@ import 'package:path_provider/path_provider.dart';
 /// saved message's meta, and are shown instead of the plain text. Null for any other message.
 String? mediaTaskOutput(Map<String, dynamic> message) {
   final meta = (message['meta'] as Map?) ?? const {};
+  // search results with pictures (YouTube, shops...): cards the user taps to open or play one
+  if (meta['kind'] == 'browser_results' && meta['items'] is List && (meta['items'] as List).isNotEmpty) {
+    final items = (meta['items'] as List).take(12).map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return {for (final k in ['n', 'title', 'channel', 'duration', 'thumbnail', 'image', 'domain', 'price', 'url']) k: m[k]};
+    }).toList();
+    return '__results:${jsonEncode({'engine': meta['engine'], 'query': meta['query'], 'items': items})}\n${(message['content'] as String?) ?? ''}';
+  }
   if (meta['kind'] != 'browser_media' || meta['state'] is! Map) return null;
   return '__media:${jsonEncode({'state': meta['state'], 'actions': meta['actions'] ?? const []})}\n${(message['content'] as String?) ?? ''}';
 }
@@ -188,6 +196,17 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
           isTask: true,
           taskStatus: 'Clarify',
           taskOutput: '__clarify:${jsonEncode({'commandId': m['command_id'], 'options': options, 'intent': 'saved'})}',
+        ));
+      } else if (identical(m, msgs.last) && ((m['meta'] as Map?)?['kind'] == 'form_question')) {
+        // a form field waiting for an answer: its options as buttons (several can be ticked for a checkbox group)
+        final meta = Map<String, dynamic>.from(m['meta'] as Map);
+        out.add(ChatMessage(
+          text: content,
+          isUser: false,
+          timestamp: when,
+          isTask: true,
+          taskStatus: 'Clarify',
+          taskOutput: '__formq:${jsonEncode({'options': ((meta['options'] as List?) ?? const []).map((e) => e.toString()).toList(), 'multi': meta['multi'] == true})}',
         ));
       } else {
         out.add(ChatMessage(text: content, isUser: false, timestamp: when));

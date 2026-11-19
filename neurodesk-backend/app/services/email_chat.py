@@ -43,6 +43,7 @@ CONFIRM = re.compile(r"^\s*(?:yes[,.!]?\s*)?(?:send(?:\s+it)?|go\s+ahead(?:\s+an
 SWITCH = re.compile(r"\b(?:switch|change|use\s+(?:a\s+)?(?:different|another|other))\b.*\b(?:account|gmail|e-?mail)\b", re.I)
 _DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 _FROM = re.compile(r"\bfrom\s+([\w.@+-]+)", re.I)
+OUTLOOK = re.compile(r"\b(?:outlook|hotmail)\b", re.I)
 CHOICE = "email_account_choice"
 
 
@@ -86,12 +87,65 @@ def _oauth_account(db: Session, user: User) -> Optional[EmailAccount]:
     return db.query(EmailAccount).filter(EmailAccount.user_id == user.id).order_by(EmailAccount.connected_at.desc()).first()
 
 
-def _day_of(text: str) -> tuple:
+_NAME_STOP_RE = r"(?:on|today|yesterday|in|about|received|sent|and|please|dated|of|for|at|since|last|this|email|emails|mail|mails|inbox|gmail)"
+# "from ali", "from Ali Khan", "from \"Ali Khan\"", "from ali@x.com": up to three words, stopping at date/filler words
+_FROM_NAME = re.compile(r"\bfrom\s+(\"[^\"]{2,40}\"|[\w.@+-]+(?:\s+(?!" + _NAME_STOP_RE + r"\b)[A-Za-z][\w.-]*){0,2})", re.I)
+_MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def natural_day(text: str, tz_minutes: int = 0, now: Optional[datetime] = None) -> Optional[str]:
+    """A date written in words ("13 November", "november 13th", "13/11", "2 days ago", "last friday") as YYYY-MM-DD,
+    in the user's own day (tz_minutes east of UTC). None when the text names no date."""
+    from datetime import timedelta
+    today = ((now or datetime.utcnow()) + timedelta(minutes=tz_minutes)).date()
+    t = text.lower()
+    m = re.search(r"\b(\d{1,3})\s+days?\s+ago\b", t)
+    if m:
+        return (today - timedelta(days=int(m.group(1)))).isoformat()
+    if re.search(r"\bday\s+before\s+yesterday\b", t):
+        return (today - timedelta(days=2)).isoformat()
+    months = "|".join(_MONTHS)
+    m = re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({months})[a-z]*\.?(?:,?\s+(\d{{4}}))?\b", t) or None
+    if m:
+        day, mon, year = int(m.group(1)), _MONTHS[m.group(2)], m.group(3)
+    else:
+        m2 = re.search(rf"\b({months})[a-z]*\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?\b", t)
+        if m2:
+            mon, day, year = _MONTHS[m2.group(1)], int(m2.group(2)), m2.group(3)
+        else:
+            m3 = re.search(r"\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?\b", t)
+            if m3:
+                day, mon, year = int(m3.group(1)), int(m3.group(2)), m3.group(3)
+            else:
+                m4 = re.search(r"\b(?:(last|this|on)\s+)?(" + "|".join(_WEEKDAYS) + r")\b", t)
+                if m4:
+                    back = (today.weekday() - _WEEKDAYS.index(m4.group(2))) % 7
+                    return (today - timedelta(days=back or 7)).isoformat()
+                return None
+    try:
+        y = int(year) + (2000 if year and len(year) == 2 else 0) if year else today.year
+        d = datetime(y, mon, day).date()
+        if not year and d > today:
+            d = datetime(y - 1, mon, day).date()  # "13 December" in November means last year's
+        return d.isoformat()
+    except ValueError:
+        return None
+
+
+def _day_of(text: str, tz_minutes: int = 0) -> tuple:
     date = _DATE.search(text)
-    day = date.group(1) if date else ("yesterday" if re.search(r"\byesterday\b", text, re.I) else "today")
+    day = date.group(1) if date else None
+    if not day and re.search(r"\byesterday\b", text, re.I) and not re.search(r"day\s+before\s+yesterday", text, re.I):
+        day = "yesterday"
+    day = day or natural_day(text, tz_minutes) or "today"
     label_day = {"today": "today", "yesterday": "yesterday"}.get(day, f"on {day}")
-    sender = _FROM.search(text)
-    who = sender.group(1) if sender and sender.group(1).lower() not in ("gmail", "my", "the", "inbox", "yesterday", "today") else ""
+    sender = _FROM_NAME.search(text)
+    who = sender.group(1).strip() if sender else ""
+    if who and (natural_day(who, tz_minutes) or re.match(r"\d", who)):
+        who = ""  # "from 13 November" is a date, not a sender
+    if who.lower() in ("gmail", "my", "the", "inbox", "yesterday", "today", "hotmail", "outlook"):
+        who = ""
     return day, label_day, who
 
 
@@ -170,6 +224,14 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
     if answered is not None:
         return answered
 
+    if OUTLOOK.search(text) and SUMMARY.search(text) and device_id is not None:
+        # the desktop Outlook app (Outlook, Hotmail and work accounts added to it) is read on the PC by the agent
+        day, label_day, who = _day_of(text, tz_offset(db, user.id))
+        from app.services import app_inventory_service as apps
+        return await apps.dispatch(db, user, device_id, "outlook_mail", {"day": day, "sender": who, "limit": 40},
+                                   f"Read Outlook emails {label_day}" + (f" from {who}" if who else ""), conv.id,
+                                   {"kind": "outlook_mail", "day": day, "sender": who}, source)
+
     if SWITCH.search(text):
         browser_mail.clear(db, conv)
         return await _discover(db, user, device_id, conv, None, source)
@@ -209,7 +271,7 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
     elif reply:
         intent = {"kind": "reply", "target": reply.group("target"), "body": reply.group("body") or ""}
     else:
-        day, label_day, who = _day_of(text)
+        day, label_day, who = _day_of(text, tz)
         intent = {"kind": "summary", "day": day, "label_day": label_day, "sender": who, "tz": tz}
     return await _browser_intent(db, user, device_id, conv, intent, source)
 

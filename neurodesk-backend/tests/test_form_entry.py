@@ -33,8 +33,8 @@ def test_the_message_the_phone_sends_starts_a_form_or_explains_what_is_missing(c
                     json={"content": "Fill this form https://forms.example.com/apply\nName: Zain Ahmed\nEmail: zain@example.com", "device_id": device.id})
     assert r.status_code == 200
     texts = [m["content"] for m in client.get(f"/conversations/{cid}/messages", headers=auth).json()["messages"]]
-    # no browser has been chosen for this chat yet, so the form is not started and the reply says what to do
-    assert any("Choose a browser first" in t and "browser automation" in t for t in texts), texts
+    # no browser has been chosen for this chat yet, so the form waits and the browsers on the PC are looked up to ask which one
+    assert any("Which browser should I open this form in" in t for t in texts), texts
 
 
 def test_the_phones_messages_are_not_mistaken_for_a_guided_flow(client, auth):

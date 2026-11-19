@@ -142,7 +142,8 @@ def test_discovery_maps_what_was_said_and_asks_for_the_rest(chat, db):
     assert f["phone"].proposed_value_json is None  # never invented
     assert s.workflow_status == "WAITING_FOR_USER_INPUT"
     t = chat.last()["content"]
-    assert "Position" in t and "Flutter Developer, QA Engineer" in t and "Phone" not in t.split("still need")[1]
+    # required fields are asked one at a time, with their choices listed
+    assert "Position" in t and "1. Flutter Developer" in t and "2. QA Engineer" in t and "required" in t and "Phone" not in t
 
 
 def test_unknown_answers_are_not_guessed(chat):
@@ -579,8 +580,8 @@ def test_a_wrong_choice_is_asked_again_and_skip_all_stops_the_questions(chat, mo
 def test_form_asked_before_the_browser_starts_after_connecting(chat, db, monkeypatch):
     monkeypatch.setattr(fs, "ASK_OPTIONAL", False)
     chat.say(f"Fill this form {URL}")
-    assert "as soon as the browser is connected" in chat.last()["content"]
-    chat.say("browser automation")
+    # the browser question comes by itself (no need to say "browser automation"): the PC is asked for its browsers
+    assert any("Which browser should I open this form in" in (m.get("content") or "") for m in chat.messages())
     chat.pc(BROWSERS)
     chat.say("1")
     chat.say("1")

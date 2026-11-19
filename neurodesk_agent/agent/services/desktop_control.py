@@ -506,9 +506,62 @@ def app_prompt(name: str, text: str, send: bool = True) -> dict:
     return {"ok": True, "sent": bool(send), "window": w.get("title", ""), "found_input": target is not None}
 
 
+def outlook_mail(day: str = "today", sender: str = "", limit: int = 40) -> dict:
+    """The desktop Outlook inbox for one local day (today, yesterday or YYYY-MM-DD), newest first, optionally only from
+    one sender. Read through Outlook's own interface; nothing is changed or sent. Only a short preview of each body."""
+    import datetime as dt
+    try:
+        import win32com.client
+    except ImportError:
+        raise AppError("no_com", "Reading Outlook needs pywin32 with the agent.")
+    today = dt.date.today()
+    if day == "today":
+        want = today
+    elif day == "yesterday":
+        want = today - dt.timedelta(days=1)
+    else:
+        try:
+            want = dt.date.fromisoformat(day)
+        except ValueError:
+            raise AppError("bad_args", "The day must be today, yesterday or YYYY-MM-DD.")
+    try:
+        # only an Outlook that is already open: starting one here could show a first-run wizard and hang
+        app = win32com.client.GetActiveObject("Outlook.Application")
+    except Exception:
+        return {"ok": False, "code": "outlook_closed", "error": "Outlook is not open on the PC. Open it (and sign in) first, then ask again."}
+    try:
+        ns = app.GetNamespace("MAPI")
+        items = ns.GetDefaultFolder(6).Items  # 6 = Inbox
+        items.Sort("[ReceivedTime]", True)
+    except Exception as exc:
+        return {"ok": False, "code": "outlook_unavailable", "error": "Outlook (the desktop app) is not installed or not signed in: " + str(exc)[:120]}
+    who = (sender or "").strip().lower()
+    out, scanned = [], 0
+    for item in items:
+        scanned += 1
+        if scanned > 600 or len(out) >= max(1, min(int(limit), 80)):
+            break
+        try:
+            received = item.ReceivedTime
+            d = dt.date(received.year, received.month, received.day)
+            if d > want:
+                continue
+            if d < want:
+                break
+            name, addr = str(getattr(item, "SenderName", "") or ""), str(getattr(item, "SenderEmailAddress", "") or "")
+            if who and who not in name.lower() and who not in addr.lower():
+                continue
+            out.append({"n": len(out) + 1, "from": name, "subject": str(item.Subject or "")[:160],
+                        "time": f"{received.hour:02d}:{received.minute:02d}", "unread": bool(getattr(item, "UnRead", False)),
+                        "preview": re.sub(r"\s+", " ", str(item.Body or ""))[:500]})
+        except Exception:
+            continue
+    return {"ok": True, "day": want.isoformat(), "count": len(out), "emails": out, "sender": sender}
+
+
 # ---------------------------------------------------------------- one entry point for /apps/op
 
-OPS = {"app_scan", "app_click", "app_prompt", "app_keys", "window_op", "app_kill", "ide_open", "ide_file", "recent_projects", "ide_command", "ide_task", "ui_tree", "ui_act", "system_profile", "window_list", "window_snap"}
+OPS = {"outlook_mail", "app_scan", "app_click", "app_prompt", "app_keys", "window_op", "app_kill", "ide_open", "ide_file", "recent_projects", "ide_command", "ide_task", "ui_tree", "ui_act", "system_profile", "window_list", "window_snap"}
 CHANGING = {"app_click", "app_prompt", "app_keys", "window_op", "app_kill", "ide_open", "ide_file", "ide_command", "ide_task", "ui_act", "window_snap"}
 
 
@@ -542,6 +595,8 @@ def run(op: str, args: dict) -> dict:
             return ide_task(key, str(a.get("folder") or ""), str(a.get("prompt") or ""))
         if op == "ui_tree":
             return ui_tree(int(a.get("hwnd") or 0), name=str(a.get("name") or ""))
+        if op == "outlook_mail":
+            return outlook_mail(str(a.get("day") or "today"), str(a.get("sender") or ""), int(a.get("limit") or 40))
         if op == "app_scan":
             return app_scan(str(a.get("name") or ""))
         if op == "app_click":

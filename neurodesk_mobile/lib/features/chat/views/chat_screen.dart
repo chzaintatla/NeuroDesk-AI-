@@ -711,12 +711,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               _buildConfirmButtons(msg.taskOutput!)
             else if (msg.taskOutput!.startsWith('__clarify:'))
               _buildClarificationOptions(msg.taskOutput!)
+            else if (msg.taskOutput!.startsWith('__formq:'))
+              _FormQuestionChips(
+                payload: msg.taskOutput!.substring('__formq:'.length),
+                onSend: (text) => ref.read(chatViewModelProvider.notifier).sendToDesktop(text),
+              )
             else if (msg.taskOutput!.startsWith('__choices:'))
               _buildChoices(msg.taskOutput!)
             else if (msg.taskOutput!.startsWith('__permission:'))
               _buildPermissionButtons(msg.taskOutput!)
             else if (msg.taskOutput!.startsWith('__media:'))
               _buildNowPlayingCard(msg.taskOutput!)
+            else if (msg.taskOutput!.startsWith('__results:'))
+              _buildPictureResults(msg.taskOutput!)
             else if (msg.taskOutput!.contains('__link_results:'))
               _buildLinkResultsCards(msg.taskOutput!)
             else if (msg.taskOutput!.contains('__file_id:'))
@@ -775,6 +782,66 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
 
+  /// Search results as cards with a picture. Tapping one sends "play number N" (YouTube) or "open number N", the same
+  /// chat command as typing it, so it goes through the usual approval and checks.
+  Widget _buildPictureResults(String taskOutput) {
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(taskOutput.substring('__results:'.length).split('\n')[0]) as Map<String, dynamic>;
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final items = (data['items'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ?? [];
+    final youtube = data['engine'] == 'youtube';
+    final vm = ref.read(chatViewModelProvider.notifier);
+    final dark = isDark(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (var i = 0; i < items.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: (dark ? const Color(0xFF1E1B4B) : Colors.white).withValues(alpha: 0.9),
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => vm.sendToDesktop('${youtube ? 'play' : 'open'} number ${i + 1}'),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Stack(alignment: Alignment.bottomRight, children: [
+                      Image.network(
+                        '${items[i]['thumbnail'] ?? items[i]['image'] ?? ''}',
+                        width: 112, height: 63, fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(width: 112, height: 63, color: AppTheme.fill, child: Icon(youtube ? Icons.play_circle_outline_rounded : Icons.image_outlined, color: accentOf(context))),
+                      ),
+                      if ('${items[i]['duration'] ?? ''}'.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.all(3),
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(4)),
+                          child: Text('${items[i]['duration']}', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                        ),
+                    ]),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${items[i]['title'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+                      const SizedBox(height: 3),
+                      Text([items[i]['channel'], items[i]['domain'], items[i]['price']].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: AppTheme.textLight)),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
+
   /// A small player: what is playing, where it is, and buttons that send the same chat commands as typing them.
   Widget _buildNowPlayingCard(String taskOutput) {
     Map<String, dynamic> data;
@@ -798,6 +865,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       (s['muted'] == true ? Icons.volume_up_rounded : Icons.volume_off_rounded, s['muted'] == true ? 'Unmute' : 'Mute', s['muted'] == true ? 'unmute' : 'mute'),
       (s['fullscreen'] == true ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded, 'Full screen', s['fullscreen'] == true ? 'exit full screen' : 'full screen'),
       if (s['can_skip_ad'] == true) (Icons.skip_next_rounded, 'Skip ad', 'skip ad'),
+      (Icons.volume_up_outlined, 'Volume +', 'volume up'),
+      (Icons.volume_down_outlined, 'Volume -', 'volume down'),
+      (Icons.speed_rounded, '1.5x', 'speed 1.5x'),
+      (Icons.slow_motion_video_rounded, '1x', 'normal speed'),
+      (Icons.closed_caption_outlined, 'Captions', 'captions'),
+      (Icons.crop_16_9_rounded, 'Theatre', 'theatre mode'),
+      (Icons.skip_next_outlined, 'Next video', 'next video'),
     ];
     return Container(
       width: double.infinity,
@@ -1440,6 +1514,56 @@ class _WelcomeView extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// The answer buttons of a form question. One tap answers a single choice; for a checkbox group several can be ticked,
+/// then "Send". "Skip" leaves the field empty. Each answer goes to the chat as the text the form flow already understands.
+class _FormQuestionChips extends StatefulWidget {
+  const _FormQuestionChips({required this.payload, required this.onSend});
+  final String payload;
+  final void Function(String text) onSend;
+
+  @override
+  State<_FormQuestionChips> createState() => _FormQuestionChipsState();
+}
+
+class _FormQuestionChipsState extends State<_FormQuestionChips> {
+  final Set<String> _picked = {};
+  bool _sent = false;
+
+  void _send(String text) {
+    if (_sent) return;
+    setState(() => _sent = true);
+    widget.onSend(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(widget.payload) as Map<String, dynamic>;
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final options = (data['options'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+    final multi = data['multi'] == true;
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final o in options)
+        FilterChip(
+          label: Text(o),
+          selected: _picked.contains(o),
+          onSelected: _sent
+              ? null
+              : (on) {
+                  if (!multi) return _send(o);
+                  setState(() => on ? _picked.add(o) : _picked.remove(o));
+                },
+        ),
+      if (multi && options.isNotEmpty)
+        FilledButton(onPressed: _sent || _picked.isEmpty ? null : () => _send(_picked.join(', ')), child: Text(tr('Send'))),
+      ActionChip(label: Text(tr('Skip')), onPressed: _sent ? null : () => _send('skip')),
+    ]);
   }
 }
 

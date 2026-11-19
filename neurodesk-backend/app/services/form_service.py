@@ -744,6 +744,9 @@ def _missing(db, s) -> tuple:
 
 async def _next_step(db, user, s):
     need, files = _missing(db, s)
+    if need and ONE_BY_ONE:
+        await _ask_field(db, user, s, need[0], len(need), required=True)  # one field at a time, with its choices as buttons
+        return
     if need:
         await set_status(db, s, "WAITING_FOR_USER_INPUT")
         lines = ["I still need these (reply like `Label: answer`; I will not guess personal details):"]
@@ -1517,6 +1520,7 @@ async def resume_pending(db: Session, user: User, conv: Conversation, device_id:
 
 # ---------------------------------------------------------------- asking for the optional fields, one at a time
 
+ONE_BY_ONE = True  # required fields are asked one at a time too (False: one list of everything missing)
 ASK_OPTIONAL = True  # after the required ones: ask for every other field too (skip / skip all leave it empty)
 _SKIP = re.compile(r"^\s*(?:skip|pass|no\s+answer|leave\s+(?:it\s+)?(?:empty|blank)|next|-|n/?a)\s*[.!]*$", re.I)
 _SKIP_ALL = re.compile(r"^\s*(?:skip\s+all|that'?s\s+all|done|nothing\s+else|no\s+more|leave\s+the\s+rest(?:\s+empty)?|go\s+ahead)\s*[.!]*$", re.I)
@@ -1537,7 +1541,7 @@ def _optional_queue(db, s) -> list:
     return out
 
 
-async def _ask_field(db, user, s, f, left: int) -> None:
+async def _ask_field(db, user, s, f, left: int, required: bool = False) -> None:
     m = meta_of(f)
     opts = m.get("options") or []
     pj = _pj(s)
@@ -1555,8 +1559,11 @@ async def _ask_field(db, user, s, f, left: int) -> None:
         how = "Type the text to write there."
     else:
         how = "Type what to write there."
-    await _say(db, user, s, f"**{name}** (optional, {left} left)\n{how}\n\nSay `skip` to leave it empty, or `skip all` to leave the rest empty.",
-               meta={"kind": "form_question", "field": f.stable_key, "options": opts[:20]})
+    tail = "This one is required." if required else "Say `skip` to leave it empty, or `skip all` to leave the rest empty."
+    await _say(db, user, s, f"**{name}** ({'required' if required else 'optional'}, {left} left)\n{how}\n\n{tail}",
+               meta={"kind": "form_question", "field": f.stable_key, "field_type": f.field_type, "label": name,
+                     "options": (["yes", "no"] if f.field_type == "checkbox" else opts[:20]),
+                     "multi": f.field_type in ("checkbox_group", "multiselect"), "required": required})
 
 
 def _pick_options(f, text: str):
@@ -1581,6 +1588,8 @@ async def _answer_question(db, user, s, text: str):
         pj["asking"] = None
         _set_pj(db, s, pj)
         return await _next_step(db, user, s)
+    if f.required and (_SKIP_ALL.match(text) or _SKIP.match(text)):
+        return await _say(db, user, s, f"**{f.label.rstrip(' *')}** is required, so it cannot be skipped. Please answer it (or say \"cancel the form\").")
     if _SKIP_ALL.match(text):
         done += [x.stable_key for x in _optional_queue(db, s)]
     elif _SKIP.match(text):
@@ -1642,8 +1651,12 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
             except FormError as exc:
                 from app.services.email_chat import _say as say
                 if exc.code == "no_browser":  # remembered: the form starts by itself once the browser profile is connected
-                    return await say(db, user, device_id, conv, exc.message + "\n\nI will open this form as soon as the browser is connected.",
-                                     meta={"kind": "form_pending", "url": urls[0].rstrip(".,)"), "rest": rest, "done": False})
+                    await say(db, user, device_id, conv, "Which browser should I open this form in? I will find the browsers on your PC; "
+                                                         "pick one and I will open the form and fill it step by step with you.",
+                              meta={"kind": "form_pending", "url": urls[0].rstrip(".,)"), "rest": rest, "done": False})
+                    from app.services import browser_chat
+                    return await browser_chat.dispatch(db, user, device_id, conv, "discover", {}, "Find the browsers on this PC",
+                                                       {"kind": "discover", "browser": None}, source)
                 return await say(db, user, device_id, conv, exc.message)
             return db.query(Command).filter(Command.id == s.task_id).first()
         return None
