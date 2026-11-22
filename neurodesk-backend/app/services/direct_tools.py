@@ -111,6 +111,41 @@ def _claude_plan(t: str, state: dict):
     return None
 
 
+_VOLUME_SET = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:set|turn|make|put|change)\s+(?:the\s+|my\s+)?(?:pc\s+|system\s+|computer\s+|laptop\s+)?volume\s+(?:to\s+)?"
+    r"|volume\s+(?:to\s+)?)(\d{1,3})\s*%?\s*[.!]?\s*$", re.I)
+_BRIGHTNESS_SET = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:set|turn|make|put|change)\s+(?:the\s+|my\s+)?(?:screen\s+|display\s+)?brightness\s+(?:to\s+)?"
+    r"|brightness\s+(?:to\s+)?)(\d{1,3})\s*%?\s*[.!]?\s*$", re.I)
+_DARK_MODE = re.compile(
+    r"^\s*(?:please\s+)?(?:turn|switch)\s+(?:(on|off)\s+(?:the\s+)?dark\s+mode|(?:the\s+)?dark\s+mode\s+(on|off))\s*[.!]?\s*$"
+    r"|^\s*(?:please\s+)?(enable|disable)\s+dark\s+mode\s*[.!]?\s*$", re.I)
+_SETTINGS_OPEN = re.compile(
+    r"^\s*(?:please\s+)?(?:open|show)\s+(?:the\s+)?(?:windows\s+)?"
+    r"(display|sound|wi-?fi|network|bluetooth|power|notifications|storage|windows\s+update|settings)(?:\s+settings)?\s*[.!]?\s*$", re.I)
+
+
+def _settings_plan(t: str):
+    """Settings words with a fixed answer: "set volume to 40%", "brightness 70", "turn dark mode on", "open wifi settings".
+    The planner is not asked about these. Returns (label, plan) or None (volume up / down are media keys, handled elsewhere)."""
+    m = _VOLUME_SET.match(t)
+    if m:
+        return _build("sys_volume", {"level": m.group(1)})
+    m = _BRIGHTNESS_SET.match(t)
+    if m:
+        return _build("sys_brightness", {"level": m.group(1)})
+    m = _DARK_MODE.match(t)
+    if m:
+        word = (m.group(1) or m.group(2) or m.group(3) or "").lower()
+        state = {"on": "on", "enable": "on", "off": "off", "disable": "off"}.get(word, "off")
+        return _build("sys_dark_mode", {"state": state})
+    m = _SETTINGS_OPEN.match(t)
+    if m:
+        page = re.sub(r"\s+", " ", m.group(1).lower()).replace("wi-fi", "wifi")
+        return _build("sys_settings_page", {"page": page})
+    return None
+
+
 def direct_plan(text: str, state: Optional[dict] = None, user_email: str = ""):
     """(label, plan) for a fixed action; a registry call {"tool", "arguments"} when a choice may be needed
     first (which browser / profile); None for everything else (the AI planner takes it)."""
@@ -118,6 +153,10 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = ""):
     t = _norm(text)
     if not t or len(t) > 300:
         return None
+
+    settings = _settings_plan(t)
+    if settings is not None:
+        return settings
 
     # ---------------- VS Code extensions
     if _EXT_WORD.search(t) or _VSCODE.search(t) or "vscode" in t.lower():

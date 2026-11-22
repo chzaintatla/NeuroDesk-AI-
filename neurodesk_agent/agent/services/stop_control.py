@@ -35,6 +35,17 @@ def request_stop():
             pass
 
 
+def terminate_running():
+    """Ends what is running without latching Emergency Stop (the remote desktop's "Stop AI")."""
+    with _lock:
+        procs = list(_active_processes)
+    for proc in procs:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+
+
 def resume():
     global _stopped
     with _lock:

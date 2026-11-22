@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
 import 'package:neurodesk/features/files/pc_files_screen.dart';
+import 'package:neurodesk/features/remote_desktop/presentation/screens/remote_desktop_screen.dart';
 import 'package:neurodesk/features/remote_view/remote_view_screen.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -145,6 +146,15 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
   List<_ToolCard> _cards() => [
         _ToolCard('File Operations', 'Browse your PC, send files', 'files', Icons.folder_rounded, NeuroColors.files,
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const PcFilesScreen())), badge: 'Browse'),
+        _ToolCard('Remote Desktop', 'See and control your whole PC', 'screen', Icons.screen_share_rounded, NeuroColors.screen, (c) async {
+          final id = (await SharedPreferences.getInstance()).getInt('paired_device_id');
+          if (!c.mounted) return;
+          if (id == null) {
+            showStatusSnackBar(c, 'Pair a PC first (scan its QR code).', kind: StatusKind.failed);
+            return;
+          }
+          await Navigator.of(c).push(MaterialPageRoute(builder: (_) => RemoteDesktopScreen(deviceId: id)));
+        }, badge: 'Live'),
         _ToolCard('Remote View', 'See and use your PC browser', 'screen', Icons.cast_connected_rounded, NeuroColors.screen, (c) async {
           final id = (await SharedPreferences.getInstance()).getInt('paired_device_id');
           if (!c.mounted) return;

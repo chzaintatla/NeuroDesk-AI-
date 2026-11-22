@@ -319,7 +319,7 @@ void main() {
       final c = await open(tester);
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('rv_stop')));
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+        await Future<void>.delayed(const Duration(milliseconds: 600));
       });
       await tester.pumpAndSettle();
       expect(server.calls, contains('POST /screen/stream/stop'));

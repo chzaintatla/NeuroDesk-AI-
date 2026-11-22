@@ -81,6 +81,9 @@ async def start_stream(req: StreamStartReq, user: User = Depends(get_current_use
     device = db.query(Device).filter(Device.id == req.device_id, Device.user_id == user.id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
+    from app.services import remote_session_service
+    if remote_session_service.for_device(device.id) is not None:
+        raise HTTPException(status_code=409, detail={"code": "busy", "message": "Remote Desktop of this PC is open. End it first."})
     try:
         session = signaling_service.start_session(db, user.id, device.id, req.target_window, device_online=manager.has_desktop(device.id))
     except signaling_service.RemoteViewError as exc:

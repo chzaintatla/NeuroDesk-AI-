@@ -62,6 +62,11 @@ _state = StreamState()
 _lock = threading.RLock()
 
 
+def _desktop_session_open() -> bool:
+    from agent.remote import remote_server
+    return remote_server.busy()
+
+
 # ---------------------------------------------------------------- windows
 
 def _exe_name(hwnd: int) -> str:
@@ -275,6 +280,8 @@ def inject_input(hwnd: Optional[int], action: str, x_norm: float = 0.5, y_norm: 
         return {"ok": False, "code": "unsupported", "error": "Not supported on this platform."}
     if stop_control.is_stopped():
         return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    if _desktop_session_open():  # above all it must never be able to answer that session's approval question
+        return {"ok": False, "code": "busy", "error": "A remote desktop session is open on this PC."}
     with _lock:
         _end_if_idle()
         if not _state.active or not _state.hwnd:
@@ -316,7 +323,7 @@ def inject_input(hwnd: Optional[int], action: str, x_norm: float = 0.5, y_norm: 
         if k not in NAMED_KEYS and not (k.startswith("ctrl+") and len(k) == 6 and k[-1].isalpha()):
             return {"ok": False, "code": "bad_args", "error": "Unknown key."}
         from agent.services import desktop_control as dc
-        dc.send_keys(k)
+        dc.press_keys(k)  # the user's own key: it never waits for the AI's control lock
         return {"ok": True, "action": "key", "key": k}
     else:
         return {"ok": False, "code": "bad_args", "error": f"Unknown action: {action}"}
@@ -330,6 +337,8 @@ def start_stream_session(session_id: str, hwnd: Optional[int] = None, target_nam
         return {"ok": False, "code": "unsupported", "error": "Not supported on this platform."}
     if stop_control.is_stopped():
         return {"ok": False, "code": "stopped", "error": "Emergency Stop is on."}
+    if _desktop_session_open():
+        return {"ok": False, "code": "busy", "error": "A remote desktop session is open on this PC. End it first."}
     if target_name != "browser":
         return {"ok": False, "code": "unsupported", "error": "Only a browser window can be shared for now."}
     with _lock:

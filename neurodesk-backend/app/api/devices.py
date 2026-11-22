@@ -7,7 +7,7 @@ from app.database.models import User, Device, SystemInventory, InstalledApplicat
 from app.schemas.device_schema import DeviceCreate, DeviceUpdate, DeviceOut
 from app.schemas.system_inventory_schema import SystemInventoryIn, SystemInventoryOut
 from app.security import permission_service
-from app.services import device_state_service, presence_service
+from app.services import device_state_service, presence_service, remote_session_service
 from app.services.dispatch_service import finish_in_conversation, stop_device
 from app.services.event_service import emit_event
 from app.websocket.manager import manager
@@ -56,10 +56,11 @@ def update_device_status(id: int, device_update: DeviceUpdate, db: Session = Dep
     return device
 
 @router.delete("/{id}")
-def delete_device(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def delete_device(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     device = db.query(Device).filter(Device.id == id, Device.user_id == current_user.id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
+    await remote_session_service.end_for_device(id, "revoked", "This PC was removed from the account.")
     db.delete(device)
     db.commit()
     return {"message": "Device deleted"}
@@ -215,6 +216,7 @@ async def revoke_device(id: int, db: Session = Depends(get_db), current_user: Us
     device.revoked_at = datetime.utcnow()
     device.status = "revoked"
     db.commit()
+    await remote_session_service.end_for_device(id, "revoked", "This PC's pairing was revoked.")
     cancelled = await stop_device(db, id)
     await manager.close_kind(id, "desktop", "unknown")
     permission_service.log_audit(db, current_user.id, "device_revoked", result="allowed", device_id=id, detail=f"cancelled_commands={cancelled}")

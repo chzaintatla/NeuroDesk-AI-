@@ -465,6 +465,16 @@ def _sys(action_id: str):
     return lambda args, ctx: q._ACTIONS[action_id][4]({})
 
 
+def _settings(action_id: str):
+    """A Windows-settings action with the caller's values (checked by the action's builder)."""
+    def run(args, ctx):
+        try:
+            return q._ACTIONS[action_id][4](dict(args or {}))
+        except ValueError as e:
+            raise ToolError("INVALID_ARGUMENTS", str(e))
+    return run
+
+
 # ------------------------------------------------------------------ the registry
 
 # ------------------------------------------------------------------ browser session (the NeuroDesk extension in the chat's profile)
@@ -935,6 +945,10 @@ _T = [
     Tool("system.restart", "Restart the PC.", {}, "critical", _sys("sys_restart")),
     Tool("system.shutdown", "Shut down the PC.", {}, "critical", _sys("sys_shutdown")),
     Tool("system.cancel_shutdown", "Cancel a pending shutdown or restart.", {}, "safe", _sys("sys_cancel")),
+    Tool("system.set_volume", "Set the PC's volume to a level from 0 to 100.", {"level": "*number 0-100"}, "safe", _settings("sys_volume")),
+    Tool("system.set_brightness", "Set the laptop screen brightness from 0 to 100.", {"level": "*number 0-100"}, "safe", _settings("sys_brightness")),
+    Tool("system.dark_mode", "Turn Windows dark mode on or off.", {"state": "*on|off"}, "safe", _settings("sys_dark_mode")),
+    Tool("system.open_settings", "Open a Windows Settings page: display, sound, wifi, bluetooth, power, notifications, storage, windows update, or settings.", {"page": "*page name"}, "safe", _settings("sys_settings_page")),
 ]
 
 REGISTRY: Dict[str, Tool] = {t.name: t for t in _T}

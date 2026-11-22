@@ -29,8 +29,8 @@ class TaskOrigin {
   static Map<String, String> headers({int? deviceId}) => {
         'X-ND-Platform': platform,
         'X-ND-Surface': surface,
-        if (route != null) 'X-ND-Route': route!,
-        if (deviceId != null) 'X-ND-Device': '$deviceId',
+        'X-ND-Route': ?route,
+        'X-ND-Device': ?deviceId?.toString(),
       };
 
   @visibleForTesting
@@ -38,7 +38,7 @@ class TaskOrigin {
 }
 
 /// Mix into a tool screen's State: while the screen is open, tasks started from it are routed back to it.
-///   class _FilesState extends State<Files> with TaskOriginScreen<Files> {
+///   class _FilesState extends State&lt;Files&gt; with TaskOriginScreen&lt;Files&gt; {
 ///     @override String get originSurface => 'file_manager';
 ///     @override String get originRoute => 'tools/file_manager';
 mixin TaskOriginScreen<T extends StatefulWidget> on State<T> {

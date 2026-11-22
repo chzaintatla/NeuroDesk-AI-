@@ -8,3 +8,5 @@ pyautogui>=0.9.54
 pywinauto>=0.6.8; sys_platform == 'win32'
 pillow>=10.0
 aiortc>=1.9
+av>=14.0
+websockets>=14.0

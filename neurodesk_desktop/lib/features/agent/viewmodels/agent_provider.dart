@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io' show SocketException;
 import '../../../core/config/agent_key.dart';
+import '../../remote_desktop/ai_control_gate.dart';
+import '../../remote_desktop/remote_desktop_bridge.dart';
 import '../../remote_view/remote_view_relay.dart';
 import '../services/agent_server_service.dart';
 import '../services/python_agent_launcher.dart';
@@ -56,8 +58,12 @@ class AgentNotifier extends Notifier<AgentState> {
   final Set<int> _handledCommands = {};
   static const String _baseUrl = AppConfig.backendUrl;
 
+  /// Holds AI tasks while the phone's user has control of the PC (Remote Desktop).
+  late AiControlGate _gate;
+
   @override
   AgentState build() {
+    _gate = AiControlGate(onWaiting: () => ref.read(remoteDesktopProvider.notifier).watch());
     ref.onDispose(() {
       // state must not be changed while the provider is being disposed: stop the server directly
       _service?.stopServer();
@@ -159,6 +165,20 @@ class AgentNotifier extends Notifier<AgentState> {
       }
       return;
     }
+    if (type == 'remote_desktop.start' || type == 'remote_desktop.stop') {
+      final id = ((msg['payload'] as Map?)?['session_id']) as String?;
+      if (id == null) return;
+      final bridge = ref.read(remoteDesktopProvider.notifier);
+      final deviceId = state.deviceId;
+      if (type == 'remote_desktop.stop') {
+        await bridge.stop(sessionId: id, reason: 'phone_disconnected');
+      } else if (state.stopped || deviceId == null) {
+        await bridge.refuse(id, state.stopped ? 'Emergency Stop is on.' : 'This PC is not signed in.');
+      } else {
+        await bridge.start(id, deviceId);
+      }
+      return;
+    }
     if (type.startsWith('permission.')) return; // approval questions and their outcome: core/permissions/pending_approvals.dart
     if (type != 'task.execute') return;
 
@@ -188,8 +208,24 @@ class AgentNotifier extends Notifier<AgentState> {
     final commandText = payload['command_text'] as String? ?? psCommand;
 
     debugPrint('[Agent] Executing remote command $commandId: $commandText');
-    await _reportStatus(commandId, 'running', '');
+    if (!await _reportStatus(commandId, 'running', '')) return; // cancelled before it got here
+    if (!AiControlGate.applies(plan)) return _runCommand(commandId, plan, psCommand);
 
+    final waitedFrom = DateTime.now();
+    if (!await _gate.begin(commandId, commandText)) {
+      await _reportStatus(commandId, 'cancelled', 'Stopped by you.');
+      return;
+    }
+    try {
+      // it may have been cancelled while it waited for the user to hand control back
+      if (DateTime.now().difference(waitedFrom) > const Duration(seconds: 1) && !await _reportStatus(commandId, 'running', '')) return;
+      await _runCommand(commandId, plan, psCommand);
+    } finally {
+      await _gate.end(commandId);
+    }
+  }
+
+  Future<void> _runCommand(int commandId, Map<String, dynamic> plan, String psCommand) async {
     // Multi-step plans (from the AI Brain's decomposition) go through the
     // Python automation agent's /plan/execute, which runs the steps in order
     // and reconciles benign per-step failures. Single-step commands keep
@@ -344,7 +380,7 @@ class AgentNotifier extends Notifier<AgentState> {
 
     http.Response response;
     try {
-      response = await http
+      response = await _gate.within(http
           .post(
             Uri.parse('$_pythonAgentUrl/plan/execute'),
             headers: AgentKey.headers({'Content-Type': 'application/json'}),
@@ -355,8 +391,7 @@ class AgentNotifier extends Notifier<AgentState> {
               'stop_on_error': true,
               'async_exec': false,
             }),
-          )
-          .timeout(const Duration(seconds: 90));
+          ), const Duration(seconds: 90));
     } catch (e) {
       debugPrint('[Agent] Python agent unreachable, falling back to local step: $e');
       return false;
@@ -393,10 +428,10 @@ class AgentNotifier extends Notifier<AgentState> {
 
   Future<void> _runBrowserMail(int commandId, Map<String, dynamic> plan) async {
     try {
-      final res = await _postAgent('/mail/request',
+      final res = await _gate.within(_postAgent('/mail/request',
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({'op': plan['op'], 'install_id': plan['install_id'], 'args': plan['args'] ?? {}}))
-          .timeout(const Duration(seconds: 150));
+              body: jsonEncode({'op': plan['op'], 'install_id': plan['install_id'], 'args': plan['args'] ?? {}})),
+          const Duration(seconds: 150));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
@@ -407,13 +442,13 @@ class AgentNotifier extends Notifier<AgentState> {
   Future<void> _runDevApp(int commandId, Map<String, dynamic> plan) async {
     try {
       final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
-      final res = await _postAgent('/dev/run',
+      final res = await _gate.within(_postAgent('/dev/run',
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
                 'op': plan['op'], 'app': plan['app'], 'folder': plan['folder'], 'name': plan['name'], 'prompt': plan['prompt'],
                 'since': plan['since'], 'resume': plan['resume'], 'command_id': commandId, 'backend_url': _baseUrl, 'token': token,
-              }))
-          .timeout(const Duration(minutes: 35));
+              })),
+          const Duration(minutes: 35));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
@@ -424,11 +459,11 @@ class AgentNotifier extends Notifier<AgentState> {
   Future<void> _runBrowserOp(int commandId, Map<String, dynamic> plan) async {
     try {
       final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
-      final res = await _postAgent('/browser/op',
+      final res = await _gate.within(_postAgent('/browser/op',
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({'op': plan['op'], 'install_id': plan['install_id'], 'args': plan['args'] ?? {}, 'command_id': commandId,
-                'backend_url': _baseUrl, 'token': token}))
-          .timeout(const Duration(minutes: 3));
+                'backend_url': _baseUrl, 'token': token})),
+          const Duration(minutes: 3));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
@@ -439,10 +474,10 @@ class AgentNotifier extends Notifier<AgentState> {
   Future<void> _runTerminalOp(int commandId, Map<String, dynamic> plan) async {
     try {
       final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
-      final res = await _postAgent('/terminal/op',
+      final res = await _gate.within(_postAgent('/terminal/op',
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}, 'command_id': commandId, 'backend_url': _baseUrl, 'token': token}))
-          .timeout(const Duration(minutes: 65));
+              body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}, 'command_id': commandId, 'backend_url': _baseUrl, 'token': token})),
+          const Duration(minutes: 65));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
@@ -452,9 +487,9 @@ class AgentNotifier extends Notifier<AgentState> {
 
   Future<void> _runAppOp(int commandId, Map<String, dynamic> plan) async {
     try {
-      final res = await _postAgent('/apps/op',
-              headers: {'Content-Type': 'application/json'}, body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}}))
-          .timeout(const Duration(minutes: 2));
+      final res = await _gate.within(_postAgent('/apps/op',
+              headers: {'Content-Type': 'application/json'}, body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}})),
+          const Duration(minutes: 2));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
@@ -465,10 +500,10 @@ class AgentNotifier extends Notifier<AgentState> {
   Future<void> _runFileOp(int commandId, Map<String, dynamic> plan) async {
     try {
       final token = (await SharedPreferences.getInstance()).getString('access_token') ?? '';
-      final res = await _postAgent('/files/op',
+      final res = await _gate.within(_postAgent('/files/op',
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}, 'command_id': commandId, 'backend_url': _baseUrl, 'token': token}))
-          .timeout(const Duration(minutes: 20));
+              body: jsonEncode({'op': plan['op'], 'args': plan['args'] ?? {}, 'command_id': commandId, 'backend_url': _baseUrl, 'token': token})),
+          const Duration(minutes: 20));
       final ok = res.statusCode == 200 && (jsonDecode(res.body) as Map)['ok'] == true;
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
@@ -491,14 +526,15 @@ class AgentNotifier extends Notifier<AgentState> {
     }
   }
 
-  Future<void> _reportStatus(int commandId, String status, String output, {int exitCode = 0}) async {
+  /// False when the server says the task was already stopped, so it must not run.
+  Future<bool> _reportStatus(int commandId, String status, String output, {int exitCode = 0}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('access_token') ?? '';
       // The PC's own credential too, so results still reach the server if the login token has expired.
       final deviceId = state.deviceId;
       final deviceToken = deviceId == null ? null : await DeviceCredential.read(deviceId);
-      await http.put(
+      final response = await http.put(
         Uri.parse('$_baseUrl/commands/$commandId/status'),
         headers: {
           'Content-Type': 'application/json',
@@ -507,8 +543,10 @@ class AgentNotifier extends Notifier<AgentState> {
         },
         body: jsonEncode({'status': status, 'output': output, 'exit_code': exitCode}),
       );
+      return !(response.statusCode == 200 && response.body.contains('Command already'));
     } catch (e) {
       debugPrint('[Agent] Failed to report status: $e');
+      return true;
     }
   }
 

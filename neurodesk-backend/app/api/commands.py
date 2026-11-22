@@ -455,16 +455,20 @@ async def update_command_status(
 
     # Update TaskExecution
     exec_record = db.query(TaskExecution).filter(TaskExecution.command_id == id).first()
+    stored = update.output
+    if '"image_base64"' in stored:  # the picture the AI looked at is used for its next step, never kept
+        from app.services import ui_loop
+        stored = ui_loop.without_picture(stored)
     if exec_record:
         exec_record.status = update.status
-        exec_record.result = update.output
+        exec_record.result = stored
         if update.status in ("completed", "failed", "cancelled"):
             exec_record.ended_at = datetime.utcnow()
         db.commit()
 
     # Store in history when done
     if update.status in ("completed", "failed"):
-        history = CommandHistory(command_id=id, result=update.output)
+        history = CommandHistory(command_id=id, result=stored)
         db.add(history)
         db.commit()
         record_outcome(db, command, update.status)

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from agent.remote.control_lock import FocusLost, Stopped, control
 from agent.services import app_inventory as ai
 from agent.services.app_inventory import AppError
 
@@ -66,6 +67,7 @@ def window_op(name: str, action: str, hwnd: int = 0, all_windows: bool = False) 
     targets = hits if all_windows else hits[:1]
     results = []
     for w in targets:
+        control.checkpoint()
         if action.startswith("snap:"):
             results.append(ai.window_snap(w["hwnd"], action.split(":", 1)[1]))
         else:
@@ -138,7 +140,20 @@ def parse_chords(spec: str) -> list:
     return chords
 
 
+def _same_front():
+    """A check, for after a pause, that keys still land in the window they were meant for."""
+    u = ctypes.windll.user32
+    before = u.GetForegroundWindow()
+    return lambda: u.GetForegroundWindow() == before
+
+
 def send_keys(spec: str) -> None:
+    """Keys pressed by the AI: they wait while the user has control."""
+    with control.ai_input(front=_same_front()):
+        press_keys(spec)
+
+
+def press_keys(spec: str) -> None:
     user32 = ctypes.windll.user32
     for keys in parse_chords(spec):
         for vk in keys:
@@ -309,8 +324,14 @@ def ui_act(hwnd: int, element_id: int, action: str, text: str = "") -> dict:
     try:
         if el.element_info.control_type == "Edit" and getattr(el.element_info, "password", False):
             raise AppError("sensitive_field", "NeuroDesk does not type into password boxes.")
+        control.checkpoint()
+        control.note(f"{action} {el.element_info.name or el.element_info.control_type}")
         if action == "click":
-            el.invoke() if hasattr(el, "invoke") and el.element_info.control_type in ("Button", "MenuItem", "Hyperlink") else el.click_input()
+            if hasattr(el, "invoke") and el.element_info.control_type in ("Button", "MenuItem", "Hyperlink"):
+                el.invoke()  # not under the input lock: it can block until a dialog it opened is closed
+            else:
+                with control.ai_input():
+                    el.click_input()
         elif action == "type":
             # pasted, not typed key by key: key-by-key input lost and reordered letters in some editors ("world" arrived as "wdlro"), and it
             # cannot carry Urdu or other non-Latin text at all
@@ -321,7 +342,10 @@ def ui_act(hwnd: int, element_id: int, action: str, text: str = "") -> dict:
                 return {"ok": False, "code": "no_focus", "error": "Windows would not bring that window to the front, so nothing was typed."}
             el.set_focus()
             try:
-                el.click_input()  # puts the caret in the field
+                with control.ai_input():
+                    el.click_input()  # puts the caret in the field
+            except (Stopped, FocusLost):
+                raise
             except Exception:
                 pass
             time.sleep(0.15)
@@ -332,7 +356,7 @@ def ui_act(hwnd: int, element_id: int, action: str, text: str = "") -> dict:
             el.set_focus()
         else:
             raise AppError("bad_args", "Unknown action. Use click, type or focus.")
-    except AppError:
+    except (AppError, Stopped, FocusLost):
         raise
     except Exception as exc:
         return {"ok": False, "code": "act_failed", "error": str(exc)[:200]}
@@ -376,8 +400,14 @@ def app_keys(name: str, text: str, enter: bool = False) -> dict:
             raise
         except Exception:
             continue
-    keys = "".join(_SEND_KEYS_SPECIAL.get(c, c) for c in text).replace(" ", "{SPACE}")
-    send_keys(keys + ("{ENTER}" if enter else ""), pause=0.03, with_spaces=True)
+    front = _same_front()
+    chunks = [text[i:i + 20] for i in range(0, len(text), 20)]
+    for i, chunk in enumerate(chunks):  # in short pieces, so a pause lands within a second
+        keys = "".join(_SEND_KEYS_SPECIAL.get(c, c) for c in chunk).replace(" ", "{SPACE}")
+        with control.ai_input(f"Type into {name}", front=front):
+            if not front():
+                raise FocusLost()
+            send_keys(keys + ("{ENTER}" if enter and i == len(chunks) - 1 else ""), pause=0.03, with_spaces=True)
     _t.sleep(0.5)
     out = {"ok": True, "typed": text, "window": w.get("title", ""), "enter": bool(enter)}
     if "calculator" in (w.get("title", "") + " " + str(name)).lower():
@@ -438,16 +468,16 @@ def app_scan(name: str) -> dict:
     return {"ok": True, "app": name, "count": len(controls), "controls": controls[:80], "profile": f"{key}.json", "note": note.strip()}
 
 
-def app_click(name: str, control: str) -> dict:
+def app_click(name: str, control_name: str) -> dict:
     """Clicks the control with that visible name (exact first, then contains): a project in a list, 'New chat', the
     account menu, 'Log out'. Refuses password and destructive account controls."""
-    control = str(control or "").strip()
-    if not control or len(control) > 80:
+    control_name = str(control_name or "").strip()
+    if not control_name or len(control_name) > 80:
         raise AppError("bad_args", "Say which button or menu item to click.")
-    if _NO_CLICK.search(control):
+    if _NO_CLICK.search(control_name):
         raise AppError("sensitive_field", "NeuroDesk does not click that control.")
     w, root = _uia_window(name)
-    want = control.lower()
+    want = control_name.lower()
     exact, partial = None, None
     for el in root.descendants():
         try:
@@ -464,18 +494,26 @@ def app_click(name: str, control: str) -> dict:
             continue
     el = exact or partial
     if el is None:
-        return {"ok": False, "code": "no_control", "error": f"I did not find '{control}' in {name}. Scan the app to see its controls."}
+        return {"ok": False, "code": "no_control", "error": f"I did not find '{control_name}' in {name}. Scan the app to see its controls."}
+    control.checkpoint()
+    control.note(f"Click {control_name}")
     try:
         if el.element_info.control_type in ("Button", "MenuItem", "Hyperlink") and hasattr(el, "invoke"):
             el.invoke()
         else:
-            el.click_input()
+            with control.ai_input():
+                el.click_input()
+    except (Stopped, FocusLost):
+        raise
     except Exception:
         try:
-            el.click_input()
+            with control.ai_input():
+                el.click_input()
+        except (Stopped, FocusLost):
+            raise
         except Exception as exc:
             return {"ok": False, "code": "act_failed", "error": str(exc)[:200]}
-    return {"ok": True, "clicked": control}
+    return {"ok": True, "clicked": control_name}
 
 
 def app_prompt(name: str, text: str, send: bool = True) -> dict:
@@ -495,8 +533,11 @@ def app_prompt(name: str, text: str, send: bool = True) -> dict:
             continue
     try:
         if target is not None:
-            target.click_input()
+            with control.ai_input(f"Type into {name}"):
+                target.click_input()
         time.sleep(0.2)
+    except (Stopped, FocusLost):
+        raise
     except Exception:
         pass
     paste_text(text)
@@ -561,8 +602,8 @@ def outlook_mail(day: str = "today", sender: str = "", limit: int = 40) -> dict:
 
 # ---------------------------------------------------------------- one entry point for /apps/op
 
-OPS = {"outlook_mail", "app_scan", "app_click", "app_prompt", "app_keys", "window_op", "app_kill", "ide_open", "ide_file", "recent_projects", "ide_command", "ide_task", "ui_tree", "ui_act", "system_profile", "window_list", "window_snap"}
-CHANGING = {"app_click", "app_prompt", "app_keys", "window_op", "app_kill", "ide_open", "ide_file", "ide_command", "ide_task", "ui_act", "window_snap"}
+OPS = {"outlook_mail", "app_scan", "app_click", "app_prompt", "app_keys", "window_op", "app_kill", "ide_open", "ide_file", "recent_projects", "ide_command", "ide_task", "ui_tree", "ui_act", "ui_screen", "ui_point", "system_profile", "window_list", "window_snap"}
+CHANGING = {"app_click", "app_prompt", "app_keys", "window_op", "app_kill", "ide_open", "ide_file", "ide_command", "ide_task", "ui_act", "ui_screen", "ui_point", "window_snap"}
 
 
 def run(op: str, args: dict) -> dict:
@@ -607,10 +648,17 @@ def run(op: str, args: dict) -> dict:
             return app_keys(str(a.get("name") or ""), str(a.get("text") or ""), bool(a.get("enter")))
         if op == "ui_act":
             return ui_act(int(a.get("hwnd") or 0), int(a.get("element") or 0), str(a.get("action") or ""), str(a.get("text") or ""))
+        if op == "ui_screen":
+            from agent.services import vision_control
+            return vision_control.see(int(a.get("hwnd") or 0), str(a.get("name") or ""))
+        if op == "ui_point":
+            from agent.services import vision_control
+            return vision_control.act(int(a.get("hwnd") or 0), str(a.get("action") or ""), a.get("x"), a.get("y"), str(a.get("text") or ""),
+                                      str(a.get("key") or ""), int(a.get("delta") or 0), a.get("confirmed") is True)
         if op == "system_profile":
             from agent.services import software
             return {"ok": True, **software.system_profile()}
-    except AppError as exc:
+    except (AppError, Stopped, FocusLost) as exc:
         return {"ok": False, "code": exc.code, "error": exc.message}
     except (TypeError, ValueError):
         return {"ok": False, "code": "bad_args", "error": "Invalid arguments."}

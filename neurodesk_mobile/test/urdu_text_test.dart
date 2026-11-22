@@ -14,7 +14,7 @@ void main() {
     expect(isArabicScript('Opened Notepad'), isFalse);
     expect(isArabicScript(''), isFalse);
     expect(isArabicScript('12345 !!!'), isFalse);
-    expect(isArabicScript('Opened F:\Fyp in کروم'), isFalse); // mostly Latin: stays left-to-right
+    expect(isArabicScript('Opened F:\\Fyp in کروم'), isFalse); // mostly Latin: stays left-to-right
     expect(directionOf('کروم کھول دیا'), TextDirection.rtl);
     expect(directionOf('open chrome'), isNull);
   });

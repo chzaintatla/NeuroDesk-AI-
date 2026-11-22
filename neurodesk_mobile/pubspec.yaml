@@ -53,6 +53,7 @@ dependencies:
   archive: ^4.3.0
   open_filex: ^4.7.0
   speech_to_text: ^7.5.0
+  flutter_tts: ^4.2.3
   gal: ^2.3.3
   flutter_file_dialog: ^3.3.3
   image_cropper: ^12.2.1

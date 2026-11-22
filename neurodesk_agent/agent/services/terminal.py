@@ -429,6 +429,16 @@ def cancel(sid: str) -> dict:
     return _session(sid).cancel()
 
 
+def cancel_all() -> int:
+    """Stops whatever is running in every session (the remote desktop's "Stop AI"). The sessions stay open."""
+    stopped = 0
+    for s in list(_SESSIONS.values()):
+        if s.current is not None and not s.current.done.is_set():
+            s.cancel()
+            stopped += 1
+    return stopped
+
+
 def close_session(sid: str) -> dict:
     s = _SESSIONS.get(str(sid or ""))
     if s is None:

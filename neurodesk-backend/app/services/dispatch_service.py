@@ -343,16 +343,29 @@ async def chain_next(db: Session, command: Command, output: str) -> None:
 ACTIVE = ("pending", "awaiting_permission", "running", "queued", "confirm_required", WAITING, "clarification_needed")
 
 
-async def stop_device(db: Session, device_id: int) -> list:
-    """Emergency stop: cancel everything queued or running on this PC and tell its agent to stop."""
+async def cancel_active(db: Session, device_id: int) -> list:
+    """Cancels what is queued or running on this PC, including a screen-reading loop's next step, without latching Emergency Stop."""
+    from app.services import ui_loop
+
     cancelled = db.query(Command).filter(Command.device_id == device_id, Command.status.in_(ACTIVE)).all()
     for c in cancelled:
         c.status = "cancelled"
+        try:
+            purpose = json.loads(c.execution_plan or "{}").get("purpose")
+        except (ValueError, AttributeError):
+            purpose = None
+        if isinstance(purpose, dict) and purpose.get("kind") == "ui_loop":
+            ui_loop.cancel(c.conversation_id)
     db.commit()
     for c in cancelled:
         await emit_event(db, c, "cancelled", "Stopped by you")
         await finish_in_conversation(db, c, "cancelled", "")
-    ids = [c.id for c in cancelled]
+    return [c.id for c in cancelled]
+
+
+async def stop_device(db: Session, device_id: int) -> list:
+    """Emergency stop: cancel everything queued or running on this PC and tell its agent to stop."""
+    ids = await cancel_active(db, device_id)
     await manager.send_to_device(build_message("agent.stop", {"reason": "user_requested", "cancelled_command_ids": ids}), device_id)
     return ids
 

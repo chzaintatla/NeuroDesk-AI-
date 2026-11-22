@@ -774,8 +774,79 @@ _SYSINFO = ('$os=Get-CimInstance Win32_OperatingSystem; $cpu=(Get-CimInstance Wi
             '"PC: $env:COMPUTERNAME`nOS: $($os.Caption) $($os.Version)`nCPU: $cpu`n'
             'RAM: $([math]::Round($os.TotalVisibleMemorySize/1MB,1)) GB total, $([math]::Round($os.FreePhysicalMemory/1MB,1)) GB free"')
 
+# --- Windows settings (volume, brightness, dark mode, Settings pages). Values are checked here and only numbers or
+# fixed words reach the script, so a spoken or typed value can never add a command.
+def _level(p: dict) -> int:
+    raw = str((p or {}).get("level", "")).strip().rstrip("%").strip()
+    if not raw.isdigit() or not 0 <= int(raw) <= 100:
+        raise ValueError("A level from 0 to 100 is needed.")
+    return int(raw)
+
+
+def _volume_script(level: int) -> str:
+    # Windows has no plain "set volume" command without extra software: press volume down enough times to reach 0,
+    # then up in steps of 2% (50 steps in all). Accurate to about 2%.
+    return ('Add-Type -Namespace NeuroDesk -Name Keys -MemberDefinition '
+            '\'[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);\' '
+            '-ErrorAction SilentlyContinue; '
+            'function Press([byte]$k) { [NeuroDesk.Keys]::keybd_event($k,0,0,[System.UIntPtr]::Zero); '
+            '[NeuroDesk.Keys]::keybd_event($k,0,2,[System.UIntPtr]::Zero) }; '
+            'for($i=0;$i -lt 50;$i++){ Press 0xAE }; '
+            f'for($i=0;$i -lt {round(level / 2)};$i++){{ Press 0xAF }}; '
+            f'"Volume set to about {level}%"')
+
+
+def _brightness_script(level: int) -> str:
+    return ("try { $m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop; "
+            f"$m.WmiSetBrightness(1, {level}) | Out-Null; \"Brightness set to {level}%\" }} "
+            "catch { \"This screen does not let Windows change its brightness. Use the monitor's own buttons.\" }")
+
+
+def _dark_script(light_value: int, word: str) -> str:
+    return (r"$p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'; "
+            f"Set-ItemProperty -Path $p -Name AppsUseLightTheme -Value {light_value} -Type DWord; "
+            f"Set-ItemProperty -Path $p -Name SystemUsesLightTheme -Value {light_value} -Type DWord; "
+            f"\"Dark mode {word}\"")
+
+
+def _volume(p):
+    n = _level(p)
+    return (f"Set volume to {n}%", _plan("system", "set_volume", f"volume {n}", _volume_script(n)))
+
+
+def _brightness(p):
+    n = _level(p)
+    return (f"Set brightness to {n}%", _plan("system", "set_brightness", f"brightness {n}", _brightness_script(n)))
+
+
+def _dark_mode(p):
+    state = str((p or {}).get("state", "")).lower()
+    if state not in ("on", "off"):
+        raise ValueError("Use on or off.")
+    return (f"Dark mode {state}", _plan("system", "dark_mode", state, _dark_script(0 if state == "on" else 1, state)))
+
+
+# Settings pages a user can name -> the ms-settings address (fixed list; the page name is never put in a script raw)
+_SETTINGS_PAGES = {
+    "settings": "", "display": "display", "sound": "sound", "wifi": "network-wifi", "network": "network",
+    "bluetooth": "bluetooth", "power": "powersleep", "notifications": "notifications",
+    "storage": "storagesense", "windows update": "windowsupdate",
+}
+
+
+def _open_settings(p):
+    page = str((p or {}).get("page", "settings")).lower().strip()
+    if page not in _SETTINGS_PAGES:
+        raise ValueError("Unknown Settings page.")
+    return (f"Open {page} settings", _plan("system", "open_settings", page, f"Start-Process 'ms-settings:{_SETTINGS_PAGES[page]}'"))
+
+
+_P_LEVEL = [{"name": "level", "label": "Level (0 to 100)", "placeholder": "50", "required": True}]
+_P_STATE = [{"name": "state", "label": "Dark mode", "type": "choice", "options": ["on", "off"], "required": True}]
+_P_PAGE = [{"name": "page", "label": "Settings page", "type": "choice", "options": list(_SETTINGS_PAGES), "required": True}]
+
 # id -> (group, label, icon, params, builder)
-_P_URL = [{"name": "url", "label": "Website address", "placeholder": "example.com", "required": True}]
+_P_URL =[{"name": "url", "label": "Website address", "placeholder": "example.com", "required": True}]
 _P_QUERY = [{"name": "query", "label": "Search for", "placeholder": "What do you want to find?", "required": True}]
 _P_FOLDER = [{"name": "folder", "label": "Folder", "type": "choice", "options": list(_FOLDERS), "required": True}]
 _ACTIONS: Dict[str, tuple] = {
@@ -790,6 +861,10 @@ _ACTIONS: Dict[str, tuple] = {
     "sys_vol_up": ("system", "Volume up", "volume_up", [], _media("Volume up", "volume_up")),
     "sys_vol_down": ("system", "Volume down", "volume_down", [], _media("Volume down", "volume_down")),
     "sys_mute": ("system", "Mute", "volume_off", [], _media("Mute / unmute", "mute")),
+    "sys_volume": ("system", "Set volume", "volume_up", _P_LEVEL, _volume),
+    "sys_brightness": ("system", "Set brightness", "brightness_medium", _P_LEVEL, _brightness),
+    "sys_dark_mode": ("system", "Dark mode", "dark_mode", _P_STATE, _dark_mode),
+    "sys_settings_page": ("system", "Windows Settings", "settings", _P_PAGE, _open_settings),
     # Browser
     "web_open": ("browser", "Open a website", "language", _P_URL, _open_url),
     "web_search": ("browser", "Search the web", "search", _P_QUERY, _search),

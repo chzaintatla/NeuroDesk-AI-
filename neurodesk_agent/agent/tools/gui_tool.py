@@ -6,6 +6,8 @@ Worker (agent/session/session_worker.py) over localhost HTTP.
 """
 import requests
 
+from agent.remote.control_lock import control
+
 _SESSION_WORKER_URL = "http://127.0.0.1:8003"
 _TIMEOUT = 10
 
@@ -30,12 +32,14 @@ def _unavailable_result() -> dict:
 
 
 def keyboard(text: str = None, keys: list = None) -> dict:
+    control.checkpoint()  # outside the try: a Stop must not look like a worker error
     try:
-        res = requests.post(
-            f"{_SESSION_WORKER_URL}/gui/keyboard",
-            json={"text": text, "keys": keys},
-            timeout=_TIMEOUT,
-        )
+        with control.input:
+            res = requests.post(
+                f"{_SESSION_WORKER_URL}/gui/keyboard",
+                json={"text": text, "keys": keys},
+                timeout=_TIMEOUT,
+            )
         if res.status_code == 200:
             return res.json()
         return {"status": "error", "error": res.text}
@@ -46,12 +50,14 @@ def keyboard(text: str = None, keys: list = None) -> dict:
 
 
 def mouse(action: str = "move", x: int = None, y: int = None) -> dict:
+    control.checkpoint()
     try:
-        res = requests.post(
-            f"{_SESSION_WORKER_URL}/gui/mouse",
-            json={"action": action, "x": x, "y": y},
-            timeout=_TIMEOUT,
-        )
+        with control.input:
+            res = requests.post(
+                f"{_SESSION_WORKER_URL}/gui/mouse",
+                json={"action": action, "x": x, "y": y},
+                timeout=_TIMEOUT,
+            )
         if res.status_code == 200:
             return res.json()
         return {"status": "error", "error": res.text}

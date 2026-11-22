@@ -60,6 +60,7 @@ void main() {
       browserLabel = 'Chrome · Work (me@company.com)';
       sessions = [];
       server.routes['GET /conversations'] = (_) => [];
+      server.routes['POST /conversations'] = (_) => {'id': 5, 'title': 'New chat', 'is_archived': false}; // each form starts in a fresh chat
       server.routes['GET /conversations/5'] = (_) => {'id': 5, 'title': 'Forms', 'is_archived': false, 'browser_label': browserLabel};
       server.routes['GET /conversations/9'] = (_) => {'id': 9, 'title': 'Old form', 'is_archived': false, 'browser_label': browserLabel};
       server.routes['GET /conversations/5/messages?limit=50'] = (_) => {'messages': [], 'has_more': false};

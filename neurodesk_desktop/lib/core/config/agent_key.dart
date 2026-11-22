@@ -22,6 +22,6 @@ class AgentKey {
   /// Request headers for the agent: [extra] plus the key (when the agent has made it yet).
   static Map<String, String> headers([Map<String, String> extra = const {}]) {
     final key = read();
-    return {...extra, if (key != null) 'X-NeuroDesk-Key': key};
+    return {...extra, 'X-NeuroDesk-Key': ?key};
   }
 }

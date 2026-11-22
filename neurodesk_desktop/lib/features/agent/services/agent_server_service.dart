@@ -23,7 +23,7 @@ class AgentServerService {
 
   Future<int> startServer() async {
     try {
-      _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
+      _serverSocket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final port = _serverSocket!.port;
       _log('Server started on port $port');
 

@@ -1,3 +1,4 @@
+import '../../remote_desktop/remote_desktop_banner.dart';
 import '../../remote_view/remote_view_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,6 +52,7 @@ class DashboardShell extends ConsumerWidget {
             child: Column(
               children: [
                 const RemoteViewBanner(),
+                const RemoteDesktopBanner(),
                 FadeSlideIn(offset: const Offset(0, -16), child: _TopBar(showMenu: !wide, padding: responsive.paddingMargin20)),
                 Expanded(child: Container(color: AppTheme.canvas, child: child)),
               ],

@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     TURN_USERNAME: Optional[str] = None
     TURN_CREDENTIAL: Optional[str] = None
 
+    # A model that can read pictures, so "use <app> to ..." also works in apps without readable controls (Photoshop, canvases).
+    # Empty: that is off. When set, a picture of that one app window is sent to the model provider for each step.
+    GROQ_VISION_MODEL: Optional[str] = None
+
     # A stronger multilingual model for the translate / reply steps of non-English chat only (empty: the normal model).
     GROQ_TRANSLATE_MODEL: Optional[str] = None
 

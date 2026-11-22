@@ -6,6 +6,7 @@ import json
 from typing import Callable, List, Optional
 from agent.models.task import TaskRequest, TaskResult, PlanStep, StepResult, PlanResult
 from agent.tools import file_tool, application_tool, browser_tool, email_tool, system_tool, gui_tool
+from agent.remote.control_lock import FocusLost, Stopped, control
 from agent.services import stop_control
 
 
@@ -19,6 +20,7 @@ def execute(task: TaskRequest) -> TaskResult:
     params = task.params or {}
 
     try:
+        control.checkpoint()  # waits while the user has control
         # ── Direct PowerShell override ─────────────────────────────────
         if task.powershell_command or tool == "powershell":
             cmd = task.powershell_command or target
@@ -154,6 +156,8 @@ def execute(task: TaskRequest) -> TaskResult:
             exit_code=out.get("exit_code", 0),
         )
 
+    except (Stopped, FocusLost) as e:
+        return TaskResult(status="cancelled", output=e.message, exit_code=-1)
     except Exception as e:
         return TaskResult(status="error", output="", error=str(e), exit_code=-1)
 
@@ -203,6 +207,7 @@ def execute_plan(
     results: List[StepResult] = []
 
     for i, step in enumerate(steps):
+        control.note(f"{step.tool}: {step.action} {step.target}".strip(), i + 1, len(steps))
         raw_result = execute(_step_to_task(step))
         result = _reconcile(step, raw_result)
 
@@ -225,7 +230,7 @@ def execute_plan(
             except Exception:
                 pass  # progress reporting must never break execution
 
-        if step_result.status != "success" and stop_on_error:
+        if step_result.status == "cancelled" or (step_result.status != "success" and stop_on_error):
             break
 
     completed = sum(1 for r in results if r.status == "success")

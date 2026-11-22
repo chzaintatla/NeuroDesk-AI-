@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
+from app.api import remote as remote_api
 from app.api import understanding as understanding_api, form_automation, terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences, support
 from app.core.config import settings
 from app.core.security import decode_access_token
@@ -92,6 +93,12 @@ app.include_router(applications.router)
 app.include_router(terminal.router)
 app.include_router(form_automation.router)
 app.include_router(understanding_api.router)
+app.include_router(remote_api.router)
+app.include_router(remote_api.ws_router)
+
+# Only the server may originate these. A client socket that could send them would skip the permission engine (a forged
+# task.execute runs on the PC unasked), lift Emergency Stop, or fake a remote session or an approval.
+_SERVER_ONLY = ("task.execute", "agent.", "permission.", "pairing.", "remote_view.", "remote_desktop.")
 
 
 def _authenticate_ws(token: Optional[str], device_id: int, device_token: Optional[str] = None) -> bool:
@@ -209,6 +216,8 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                         finally:
                             db.close()
                     await websocket.send_text(json.dumps(build_message("heartbeat", {"ack": True})))
+                elif not isinstance(msg_type, str) or msg_type.startswith(_SERVER_ONLY):
+                    await websocket.send_text(json.dumps(build_message("error", {"detail": "That message can only come from the server."})))
                 else:
                     # Forward as-is to the same device channel (mobile <-> desktop on the same device_id)
                     await manager.send_to_device(msg, device_id)

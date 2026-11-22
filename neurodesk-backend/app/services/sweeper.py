@@ -102,4 +102,9 @@ async def sweeper_loop() -> None:
             await sweep_once()
         except Exception:
             log.exception("sweep failed")
+        try:
+            from app.services import remote_session_service
+            await remote_session_service.sweep()
+        except Exception:
+            log.exception("remote desktop sweep failed")
         await asyncio.sleep(TICK_SECONDS)

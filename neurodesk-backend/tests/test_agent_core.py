@@ -96,6 +96,8 @@ SAMPLES = {
     "screenshot.desktop": {}, "screenshot.application": {"app": "Chrome"}, "clipboard.read": {}, "clipboard.write": {"text": "x"},
     "media.control": {"key": "mute"}, "system.info": {}, "system.lock": {}, "system.sleep": {}, "system.restart": {},
     "system.shutdown": {}, "system.cancel_shutdown": {},
+    "system.set_volume": {"level": "40"}, "system.set_brightness": {"level": "70"},
+    "system.dark_mode": {"state": "on"}, "system.open_settings": {"page": "display"},
 }
 
 
