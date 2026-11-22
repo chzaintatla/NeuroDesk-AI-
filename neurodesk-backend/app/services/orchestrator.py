@@ -156,7 +156,7 @@ async def resume_if_answer(db: Session, user: User, conv, text: str) -> Optional
 # ------------------------------------------------------------------ running tool calls
 
 async def run_calls(db: Session, user: User, device_id: int, text: str, calls: List[dict], conv, source: str = "",
-                    index: int = 0, chained_from: Optional[int] = None) -> Command:
+                    index: int = 0, chained_from: Optional[int] = None, agent: Optional[dict] = None) -> Command:
     """Starts calls[index]: resolves what must be chosen, builds it from the registry and dispatches it.
     The calls after it wait on the plan and are started by on_task_finished."""
     from app.services.dispatch_service import create_and_dispatch
@@ -208,6 +208,8 @@ async def run_calls(db: Session, user: User, device_id: int, text: str, calls: L
         plan["calls"] = calls
         plan["next_index"] = index + 1
     plan["origin_text"] = text[:500]
+    if agent is not None:  # planned by the model's native tool calling: the agent loop may continue after it (app/agents/agent_loop.py)
+        plan["agent"] = agent
     if chained_from is not None:
         plan["chained_from"] = chained_from
     if total > 1:
@@ -306,11 +308,12 @@ async def on_task_finished(db: Session, command: Command, status: str, output: s
         nxt = plan.get("next_index")
         calls = plan.get("calls") or []
         if nxt is not None and nxt < len(calls):
-            await run_calls(db, user, command.device_id, plan.get("origin_text", command.command), calls, conv, "", int(nxt), chained_from=command.id)
+            await run_calls(db, user, command.device_id, plan.get("origin_text", command.command), calls, conv, "", int(nxt), chained_from=command.id, agent=plan.get("agent"))
             return
         target = plan.get("screenshot_target")
         if target is not None and conv is not None and selection_service.get_pref(db, user.id, "auto_screenshot") != "off":
             await _auto_screenshot(db, user, command, target, conv)
+        await _agent_next(db, user, command, plan, status, output, conv)
         return
 
     if status == "failed":
@@ -333,6 +336,18 @@ async def on_task_finished(db: Session, command: Command, status: str, output: s
             await _to_user(db, user.id, command.device_id, build_message("clarification", {
                 "command_id": command.id, "intent": "recovery." + code.lower(), "question": "Want me to try to fix it?", "options": options,
             }, task_id=str(command.id)))
+        await _agent_next(db, user, command, plan, status, output, conv)
+
+
+async def _agent_next(db, user, command, plan, status, output, conv) -> None:
+    """The bounded agent loop (only for requests planned by OpenAI tool calling); it never breaks the task that just finished."""
+    if not plan.get("agent"):
+        return
+    try:
+        from app.agents import agent_loop
+        await agent_loop.continue_after(db, user, command, plan, status, output, conv, tool_result(command, status, output), run_calls)
+    except Exception as exc:
+        log.warning("agent loop stopped: %s", str(exc)[:200])
 
 
 async def _auto_screenshot(db: Session, user: User, command: Command, target: dict, conv) -> None:

@@ -14,7 +14,19 @@ class Settings(BaseSettings):
     GROQ_REASONING_EFFORT: str = "low"
     # tried in order when the main model is rate limited (429) or down; each model has its own limits on Groq
     GROQ_FALLBACK_MODELS: str = "openai/gpt-oss-120b,llama-3.3-70b-versatile,llama-3.1-8b-instant"
+    # OpenAI is the chat/planning model (app/services/openai_client.py). Groq above is only the fallback when no OPENAI_API_KEY is set.
     OPENAI_API_KEY: Optional[str] = None
+    OPENAI_MODEL: str = "gpt-5-mini"            # never switched silently: an unsupported model is reported, not replaced
+    OPENAI_REASONING_EFFORT: str = "low"        # minimal | low | medium | high (reasoning models only)
+    OPENAI_MAX_OUTPUT_TOKENS: int = 4000        # includes the model's hidden reasoning tokens
+    OPENAI_TIMEOUT_SECONDS: float = 30.0
+    OPENAI_MAX_RETRIES: int = 2                 # transient errors only (network, timeout, 5xx, short rate limits)
+    # USD per 1M tokens, for the per-conversation cost estimate (gpt-5-mini list prices; change them with the model)
+    OPENAI_PRICE_INPUT_PER_M: float = 0.25
+    OPENAI_PRICE_CACHED_INPUT_PER_M: float = 0.025
+    OPENAI_PRICE_OUTPUT_PER_M: float = 2.00
+    # Agent loop: the most model turns one request may take
+    AGENT_MAX_ITERATIONS: int = 4
 
     # Email (Gmail SMTP). Legacy SMTP_USER / SMTP_PASSWORD names still work.
     EMAIL_HOST: str = "smtp.gmail.com"

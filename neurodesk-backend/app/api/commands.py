@@ -215,6 +215,9 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
         # Blocking (network calls to the AI): keep it off the event loop so WebSocket keep-alives still flow.
         planned = tool_planner.in_app_call(text)  # "10+2*5 (in Calculator)": a sure thing, no AI needed
         if planned is None:
+            from app.services import openai_client
+            openai_client.current_conversation.set(conv.id if conv else None)  # the tokens/cost of this chat's model calls are added up per conversation
+            openai_client.current_user.set(user.id)
             planned = await run_in_threadpool(tool_planner.plan, db, user.id, text, extra_context)
         failure = None
         if planned is None or planned["type"] == "failed":
@@ -232,7 +235,7 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
             return await orchestrator.cannot(db, user, device_id, text, reason, conv,
                                              "UNSAFE_REQUEST" if planned["type"] == "unsafe" else "UNSUPPORTED_REQUEST")
         if planned["type"] == "calls":
-            return await orchestrator.run_calls(db, user, device_id, text, planned["calls"], conv, source)
+            return await orchestrator.run_calls(db, user, device_id, text, planned["calls"], conv, source, agent=planned.get("agent"))
         result = {"type": "clarification", "intent": "clarify", "question": planned["question"],
                   "options": planned["options"] or ["Try saying it with the app, file or website you mean"]}
 
@@ -340,6 +343,10 @@ _NOT_UNDERSTOOD = {
     "ai_unavailable": "My language understanding is not available right now, so I could only handle simple requests such as \"open Chrome\". Please try again in a moment.",
     "ai_busy": "The AI service is busy (usage limit reached for the moment), so I could only handle simple requests such as \"open Chrome\". Please try again in a minute.",
     "ai_slow": "The AI service did not answer in time, so I could only handle simple requests such as \"open Chrome\". Please send it again.",
+    "ai_no_credit": "The AI account has no credit left, so I could only handle simple requests such as \"open Chrome\". The server owner needs to add OpenAI credit.",
+    "ai_bad_key": "The AI service rejected the server's API key, so I could only handle simple requests such as \"open Chrome\". The server owner needs to update the key.",
+    "ai_bad_model": "The configured AI model is not available to the server's OpenAI account, so I could only handle simple requests such as \"open Chrome\". The server owner needs to check OPENAI_MODEL.",
+    "ai_network": "I could not reach the AI service, so I could only handle simple requests such as \"open Chrome\". Please try again in a moment.",
     "unparseable": "I couldn't read my own plan for that request. Please try again, or say it with the app, file or website you mean.",
     "no_valid_tool": "I don't have a tool on your PC for that request. I can open apps and websites, work with files, run terminal commands, take screenshots and more. Say which of those you mean.",
 }

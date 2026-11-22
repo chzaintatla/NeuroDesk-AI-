@@ -14,7 +14,8 @@ from app.services import device_state_service
 
 MAX_MESSAGES = 10
 LINE_LIMIT = 220
-TOTAL_LIMIT = 1800
+TOTAL_LIMIT = 2200
+OLDER_REQUESTS = 6
 
 
 def _clip(text: str, limit: int = LINE_LIMIT) -> str:
@@ -42,6 +43,11 @@ def build_chat_context(db: Session, conversation_id: int, device_id: int) -> str
             lines.append("NeuroDesk: " + _clip(m.content))
 
     parts = []
+    if rows:  # a cheap summary of what came before the window: the older requests, one short line each (no model call)
+        older = (db.query(Message).filter(Message.conversation_id == conversation_id, Message.role == "user", Message.id < rows[-1].id)
+                 .order_by(Message.id.desc()).limit(OLDER_REQUESTS).all())
+        if older:
+            parts.append("Earlier requests in this chat (oldest first): " + "; ".join(_clip(m.content, 70) for m in reversed(older)))
     if lines:
         parts.append("Conversation so far (oldest first):\n" + "\n".join(lines))
     state = device_state_service.format_state(device_state_service.get_state(db, device_id))

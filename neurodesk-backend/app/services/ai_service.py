@@ -6,6 +6,7 @@ import time
 from typing import Optional
 from openai import BadRequestError, NotFoundError, OpenAI, PermissionDeniedError, RateLimitError
 from app.core.config import settings
+from app.services import openai_client
 
 _DESTRUCTIVE_PATTERN = re.compile(
     r'(Remove-Item|del\s|rd\s+/s|format\s|diskpart|shutdown|restart|reboot|reg\s+delete|Clear-|wipe|rmdir)',
@@ -50,6 +51,25 @@ CALL_TIMEOUT = 20.0   # seconds for one request when the caller gives no timeout
 MIN_CALL = 3.0        # a model is not tried with less than this left
 
 
+def _openai_json(messages: list, max_tokens: int, timeout: Optional[float], budget: Optional[float]) -> Optional[str]:
+    """llm_json on OpenAI (JSON mode). last_error keeps the old words (rate_limited, timeout, error) and adds the new ones."""
+    global last_error
+    msgs = list(messages)
+    if not any("json" in str(m.get("content", "")).lower() for m in msgs):  # JSON mode requires the word in the prompt
+        msgs.insert(0, {"role": "system", "content": "Reply with one JSON object."})
+    try:
+        res = openai_client.chat_sync(msgs, json_mode=True, max_tokens=max_tokens, purpose="json", timeout=timeout, budget=budget or TOTAL_BUDGET + 10)
+    except openai_client.OpenAIError as exc:
+        last_error = exc.code if exc.code in ("invalid_key", "insufficient_quota", "unsupported_model", "network", "no_key") else openai_client.LEGACY.get(exc.code, "error")
+        return None
+    except Exception as exc:
+        log.error("OpenAI call failed: %s", openai_client.scrub(exc))
+        last_error = "error"
+        return None
+    last_error = ""
+    return res.text or None
+
+
 def llm_json(messages: list, max_tokens: int = 2048, temperature: float = 0.1, timeout: Optional[float] = None, models: Optional[list] = None,
              budget: Optional[float] = None) -> Optional[str]:
     """Asks the model for a JSON object and returns its text, or None if it can't answer.
@@ -57,6 +77,8 @@ def llm_json(messages: list, max_tokens: int = 2048, temperature: float = 0.1, t
     occasionally); other errors are logged instead of being silently swallowed. The whole call, over all models, stays within `budget`
     seconds (TOTAL_BUDGET by default), and one request within `timeout` (CALL_TIMEOUT by default)."""
     global last_error
+    if openai_client.enabled():  # OpenAI is the main model; Groq below is only used when there is no OpenAI key
+        return _openai_json(messages, max_tokens, timeout, budget)
     client = _get_groq_client()
     if not client:
         last_error = "no_key"

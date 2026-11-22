@@ -10,7 +10,8 @@ import re
 from typing import Optional
 
 from app.agents.langchain_agent import build_context
-from app.services import ai_service
+from app.agents import openai_planner
+from app.services import ai_service, openai_client
 from app.tools import registry
 
 log = logging.getLogger("neurodesk.planner")
@@ -76,12 +77,15 @@ def plan(db, user_id: int, text: str, extra_context: str = "") -> Optional[dict]
     context = build_context(db, user_id, text)
     if extra_context:
         context = (context + "\n\n" if context else "Context:\n") + extra_context
+    if openai_client.enabled():  # native tool calling (app/agents/openai_planner.py); the JSON-in-text planner below is the Groq fallback
+        return openai_planner.plan(context, text)
     system = _SYSTEM.format(tools=registry.describe_for_llm(), max_calls=MAX_CALLS, context=context)
     raw = ai_service.llm_json([{"role": "system", "content": system}, {"role": "user", "content": text}], max_tokens=1500)
     if not raw:
         why = ai_service.last_error
         return {"type": "failed", "code": "COMMAND_UNDERSTANDING_FAILED",
-                "reason": {"rate_limited": "ai_busy", "timeout": "ai_slow"}.get(why, "ai_unavailable")}
+                "reason": {"rate_limited": "ai_busy", "timeout": "ai_slow", "insufficient_quota": "ai_no_credit", "invalid_key": "ai_bad_key",
+                          "unsupported_model": "ai_bad_model", "network": "ai_network"}.get(why, "ai_unavailable")}
     data = parse_reply(raw)
     if data is None:
         log.warning("planner returned unusable output: %s", raw[:200])

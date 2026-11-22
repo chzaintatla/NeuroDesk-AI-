@@ -668,3 +668,19 @@ class FormTemplate(Base):
     domain = Column(String, index=True)
     mappings_json = Column(Text, default="[]")   # [{"label", "vault_key"}] and [{"label", "doc_type"}] for upload fields
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class LLMUsage(Base):
+    """One model call: its tokens and estimated cost, so a conversation's AI cost can be added up. No prompt text is stored."""
+    __tablename__ = "llm_usage"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, nullable=True, index=True)
+    conversation_id = Column(Integer, nullable=True, index=True)
+    model = Column(String(80))
+    purpose = Column(String(40))  # plan | agent | json
+    prompt_tokens = Column(Integer, default=0)
+    cached_tokens = Column(Integer, default=0)
+    completion_tokens = Column(Integer, default=0)
+    reasoning_tokens = Column(Integer, default=0)
+    cost_usd = Column(String(32), default="0")  # decimal text, summed in Python (SQLite has no exact decimals)
+    created_at = Column(DateTime, default=datetime.utcnow)
