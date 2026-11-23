@@ -1,6 +1,7 @@
 """Form automation endpoints. The backend itself checks the approval and the draft version before a submission is
 allowed; a disabled button in an app is not what protects the user."""
-from typing import Any, List, Optional
+
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -26,14 +27,29 @@ def _session(db: Session, user: User, sid: int) -> FormSession:
 
 def session_out(db: Session, s: FormSession) -> dict:
     atts = fs.attachments_of(db, s)
-    return {"id": s.id, "conversation_id": s.conversation_id, "task_id": s.task_id, "device_id": s.device_id, "form_url": s.form_url, "final_url": s.final_url,
-            "form_title": s.form_title, "domain": s.domain, "workflow_status": s.workflow_status, "status_reason": s.status_reason,
-            "schema_version": s.schema_version, "draft_version": s.draft_version, "approved": bool(s.approved_draft_hash),
-            "approval_timestamp": s.approval_timestamp.isoformat() + "Z" if s.approval_timestamp else None,
-            "submitted_timestamp": s.submitted_timestamp.isoformat() + "Z" if s.submitted_timestamp else None,
-            "confirmation_reference": s.confirmation_reference, "field_count": len(fs.fields_of(db, s)), "attachment_count": len(atts),
-            "risk": fs._load(s.risk_json, []), "created_at": s.created_at.isoformat() + "Z" if s.created_at else None,
-            "updated_at": s.updated_at.isoformat() + "Z" if s.updated_at else None}
+    return {
+        "id": s.id,
+        "conversation_id": s.conversation_id,
+        "task_id": s.task_id,
+        "device_id": s.device_id,
+        "form_url": s.form_url,
+        "final_url": s.final_url,
+        "form_title": s.form_title,
+        "domain": s.domain,
+        "workflow_status": s.workflow_status,
+        "status_reason": s.status_reason,
+        "schema_version": s.schema_version,
+        "draft_version": s.draft_version,
+        "approved": bool(s.approved_draft_hash),
+        "approval_timestamp": s.approval_timestamp.isoformat() + "Z" if s.approval_timestamp else None,
+        "submitted_timestamp": s.submitted_timestamp.isoformat() + "Z" if s.submitted_timestamp else None,
+        "confirmation_reference": s.confirmation_reference,
+        "field_count": len(fs.fields_of(db, s)),
+        "attachment_count": len(atts),
+        "risk": fs._load(s.risk_json, []),
+        "created_at": s.created_at.isoformat() + "Z" if s.created_at else None,
+        "updated_at": s.updated_at.isoformat() + "Z" if s.updated_at else None,
+    }
 
 
 class SessionIn(BaseModel):
@@ -44,11 +60,19 @@ class SessionIn(BaseModel):
 
 @router.post("/sessions")
 async def create_session(body: SessionIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    conv = db.query(Conversation).filter(Conversation.id == body.conversation_id, Conversation.user_id == user.id).first()
+    conv = (
+        db.query(Conversation).filter(Conversation.id == body.conversation_id, Conversation.user_id == user.id).first()
+    )
     if conv is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Conversation not found."})
     if not conv.browser_device_id:
-        raise HTTPException(status_code=409, detail={"code": "no_browser", "message": "Choose a browser profile in this chat first (say \"browser automation\")."})
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "no_browser",
+                "message": 'Choose a browser profile in this chat first (say "browser automation").',
+            },
+        )
     try:
         s = await fs.start(db, user, conv, conv.browser_device_id, body.url, body.instructions)
     except fs.FormError as exc:
@@ -57,7 +81,9 @@ async def create_session(body: SessionIn, user: User = Depends(get_current_user)
 
 
 @router.get("/sessions")
-def list_sessions(conversation_id: Optional[int] = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_sessions(
+    conversation_id: Optional[int] = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     q = db.query(FormSession).filter(FormSession.user_id == user.id)
     if conversation_id:
         q = q.filter(FormSession.conversation_id == conversation_id)
@@ -90,7 +116,13 @@ class FieldIn(BaseModel):
 
 
 @router.patch("/sessions/{session_id}/fields/{field_key}")
-async def patch_field(session_id: int, field_key: str, body: FieldIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def patch_field(
+    session_id: int,
+    field_key: str,
+    body: FieldIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     s = _session(db, user, session_id)
     try:
         await fs.set_field(db, user, s, field_key, body.value)
@@ -101,25 +133,37 @@ async def patch_field(session_id: int, field_key: str, body: FieldIn, user: User
 
 class AttachmentIn(BaseModel):
     field_key: str
-    source: str                      # pc | chat
-    path: Optional[str] = Field(None, max_length=1000)   # a path ON THE USER'S PC (only the Windows agent opens it)
+    source: str  # pc | chat
+    path: Optional[str] = Field(None, max_length=1000)  # a path ON THE USER'S PC (only the Windows agent opens it)
     file_id: Optional[str] = Field(None, max_length=64)  # a file already uploaded in the chat
 
 
 @router.post("/sessions/{session_id}/attachments")
-async def add_attachment(session_id: int, body: AttachmentIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def add_attachment(
+    session_id: int, body: AttachmentIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     s = _session(db, user, session_id)
     try:
         a = await fs.add_attachment(db, user, s, body.field_key, body.source, body.path, body.file_id)
     except fs.FormError as exc:
         raise _err(exc)
-    return {"id": a.id, "field": a.field_key, "name": a.original_filename, "source": a.source, "status": a.upload_status, "draft_version": s.draft_version}
+    return {
+        "id": a.id,
+        "field": a.field_key,
+        "name": a.original_filename,
+        "source": a.source,
+        "status": a.upload_status,
+        "draft_version": s.draft_version,
+    }
 
 
 @router.delete("/sessions/{session_id}/attachments/{attachment_id}")
-async def remove_attachment(session_id: int, attachment_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def remove_attachment(
+    session_id: int, attachment_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     s = _session(db, user, session_id)
     from app.database.models import FormAttachment
+
     a = db.query(FormAttachment).filter(FormAttachment.id == attachment_id, FormAttachment.session_id == s.id).first()
     if a is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Attachment not found."})
@@ -151,9 +195,19 @@ def get_pages(session_id: int, user: User = Depends(get_current_user), db: Sessi
     r = fs.review(db, s)
     pages = {}
     for f in r["fields"]:
-        pages.setdefault(f["page"], []).append({k: f[k] for k in ("key", "label", "type", "required", "display", "validation", "options", "low_confidence")})
-    return {"session_id": s.id, "status": s.workflow_status, "current_page": fs.current_page(db, s), "total_pages_known": fs.total_pages(db, s),
-            "pages": [{"page": n, "fields": fl} for n, fl in sorted(pages.items())]}
+        pages.setdefault(f["page"], []).append(
+            {
+                k: f[k]
+                for k in ("key", "label", "type", "required", "display", "validation", "options", "low_confidence")
+            }
+        )
+    return {
+        "session_id": s.id,
+        "status": s.workflow_status,
+        "current_page": fs.current_page(db, s),
+        "total_pages_known": fs.total_pages(db, s),
+        "pages": [{"page": n, "fields": fl} for n, fl in sorted(pages.items())],
+    }
 
 
 @router.post("/sessions/{session_id}/pages/confirm")
@@ -173,13 +227,20 @@ class ApproveIn(BaseModel):
 
 
 @router.post("/sessions/{session_id}/approve")
-async def approve(session_id: int, body: ApproveIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def approve(
+    session_id: int, body: ApproveIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     s = _session(db, user, session_id)
     try:
         ap = await fs.approve(db, user, s, body.draft_version, body.final_confirm)
     except fs.FormError as exc:
         raise _err(exc)
-    return {"approval_id": ap.id, "draft_version": ap.draft_version, "expires_at": ap.expires_at.isoformat() + "Z", "message": "Approved. Submitting will send exactly this draft."}
+    return {
+        "approval_id": ap.id,
+        "draft_version": ap.draft_version,
+        "expires_at": ap.expires_at.isoformat() + "Z",
+        "message": "Approved. Submitting will send exactly this draft.",
+    }
 
 
 @router.post("/sessions/{session_id}/submit")
@@ -202,13 +263,22 @@ async def cancel(session_id: int, user: User = Depends(get_current_user), db: Se
 @router.get("/sessions/{session_id}/result")
 def result(session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     s = _session(db, user, session_id)
-    return {"status": s.workflow_status, "reason": s.status_reason, "form_title": s.form_title, "domain": s.domain, "final_url": s.final_url,
-            "submitted_at": s.submitted_timestamp.isoformat() + "Z" if s.submitted_timestamp else None, "confirmation_reference": s.confirmation_reference,
-            "confirmed": s.workflow_status == "COMPLETED", "unknown": s.workflow_status == "RESULT_UNKNOWN",
-            "files": [a.original_filename for a in fs.attachments_of(db, s)]}
+    return {
+        "status": s.workflow_status,
+        "reason": s.status_reason,
+        "form_title": s.form_title,
+        "domain": s.domain,
+        "final_url": s.final_url,
+        "submitted_at": s.submitted_timestamp.isoformat() + "Z" if s.submitted_timestamp else None,
+        "confirmation_reference": s.confirmation_reference,
+        "confirmed": s.workflow_status == "COMPLETED",
+        "unknown": s.workflow_status == "RESULT_UNKNOWN",
+        "files": [a.original_filename for a in fs.attachments_of(db, s)],
+    }
 
 
 # ---------------------------------------------------------------- saved details and templates (the user's own data)
+
 
 class ProfileItemIn(BaseModel):
     label: str = Field(..., max_length=80)
@@ -225,7 +295,9 @@ def list_profile(user: User = Depends(get_current_user), db: Session = Depends(g
 @router.put("/profile")
 def save_profile_item(body: ProfileItemIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return form_vault.item_out(form_vault.upsert(db, user, body.label, body.value, "user", body.sensitive, body.allow_auto_use))
+        return form_vault.item_out(
+            form_vault.upsert(db, user, body.label, body.value, "user", body.sensitive, body.allow_auto_use)
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={"code": "bad_item", "message": str(exc)})
 

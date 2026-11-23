@@ -12,8 +12,8 @@ client as app.services.ai_service so this works with the one API key already
 configured, without pulling in a separate langchain-groq/langchain-openai
 integration package.
 """
+
 import json
-import os
 from typing import List, Optional
 
 from langchain_core.prompts import ChatPromptTemplate
@@ -21,7 +21,6 @@ from langchain_core.output_parsers import JsonOutputParser
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.database.models import AIMemory, Command, Device, SystemInventory, UserMemory
 from app.security.permission_service import category_for_plan, risk_for_plan
 from app.services import ai_service, learning_service
@@ -32,6 +31,7 @@ CONFIDENCE_THRESHOLD = 0.55
 # ---------------------------------------------------------------------------
 # Structured output schemas
 # ---------------------------------------------------------------------------
+
 
 class IntentResult(BaseModel):
     intent: str = Field(description="Short snake_case label for what the user wants, e.g. open_application, find_file")
@@ -59,40 +59,51 @@ class Plan(BaseModel):
 # LLM client (shared with ai_service so one GROQ_API_KEY drives both)
 # ---------------------------------------------------------------------------
 
+
 def _get_client():
     return ai_service._get_groq_client()
 
 
-_INTENT_PROMPT = ChatPromptTemplate.from_messages([
-    ("system",
-     "You classify a user's natural-language command to a Windows desktop assistant.\n"
-     "Output ONLY a JSON object: {{\"intent\": <snake_case label>, \"confidence\": <0.0-1.0>, "
-     "\"clarification_options\": [<string>, ...]}}.\n"
-     "confidence should be LOW (below 0.5) when the command is vague, ambiguous, or missing a "
-     "clear target (e.g. \"prepare my work\", \"sort this out\", \"do the thing\"). In that case "
-     "populate clarification_options with 2-5 short, concrete guesses at what the user might mean, "
-     "phrased as actions (e.g. \"Organize your files\", \"Open your project\"). Otherwise leave "
-     "clarification_options empty.\n"
-     "{context}"),
-    ("user", "{command}"),
-])
+_INTENT_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You classify a user's natural-language command to a Windows desktop assistant.\n"
+            'Output ONLY a JSON object: {{"intent": <snake_case label>, "confidence": <0.0-1.0>, '
+            '"clarification_options": [<string>, ...]}}.\n'
+            "confidence should be LOW (below 0.5) when the command is vague, ambiguous, or missing a "
+            'clear target (e.g. "prepare my work", "sort this out", "do the thing"). In that case '
+            "populate clarification_options with 2-5 short, concrete guesses at what the user might mean, "
+            'phrased as actions (e.g. "Organize your files", "Open your project"). Otherwise leave '
+            "clarification_options empty.\n"
+            "{context}",
+        ),
+        ("user", "{command}"),
+    ]
+)
 
-_PLANNER_PROMPT = ChatPromptTemplate.from_messages([
-    ("system",
-     # escape the literal JSON braces so the template doesn't read them as variables
-     ai_service.PLANNER_SYSTEM_PROMPT.replace("{", "{{").replace("}", "}}") + "\n\n"
-     "The user's command may require MORE THAN ONE step (e.g. \"open Chrome, go to my portal, and "
-     "download the result\" is three steps). When it does, output a JSON object "
-     "{{\"steps\": [<step>, <step>, ...]}} where each <step> follows the schema above. For a "
-     "single-step command, still output {{\"steps\": [<the one step>]}}.\n"
-     "{context}"),
-    ("user", "{command}"),
-])
+_PLANNER_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            # escape the literal JSON braces so the template doesn't read them as variables
+            ai_service.PLANNER_SYSTEM_PROMPT.replace("{", "{{").replace("}", "}}") + "\n\n"
+            "The user's command may require MORE THAN ONE step (e.g. \"open Chrome, go to my portal, and "
+            'download the result" is three steps). When it does, output a JSON object '
+            '{{"steps": [<step>, <step>, ...]}} where each <step> follows the schema above. For a '
+            'single-step command, still output {{"steps": [<the one step>]}}.\n'
+            "{context}",
+        ),
+        ("user", "{command}"),
+    ]
+)
 
 
 def _invoke_json(prompt: ChatPromptTemplate, **kwargs) -> Optional[dict]:
     messages = prompt.format_messages(**kwargs)
-    text = ai_service.llm_json([{"role": m.type if m.type != "human" else "user", "content": m.content} for m in messages])
+    text = ai_service.llm_json(
+        [{"role": m.type if m.type != "human" else "user", "content": m.content} for m in messages]
+    )
     if not text:
         return None
     try:
@@ -105,33 +116,18 @@ def _invoke_json(prompt: ChatPromptTemplate, **kwargs) -> Optional[dict]:
 # Context Manager
 # ---------------------------------------------------------------------------
 
+
 def build_context(db: Session, user_id: int, command: str = "") -> str:
     """Pull recently-learned facts and recent command history so the planner can
     resolve references like "my FYP folder" instead of treating every command
     as if it were the user's first."""
-    memories = (
-        db.query(AIMemory)
-        .filter(AIMemory.user_id == user_id)
-        .order_by(AIMemory.id.desc())
-        .limit(5)
-        .all()
-    )
+    memories = db.query(AIMemory).filter(AIMemory.user_id == user_id).order_by(AIMemory.id.desc()).limit(5).all()
     recent_commands = (
-        db.query(Command)
-        .filter(Command.user_id == user_id)
-        .order_by(Command.created_at.desc())
-        .limit(5)
-        .all()
+        db.query(Command).filter(Command.user_id == user_id).order_by(Command.created_at.desc()).limit(5).all()
     )
 
     # notes the user saved in Neuro Memory ("my project is in F:\Fyp", "use my Work profile for email")
-    notes = (
-        db.query(UserMemory)
-        .filter(UserMemory.user_id == user_id)
-        .order_by(UserMemory.id.desc())
-        .limit(10)
-        .all()
-    )
+    notes = db.query(UserMemory).filter(UserMemory.user_id == user_id).order_by(UserMemory.id.desc()).limit(10).all()
 
     lines = []
     if memories or notes:
@@ -168,6 +164,7 @@ def build_context(db: Session, user_id: int, command: str = "") -> str:
 # ---------------------------------------------------------------------------
 # Intent Detection
 # ---------------------------------------------------------------------------
+
 
 def detect_intent(command: str, context: str = "") -> IntentResult:
     data = _invoke_json(_INTENT_PROMPT, command=command, context=context)
@@ -228,6 +225,7 @@ def select_tools(plan: Plan) -> List[dict]:
 # ---------------------------------------------------------------------------
 # Orchestrator — the actual intent -> context -> plan -> tool-selection loop
 # ---------------------------------------------------------------------------
+
 
 def run_agent_loop(db: Session, user_id: int, command: str, extra_context: str = "") -> dict:
     """Entry point used by the command API. Returns either:

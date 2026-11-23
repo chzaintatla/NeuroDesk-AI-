@@ -6,6 +6,7 @@ from app.schemas.master_schemas import WorkflowCreate
 
 router = APIRouter(prefix="/workflows", tags=["Workflows"])
 
+
 @router.post("/create")
 def create_workflow(wf: WorkflowCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if wf.device_id:
@@ -31,6 +32,7 @@ def create_workflow(wf: WorkflowCreate, user: User = Depends(get_current_user), 
 
     return {"status": "created", "workflow_id": workflow.id}
 
+
 @router.post("/run")
 async def run_workflow(workflow_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     workflow = db.query(Workflow).filter(Workflow.id == workflow_id, Workflow.user_id == user.id).first()
@@ -42,7 +44,9 @@ async def run_workflow(workflow_id: int, user: User = Depends(get_current_user),
     if not device:
         raise HTTPException(status_code=404, detail="Workflow's target device not found or not owned by user")
 
-    steps = db.query(WorkflowStep).filter(WorkflowStep.workflow_id == workflow.id).order_by(WorkflowStep.step_order).all()
+    steps = (
+        db.query(WorkflowStep).filter(WorkflowStep.workflow_id == workflow.id).order_by(WorkflowStep.step_order).all()
+    )
     if not steps:
         raise HTTPException(status_code=400, detail="Workflow contains no steps")
 

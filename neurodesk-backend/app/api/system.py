@@ -9,14 +9,17 @@ import psutil
 
 router = APIRouter(prefix="/system", tags=["System"])
 
+
 @router.get("/cpu")
 def get_cpu(user: User = Depends(get_current_user)):
     return {"cpu_usage": f"{psutil.cpu_percent(interval=0.5)}%"}
 
+
 @router.get("/memory")
 def get_memory(user: User = Depends(get_current_user)):
     mem = psutil.virtual_memory()
-    return {"memory_usage": f"{round(mem.used / 1024 ** 3, 1)}GB/{round(mem.total / 1024 ** 3, 1)}GB"}
+    return {"memory_usage": f"{round(mem.used / 1024**3, 1)}GB/{round(mem.total / 1024**3, 1)}GB"}
+
 
 @router.post("/run-command")
 async def run_command(cmd: SystemCommand, user: User = Depends(get_current_user), db: Session = Depends(get_db)):

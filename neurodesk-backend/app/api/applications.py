@@ -2,6 +2,7 @@
 windows. Every step runs on the PC through the normal task pipeline (permissions, history); the client follows it with
 GET /commands/{id}. Only ids are accepted: an app id from the stored list, a window handle and process id from the
 PC's own running list — never a path or command."""
+
 import json
 from typing import Optional
 
@@ -26,11 +27,18 @@ def _device(db: Session, user: User, device_id: int) -> Device:
 
 def _online(device_id: int) -> None:
     if not manager.is_device_online(device_id):
-        raise HTTPException(status_code=409, detail={"code": "pc_offline", "message": "The PC is offline. Turn it on and open NeuroDesk on it."})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "pc_offline", "message": "The PC is offline. Turn it on and open NeuroDesk on it."},
+        )
 
 
 def _app(db: Session, device_id: int, app_id: str) -> InstalledApplication:
-    a = db.query(InstalledApplication).filter(InstalledApplication.device_id == device_id, InstalledApplication.app_id == app_id).first()
+    a = (
+        db.query(InstalledApplication)
+        .filter(InstalledApplication.device_id == device_id, InstalledApplication.app_id == app_id)
+        .first()
+    )
     if a is None:
         raise HTTPException(status_code=404, detail="That app is not in this PC's app list. Refresh the list.")
     return a
@@ -54,8 +62,11 @@ async def discover(device_id: int, user: User = Depends(get_current_user), db: S
 def running_last(device_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _device(db, user, device_id)
     inv = db.query(SystemInventory).filter(SystemInventory.device_id == device_id).first()
-    return {"device_online": manager.is_device_online(device_id), "observed_at": inv.running_at.isoformat() + "Z" if inv and inv.running_at else None,
-            "running": json.loads(inv.running_json) if inv and inv.running_json else []}
+    return {
+        "device_online": manager.is_device_online(device_id),
+        "observed_at": inv.running_at.isoformat() + "Z" if inv and inv.running_at else None,
+        "running": json.loads(inv.running_json) if inv and inv.running_json else [],
+    }
 
 
 @router.post("/{device_id}/applications/running")
@@ -83,16 +94,25 @@ class LaunchIn(BaseModel):
 
 
 @router.post("/{device_id}/applications/{app_id}/launch")
-async def launch(device_id: int, app_id: str, body: LaunchIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def launch(
+    device_id: int, app_id: str, body: LaunchIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     _device(db, user, device_id)
     a = _app(db, device_id, app_id)
     if not a.launchable:
-        raise HTTPException(status_code=422, detail={"code": "no_launch_target", "message": f"{a.name} has no registered way to be opened."})
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "no_launch_target", "message": f"{a.name} has no registered way to be opened."},
+        )
     _online(device_id)
     if body.path:
-        cmd = await svc.dispatch(db, user, device_id, "open_with", {"app_id": app_id, "path": body.path}, f"Open {body.path} in {a.name}")
+        cmd = await svc.dispatch(
+            db, user, device_id, "open_with", {"app_id": app_id, "path": body.path}, f"Open {body.path} in {a.name}"
+        )
     else:
-        cmd = await svc.dispatch(db, user, device_id, "launch", {"app_id": app_id, "new_instance": body.new_instance}, f"Open {a.name}")
+        cmd = await svc.dispatch(
+            db, user, device_id, "launch", {"app_id": app_id, "new_instance": body.new_instance}, f"Open {a.name}"
+        )
     return {"command_id": cmd.id, "status": cmd.status}
 
 
@@ -104,12 +124,26 @@ class WindowIn(BaseModel):
 
 
 @router.post("/{device_id}/applications/windows/action")
-async def window_action(device_id: int, body: WindowIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def window_action(
+    device_id: int, body: WindowIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     _device(db, user, device_id)
     if body.action not in svc.WINDOW_ACTIONS:
         raise HTTPException(status_code=422, detail="Unknown window action")
     _online(device_id)
-    what = {"focus": "Bring to front", "minimize": "Minimize", "maximize": "Maximize", "restore": "Restore", "close": "Close"}[body.action]
-    cmd = await svc.dispatch(db, user, device_id, "window", {"hwnd": body.hwnd, "pid": body.pid, "action": body.action},
-                             f"{what} \"{(body.title or 'window')[:60]}\"")
+    what = {
+        "focus": "Bring to front",
+        "minimize": "Minimize",
+        "maximize": "Maximize",
+        "restore": "Restore",
+        "close": "Close",
+    }[body.action]
+    cmd = await svc.dispatch(
+        db,
+        user,
+        device_id,
+        "window",
+        {"hwnd": body.hwnd, "pid": body.pid, "action": body.action},
+        f'{what} "{(body.title or "window")[:60]}"',
+    )
     return {"command_id": cmd.id, "status": cmd.status}

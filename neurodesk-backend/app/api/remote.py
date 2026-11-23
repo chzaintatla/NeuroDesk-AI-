@@ -1,4 +1,5 @@
 """Remote desktop: /api/remote/* and the socket /ws/remote/{session_id} (see app/services/remote_session_service.py)."""
+
 import asyncio
 import json
 import time
@@ -13,6 +14,7 @@ from app.api.pairing import device_for_token
 from app.database.models import User
 from app.schemas import remote_schema as rs
 from app.services import remote_session_service as remote
+from app.services import selection_service as sel
 from app.services import signaling_service
 
 router = APIRouter(prefix="/api/remote", tags=["Remote desktop"])
@@ -34,24 +36,45 @@ async def connect(req: rs.ConnectRequest, user: User = Depends(get_current_user)
         session, token, device = await remote.connect(db, user, req.device_id, req.phone_id)
     except remote.RemoteDesktopError as exc:
         raise _fail(exc)
-    return {"session_id": session.id, "session_token": token, "ws_path": f"/ws/remote/{session.id}", "code": session.code,
-            "expires_at": datetime.fromtimestamp(session.expires_at, timezone.utc).isoformat(),
-            "device": remote.device_out(device), "ice_servers": signaling_service.get_ice_servers()}
+    return {
+        "session_id": session.id,
+        "session_token": token,
+        "ws_path": f"/ws/remote/{session.id}",
+        "code": session.code,
+        "expires_at": datetime.fromtimestamp(session.expires_at, timezone.utc).isoformat(),
+        "device": remote.device_out(device),
+        "ice_servers": signaling_service.get_ice_servers(),
+    }
 
 
 @router.post("/attach", response_model=rs.AttachResponse)
-async def attach(req: rs.AttachRequest, db: Session = Depends(get_db),
-                 x_device_token: Optional[str] = Header(default=None), x_device_id: Optional[int] = Header(default=None)):
+async def attach(
+    req: rs.AttachRequest,
+    db: Session = Depends(get_db),
+    x_device_token: Optional[str] = Header(default=None),
+    x_device_id: Optional[int] = Header(default=None),
+):
     """The PC takes its side, with its pairing credential. A sign-in token is deliberately not accepted here."""
     device = device_for_token(db, x_device_id, x_device_token) if x_device_id is not None and x_device_token else None
     if device is None:
-        raise HTTPException(status_code=401, detail={"code": "not_paired", "message": "This PC is not paired. Scan its QR code with the phone again."})
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "not_paired", "message": "This PC is not paired. Scan its QR code with the phone again."},
+        )
     try:
         session, token = remote.attach(req.session_id, device)
     except remote.RemoteDesktopError as exc:
         raise _fail(exc)
-    return {"session_id": session.id, "session_token": token, "code": session.code, "requester": session.requester,
-            "expires_in": max(60, int(session.expires_at - time.time())), "phone_id": session.phone_id}
+    return {
+        "session_id": session.id,
+        "session_token": token,
+        "code": session.code,
+        "requester": session.requester,
+        "expires_in": max(60, int(session.expires_at - time.time())),
+        "phone_id": session.phone_id,
+        # the signed-in owner chose (Settings) that their own phones start without the question on this PC
+        "auto_approve": sel.get_pref(db, device.user_id, "remote_auto_approve") == "on",
+    }
 
 
 @router.post("/disconnect", response_model=rs.OkResponse)
@@ -77,7 +100,9 @@ async def status(device_id: int, user: User = Depends(get_current_user), db: Ses
 
 
 @router.post("/offer", response_model=rs.OkResponse)
-async def offer(req: rs.OfferRequest, user: User = Depends(get_current_user), x_remote_token: Optional[str] = Header(default=None)):
+async def offer(
+    req: rs.OfferRequest, user: User = Depends(get_current_user), x_remote_token: Optional[str] = Header(default=None)
+):
     """The phone's offer over HTTP; the answer comes on the socket."""
     try:
         session = remote.owned(req.session_id, user.id)
@@ -97,9 +122,13 @@ async def answer(req: rs.AnswerRequest, x_remote_token: Optional[str] = Header(d
     """The PC's answer over HTTP, with the PC side's session token."""
     session = remote._sessions.get(req.session_id)
     if session is None or session.side_of(x_remote_token) != "pc":
-        raise HTTPException(status_code=401, detail={"code": "bad_token", "message": "The session token is missing or wrong."})
+        raise HTTPException(
+            status_code=401, detail={"code": "bad_token", "message": "The session token is missing or wrong."}
+        )
     if not await remote.answer(session, req.sdp, req.offer_id):
-        raise HTTPException(status_code=409, detail={"code": "phone_unreachable", "message": "The phone is reconnecting."})
+        raise HTTPException(
+            status_code=409, detail={"code": "phone_unreachable", "message": "The phone is reconnecting."}
+        )
     return {"ok": True}
 
 

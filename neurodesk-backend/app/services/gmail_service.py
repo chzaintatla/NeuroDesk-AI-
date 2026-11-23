@@ -8,6 +8,7 @@ Every network call goes through `_http` (one place to mock in tests) with retrie
 temporary server errors. Email content is untrusted input: it is returned as data and never treated as an
 instruction (see email_agent.py).
 """
+
 import base64
 import hashlib
 import re
@@ -56,15 +57,20 @@ def configured() -> bool:
 
 def _require_configured() -> None:
     if not configured():
-        raise GmailError("Gmail is not set up on the server yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).", "not_configured")
+        raise GmailError(
+            "Gmail is not set up on the server yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).", "not_configured"
+        )
 
 
 # ---------------------------------------------------------------- token encryption
 
+
 def _fernet() -> Fernet:
     key = settings.TOKEN_ENCRYPTION_KEY
     if not key:
-        key = base64.urlsafe_b64encode(hashlib.sha256(("gmail-tokens:" + settings.SECRET_KEY).encode()).digest()).decode()
+        key = base64.urlsafe_b64encode(
+            hashlib.sha256(("gmail-tokens:" + settings.SECRET_KEY).encode()).digest()
+        ).decode()
     return Fernet(key.encode() if isinstance(key, str) else key)
 
 
@@ -83,8 +89,11 @@ def decrypt(value: Optional[str]) -> Optional[str]:
 
 # ---------------------------------------------------------------- HTTP
 
+
 def _http(method: str, url: str, headers: Optional[dict] = None, body: Optional[bytes] = None) -> tuple:
     """(status, parsed JSON or {}) — the only function that talks to Google; tests replace it."""
+    if not url.startswith("https://"):
+        raise GmailError("Only https URLs may be requested.", "error")
     req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
@@ -98,7 +107,9 @@ def _http(method: str, url: str, headers: Optional[dict] = None, body: Optional[
             return exc.code, {"error": raw[:300].decode(errors="replace")}
 
 
-def _call(method: str, url: str, token: Optional[str] = None, json_body: Optional[dict] = None, form: Optional[dict] = None) -> dict:
+def _call(
+    method: str, url: str, token: Optional[str] = None, json_body: Optional[dict] = None, form: Optional[dict] = None
+) -> dict:
     headers = {}
     body = None
     if token:
@@ -112,7 +123,7 @@ def _call(method: str, url: str, token: Optional[str] = None, json_body: Optiona
     for attempt in range(4):
         status, data = _http(method, url, headers, body)
         if status in (429, 500, 502, 503, 504) and attempt < 3:
-            time.sleep(2 ** attempt)  # rate limit or a Google hiccup: wait 1, 2, 4 s
+            time.sleep(2**attempt)  # rate limit or a Google hiccup: wait 1, 2, 4 s
             continue
         break
     if 200 <= status < 300:
@@ -121,9 +132,14 @@ def _call(method: str, url: str, token: Optional[str] = None, json_body: Optiona
     err = data.get("error")
     reason = data.get("error_description") or (err.get("message") if isinstance(err, dict) else err) or ""
     if status == 401 or err == "invalid_grant":
-        raise GmailError("Google no longer accepts NeuroDesk's access to this account. Connect Gmail again.", "reconnect")
+        raise GmailError(
+            "Google no longer accepts NeuroDesk's access to this account. Connect Gmail again.", "reconnect"
+        )
     if status == 403:
-        raise GmailError(f"Google refused: {reason or 'missing permission'}.", "quota" if "rate" in str(reason).lower() or "quota" in str(reason).lower() else "error")
+        raise GmailError(
+            f"Google refused: {reason or 'missing permission'}.",
+            "quota" if "rate" in str(reason).lower() or "quota" in str(reason).lower() else "error",
+        )
     if status == 404:
         raise GmailError("That email was not found (it may have been deleted).", "not_found")
     if status == 429:
@@ -133,26 +149,40 @@ def _call(method: str, url: str, token: Optional[str] = None, json_body: Optiona
 
 # ---------------------------------------------------------------- OAuth
 
+
 def auth_url(state: str) -> str:
     _require_configured()
-    return _AUTH + "?" + urllib.parse.urlencode({
-        "client_id": settings.GOOGLE_CLIENT_ID,
-        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
-        "response_type": "code",
-        "scope": " ".join(SCOPES),
-        "access_type": "offline",  # a refresh token, so it keeps working without signing in again
-        "prompt": "consent",
-        "include_granted_scopes": "true",
-        "state": state,
-    })
+    return (
+        _AUTH
+        + "?"
+        + urllib.parse.urlencode(
+            {
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+                "response_type": "code",
+                "scope": " ".join(SCOPES),
+                "access_type": "offline",  # a refresh token, so it keeps working without signing in again
+                "prompt": "consent",
+                "include_granted_scopes": "true",
+                "state": state,
+            }
+        )
+    )
 
 
 def exchange_code(code: str) -> dict:
     _require_configured()
-    return _call("POST", _TOKEN, form={
-        "code": code, "client_id": settings.GOOGLE_CLIENT_ID, "client_secret": settings.GOOGLE_CLIENT_SECRET,
-        "redirect_uri": settings.GOOGLE_REDIRECT_URI, "grant_type": "authorization_code",
-    })
+    return _call(
+        "POST",
+        _TOKEN,
+        form={
+            "code": code,
+            "client_id": settings.GOOGLE_CLIENT_ID,
+            "client_secret": settings.GOOGLE_CLIENT_SECRET,
+            "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+            "grant_type": "authorization_code",
+        },
+    )
 
 
 def profile_email(access: str) -> str:
@@ -185,10 +215,16 @@ def access_token(db: Session, account: EmailAccount) -> str:
     refresh = decrypt(account.refresh_token_enc)
     if not refresh:
         raise GmailError("This Gmail account needs to be connected again.", "reconnect")
-    tokens = _call("POST", _TOKEN, form={
-        "client_id": settings.GOOGLE_CLIENT_ID, "client_secret": settings.GOOGLE_CLIENT_SECRET,
-        "refresh_token": refresh, "grant_type": "refresh_token",
-    })
+    tokens = _call(
+        "POST",
+        _TOKEN,
+        form={
+            "client_id": settings.GOOGLE_CLIENT_ID,
+            "client_secret": settings.GOOGLE_CLIENT_SECRET,
+            "refresh_token": refresh,
+            "grant_type": "refresh_token",
+        },
+    )
     account.access_token_enc = encrypt(tokens["access_token"])
     account.access_expires_at = datetime.utcnow() + timedelta(seconds=int(tokens.get("expires_in", 3600)) - 60)
     db.commit()
@@ -207,6 +243,7 @@ def revoke(db: Session, account: EmailAccount) -> None:
 
 
 # ---------------------------------------------------------------- dates
+
 
 def day_range(day: str, tz_offset_minutes: int = 0, now: Optional[datetime] = None) -> tuple:
     """The user's local calendar day as a UTC [start, end) range. "today" ends now; "yesterday" is the whole
@@ -233,6 +270,7 @@ def range_query(start_utc: datetime, end_utc: datetime) -> str:
 
 # ---------------------------------------------------------------- reading
 
+
 def list_message_ids(db: Session, account: EmailAccount, query: str, limit: int = MAX_MESSAGES) -> tuple:
     """(ids, complete): every match, following page tokens, up to `limit`. complete=False if it stopped early."""
     token = access_token(db, account)
@@ -250,8 +288,14 @@ def list_message_ids(db: Session, account: EmailAccount, query: str, limit: int 
             return ids[:limit], False
 
 
-def list_page(db: Session, account: EmailAccount, query: str = "", label_ids: Optional[list] = None, limit: int = 20,
-              page_token: Optional[str] = None) -> tuple:
+def list_page(
+    db: Session,
+    account: EmailAccount,
+    query: str = "",
+    label_ids: Optional[list] = None,
+    limit: int = 20,
+    page_token: Optional[str] = None,
+) -> tuple:
     """(message metadata list, next page token) for the inbox / a label / a search: one page, newest first, no bodies."""
     token = access_token(db, account)
     params = [("maxResults", str(max(1, min(limit, 50)))), ("includeSpamTrash", "false")]
@@ -303,7 +347,9 @@ def _attachments(part: dict) -> list:
     """Names, types and sizes of the attachments in a payload (metadata only: the files are never downloaded)."""
     found = []
     if part.get("filename"):
-        found.append({"name": part["filename"], "type": part.get("mimeType", ""), "size": (part.get("body") or {}).get("size")})
+        found.append(
+            {"name": part["filename"], "type": part.get("mimeType", ""), "size": (part.get("body") or {}).get("size")}
+        )
     for p in part.get("parts") or []:
         found += _attachments(p)
     return found
@@ -354,7 +400,9 @@ def get_thread(db: Session, account: EmailAccount, thread_id: str) -> list:
     return [parse_message(m) for m in raw.get("messages", [])]
 
 
-def messages_between(db: Session, account: EmailAccount, start_utc: datetime, end_utc: datetime, extra_query: str = "") -> dict:
+def messages_between(
+    db: Session, account: EmailAccount, start_utc: datetime, end_utc: datetime, extra_query: str = ""
+) -> dict:
     """Received mail (not sent, not spam/trash) in [start, end), oldest first."""
     query = f"{range_query(start_utc, end_utc)} -in:sent -in:chats {extra_query}".strip()
     ids, complete = list_message_ids(db, account, query)
@@ -363,9 +411,21 @@ def messages_between(db: Session, account: EmailAccount, start_utc: datetime, en
     return {"messages": messages, "complete": complete, "query": query}
 
 
-_SYSTEM_LABELS = {"INBOX": "Inbox", "STARRED": "Starred", "IMPORTANT": "Important", "UNREAD": "Unread", "SENT": "Sent", "DRAFT": "Drafts",
-                  "SPAM": "Spam", "TRASH": "Trash", "CATEGORY_PERSONAL": "Personal", "CATEGORY_SOCIAL": "Social", "CATEGORY_PROMOTIONS": "Promotions",
-                  "CATEGORY_UPDATES": "Updates", "CATEGORY_FORUMS": "Forums"}
+_SYSTEM_LABELS = {
+    "INBOX": "Inbox",
+    "STARRED": "Starred",
+    "IMPORTANT": "Important",
+    "UNREAD": "Unread",
+    "SENT": "Sent",
+    "DRAFT": "Drafts",
+    "SPAM": "Spam",
+    "TRASH": "Trash",
+    "CATEGORY_PERSONAL": "Personal",
+    "CATEGORY_SOCIAL": "Social",
+    "CATEGORY_PROMOTIONS": "Promotions",
+    "CATEGORY_UPDATES": "Updates",
+    "CATEGORY_FORUMS": "Forums",
+}
 
 
 def list_labels(db: Session, account: EmailAccount) -> list:
@@ -383,6 +443,7 @@ def list_labels(db: Session, account: EmailAccount) -> list:
 
 # ---------------------------------------------------------------- sending
 
+
 def _verify_sent(token: str, message_id: Optional[str]) -> bool:
     try:
         check = _call("GET", f"{_API}/messages/{message_id}?format=minimal", token=token)
@@ -391,12 +452,22 @@ def _verify_sent(token: str, message_id: Optional[str]) -> bool:
         return False
 
 
-def build_mime(sender: str, to: list, cc: list, bcc: list, subject: str, body: str, attachments: Optional[list] = None,
-               in_reply_to: str = "", references: str = ""):
+def build_mime(
+    sender: str,
+    to: list,
+    cc: list,
+    bcc: list,
+    subject: str,
+    body: str,
+    attachments: Optional[list] = None,
+    in_reply_to: str = "",
+    references: str = "",
+):
     """The message. `sender` is always the connected account's address. attachments: [(filename, bytes, mime_type)]."""
     from email.mime.application import MIMEApplication
     from email.mime.multipart import MIMEMultipart
     from email.utils import formataddr  # noqa: F401
+
     if attachments:
         mime = MIMEMultipart("mixed")
         mime.attach(MIMEText(body, "plain", "utf-8"))
@@ -419,8 +490,19 @@ def build_mime(sender: str, to: list, cc: list, bcc: list, subject: str, body: s
     return mime
 
 
-def send_message(db: Session, account: EmailAccount, to: list, cc: list, bcc: list, subject: str, body: str,
-                 attachments: Optional[list] = None, thread_id: Optional[str] = None, in_reply_to: str = "", references: str = "") -> dict:
+def send_message(
+    db: Session,
+    account: EmailAccount,
+    to: list,
+    cc: list,
+    bcc: list,
+    subject: str,
+    body: str,
+    attachments: Optional[list] = None,
+    thread_id: Optional[str] = None,
+    in_reply_to: str = "",
+    references: str = "",
+) -> dict:
     """Sends from `account` (From is the account's own address, never anything else) and checks Gmail has it in Sent."""
     token = access_token(db, account)
     mime = build_mime(account.email, to, cc, bcc, subject, body, attachments, in_reply_to, references)
@@ -428,8 +510,14 @@ def send_message(db: Session, account: EmailAccount, to: list, cc: list, bcc: li
     if thread_id:
         payload["threadId"] = thread_id
     sent = _call("POST", f"{_API}/messages/send", token=token, json_body=payload)
-    return {"id": sent.get("id"), "thread_id": sent.get("threadId"), "to": ", ".join(to), "subject": subject,
-            "verified": _verify_sent(token, sent.get("id")), "link": f"https://mail.google.com/mail/u/0/#sent/{sent.get('id')}"}
+    return {
+        "id": sent.get("id"),
+        "thread_id": sent.get("threadId"),
+        "to": ", ".join(to),
+        "subject": subject,
+        "verified": _verify_sent(token, sent.get("id")),
+        "link": f"https://mail.google.com/mail/u/0/#sent/{sent.get('id')}",
+    }
 
 
 def send_reply(db: Session, account: EmailAccount, original: dict, body: str) -> dict:
@@ -438,5 +526,15 @@ def send_reply(db: Session, account: EmailAccount, original: dict, body: str) ->
     subject = original.get("subject") or ""
     if not subject.lower().startswith("re:"):
         subject = "Re: " + subject
-    return send_message(db, account, [to], [], [], subject, body, thread_id=original.get("thread_id"),
-                        in_reply_to=original.get("message_id_header") or "", references=original.get("references", ""))
+    return send_message(
+        db,
+        account,
+        [to],
+        [],
+        [],
+        subject,
+        body,
+        thread_id=original.get("thread_id"),
+        in_reply_to=original.get("message_id_header") or "",
+        references=original.get("references", ""),
+    )

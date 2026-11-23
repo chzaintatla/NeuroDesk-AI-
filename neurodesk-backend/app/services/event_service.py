@@ -3,6 +3,7 @@
 Each event is saved and, when something is listening, pushed to the apps as `execution.event` so the
 progress screen shows what really happened instead of a guess.
 """
+
 import json
 from typing import Optional
 
@@ -28,26 +29,45 @@ def event_out(e: ExecutionEvent) -> dict:
     }
 
 
-def record_event(db: Session, command: Command, event_type: str, message: str, meta: Optional[dict] = None) -> ExecutionEvent:
-    last = db.query(ExecutionEvent).filter(ExecutionEvent.command_id == command.id).order_by(ExecutionEvent.id.desc()).first()
+def record_event(
+    db: Session, command: Command, event_type: str, message: str, meta: Optional[dict] = None
+) -> ExecutionEvent:
+    last = (
+        db.query(ExecutionEvent)
+        .filter(ExecutionEvent.command_id == command.id)
+        .order_by(ExecutionEvent.id.desc())
+        .first()
+    )
     if last and last.event_type == event_type and last.message == message:
         return last  # the agent can report the same status twice
-    row = ExecutionEvent(command_id=command.id, device_id=command.device_id, event_type=event_type, message=message, meta=json.dumps(meta) if meta else None)
+    row = ExecutionEvent(
+        command_id=command.id,
+        device_id=command.device_id,
+        event_type=event_type,
+        message=message,
+        meta=json.dumps(meta) if meta else None,
+    )
     db.add(row)
     db.commit()
     db.refresh(row)
     return row
 
 
-async def emit_event(db: Session, command: Command, event_type: str, message: str, meta: Optional[dict] = None) -> ExecutionEvent:
+async def emit_event(
+    db: Session, command: Command, event_type: str, message: str, meta: Optional[dict] = None
+) -> ExecutionEvent:
     row = record_event(db, command, event_type, message, meta)
     await manager.send_to_device(
-        build_message("execution.event", {**event_out(row), "conversation_id": command.conversation_id}, task_id=str(command.id)),
+        build_message(
+            "execution.event", {**event_out(row), "conversation_id": command.conversation_id}, task_id=str(command.id)
+        ),
         command.device_id,
     )
     return row
 
 
 def events_for(db: Session, command_id: int) -> list:
-    rows = db.query(ExecutionEvent).filter(ExecutionEvent.command_id == command_id).order_by(ExecutionEvent.id.asc()).all()
+    rows = (
+        db.query(ExecutionEvent).filter(ExecutionEvent.command_id == command_id).order_by(ExecutionEvent.id.asc()).all()
+    )
     return [event_out(r) for r in rows]

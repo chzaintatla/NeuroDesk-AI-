@@ -12,6 +12,7 @@ caller got here, so no route can run something the user has not allowed:
 
 It never approves anything and never treats a delivered or displayed request as an answer.
 """
+
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -50,8 +51,12 @@ def check(db: Session, command: Command, plan: dict):
     decision, _category, _risk, _mode = permission_service.policy_decision(db, command.user_id, plan)
     if decision == "deny":
         return "POLICY_DENIED"
-    latest = (db.query(PermissionRequest).filter(PermissionRequest.command_id == command.id)
-              .order_by(PermissionRequest.task_version.desc(), PermissionRequest.id.desc()).first())
+    latest = (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.command_id == command.id)
+        .order_by(PermissionRequest.task_version.desc(), PermissionRequest.id.desc())
+        .first()
+    )
     if latest is None:
         return None if decision == "allow" else "NO_APPROVAL"
     if latest.status in av.APPROVED:
@@ -59,12 +64,20 @@ def check(db: Session, command: Command, plan: dict):
             return "ACTION_CHANGED"
         # an approval is for now, not for ever: a riskier task has a shorter window (a queued shutdown must not
         # run half an hour later because the PC was off)
-        if latest.resolved_at is not None and latest.category != "external" \
-                and datetime.utcnow() - latest.resolved_at > permission_service.approval_valid_for(latest.risk_level):
+        if (
+            latest.resolved_at is not None
+            and latest.category != "external"
+            and datetime.utcnow() - latest.resolved_at > permission_service.approval_valid_for(latest.risk_level)
+        ):
             return "APPROVAL_EXPIRED"
         return None
-    return {"pending": "APPROVAL_PENDING", "denied": "DENIED", "expired": "EXPIRED", "cancelled": "CANCELLED",
-            "invalidated": "INVALIDATED"}.get(latest.status, "NO_APPROVAL")
+    return {
+        "pending": "APPROVAL_PENDING",
+        "denied": "DENIED",
+        "expired": "EXPIRED",
+        "cancelled": "CANCELLED",
+        "invalidated": "INVALIDATED",
+    }.get(latest.status, "NO_APPROVAL")
 
 
 def authorize(db: Session, command: Command, plan: dict) -> None:
@@ -72,6 +85,13 @@ def authorize(db: Session, command: Command, plan: dict) -> None:
     code = check(db, command, plan)
     if code is None:
         return
-    permission_service.log_audit(db, command.user_id, "execution_blocked", result="denied", command_id=command.id,
-                                 device_id=command.device_id, detail=code)
+    permission_service.log_audit(
+        db,
+        command.user_id,
+        "execution_blocked",
+        result="denied",
+        command_id=command.id,
+        device_id=command.device_id,
+        detail=code,
+    )
     raise ExecutionBlocked(code)

@@ -1,5 +1,6 @@
 """A model that is rate limited (or just timed out) is left alone for a while, so the next commands answer from the rules at once
 instead of each waiting for the same 429 / timeout (this was the 68-second tail in the held-out measurement)."""
+
 import httpx
 import pytest
 from openai import APITimeoutError, NotFoundError, RateLimitError
@@ -55,16 +56,16 @@ def _use(monkeypatch, behaviours):
 def test_a_rate_limited_model_is_skipped_until_its_cooldown_ends(monkeypatch):
     calls = _use(monkeypatch, {"m1": _limited(), "m2": '{"ok": 1}'})
     assert ai_service.llm_json([], models=["m1", "m2"]) == '{"ok": 1}'
-    assert calls.calls == ["m1", "m2"]                                  # first time: m1 said no, m2 answered
+    assert calls.calls == ["m1", "m2"]  # first time: m1 said no, m2 answered
     assert ai_service.llm_json([], models=["m1", "m2"]) == '{"ok": 1}'
-    assert calls.calls == ["m1", "m2", "m2"]                            # now m1 is not even tried
+    assert calls.calls == ["m1", "m2", "m2"]  # now m1 is not even tried
 
 
 def test_when_every_model_is_cooling_down_it_returns_at_once_and_says_why(monkeypatch):
     calls = _use(monkeypatch, {"m1": _limited()})
     assert ai_service.llm_json([], models=["m1"]) is None
     assert ai_service.last_error == "rate_limited"
-    assert ai_service.llm_json([], models=["m1"]) is None               # no second network call
+    assert ai_service.llm_json([], models=["m1"]) is None  # no second network call
     assert calls.calls == ["m1"] and ai_service.last_error == "rate_limited"
 
 
@@ -75,10 +76,10 @@ def test_the_cooldown_follows_retry_after_and_then_ends(monkeypatch):
     ai_service.llm_json([], models=["m1"])
     clock[0] += 4
     ai_service.llm_json([], models=["m1"])
-    assert calls.calls == ["m1"]                                        # still cooling at +4s
+    assert calls.calls == ["m1"]  # still cooling at +4s
     clock[0] += 2
     ai_service.llm_json([], models=["m1"])
-    assert calls.calls == ["m1", "m1"]                                  # tried again at +6s
+    assert calls.calls == ["m1", "m1"]  # tried again at +6s
 
 
 def test_a_timeout_pauses_that_model_briefly(monkeypatch):
@@ -111,22 +112,27 @@ def test_the_whole_call_stays_within_its_budget_across_models(monkeypatch):
     monkeypatch.setattr(ai_service.time, "monotonic", lambda: clock[0])
     real_create = calls.create
 
-    def slow(**kw):                                # each request that times out has used its whole timeout
+    def slow(**kw):  # each request that times out has used its whole timeout
         try:
             return real_create(**kw)
         finally:
             clock[0] += _use.client.options[-1]["timeout"]
+
     calls.create = slow
     assert ai_service.llm_json([], models=["m1", "m2", "m3", "m4"], budget=30.0) is None
     assert ai_service.last_error == "timeout"
-    assert calls.calls == ["m1", "m2"]            # 20 s + 10 s used the 30 s; m3 and m4 are not tried
+    assert calls.calls == ["m1", "m2"]  # 20 s + 10 s used the 30 s; m3 and m4 are not tried
     assert [o["timeout"] for o in _use.client.options] == [20.0, 10.0]
 
 
 def test_a_model_the_key_cannot_use_is_left_out_for_an_hour(monkeypatch):
-    gone = NotFoundError("no such model", response=httpx.Response(404, request=httpx.Request("POST", "https://api.groq.com/x")), body=None)
+    gone = NotFoundError(
+        "no such model",
+        response=httpx.Response(404, request=httpx.Request("POST", "https://api.groq.com/x")),
+        body=None,
+    )
     calls = _use(monkeypatch, {"old": gone, "new": '{"ok": 1}'})
     assert ai_service.llm_json([], models=["old", "new"]) == '{"ok": 1}'
     assert ai_service.llm_json([], models=["old", "new"]) == '{"ok": 1}'
-    assert calls.calls == ["old", "new", "new"]                          # "old" was asked once, not on every command
+    assert calls.calls == ["old", "new", "new"]  # "old" was asked once, not on every command
     assert ai_service._cool["old"] - ai_service.time.monotonic() > 3000

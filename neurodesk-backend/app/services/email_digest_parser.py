@@ -4,20 +4,34 @@ no network, so it is the same for the chat, the Mail screen and schedules.
 
 What it does not do: guess. A missing or ambiguous essential detail comes back in `ask` so the caller asks the user.
 """
+
 import re
 from datetime import datetime
 from typing import Optional
 
 from app.services.email_chat import _FROM_NAME, natural_day
 
-STRATEGIES = ("today", "yesterday", "previous_24h", "last_7_days", "previous_week", "current_week", "last_30_days",
-              "previous_month", "current_month", "date", "custom")
+STRATEGIES = (
+    "today",
+    "yesterday",
+    "previous_24h",
+    "last_7_days",
+    "previous_week",
+    "current_week",
+    "last_30_days",
+    "previous_month",
+    "current_month",
+    "date",
+    "custom",
+)
 
 _EMAIL_WORDS = r"(?:e-?mails?|inbox|mails?|messages)"
 # a request about reading/summarising mail (the schedule words below turn it into a schedule request)
 DIGEST_REQUEST = re.compile(
     rf"\b(?:summari[sz]e|summary|digest|recap|overview|what\s+(?:e-?mails?|happened)|what\s+did\s+i\s+(?:receive|get)|"
-    rf"show|give\s+me|list|find|read|any)\b.*\b{_EMAIL_WORDS}\b|\b{_EMAIL_WORDS}\b.*\b(?:summary|summari[sz]e|digest)\b", re.I)
+    rf"show|give\s+me|list|find|read|any)\b.*\b{_EMAIL_WORDS}\b|\b{_EMAIL_WORDS}\b.*\b(?:summary|summari[sz]e|digest)\b",
+    re.I,
+)
 _PERIODS = [  # order matters: the most specific words first
     (r"\b(?:last|previous|past)\s+24\s*(?:hours|hrs|h)\b", "previous_24h"),
     (r"\b(?:last|past|previous)\s+30\s+days\b", "last_30_days"),
@@ -34,7 +48,11 @@ _AMBIGUOUS = re.compile(r"\b(\d{1,2})[/.](\d{1,2})(?:[/.]\d{2,4})?\b")
 
 
 def _dates_in_range(text: str, tz_minutes: int, now: Optional[datetime]) -> Optional[tuple]:
-    m = re.search(r"\b(?:between|from)\s+(.+?)\s+(?:and|to|until|through|-|–)\s+(.+?)(?:\s*$|[?.!,]|\s+(?:in|on|for|from|please)\b)", text, re.I)
+    m = re.search(
+        r"\b(?:between|from)\s+(.+?)\s+(?:and|to|until|through|-|–)\s+(.+?)(?:\s*$|[?.!,]|\s+(?:in|on|for|from|please)\b)",
+        text,
+        re.I,
+    )
     if not m:
         return None
     a, b = natural_day(m.group(1), tz_minutes, now), natural_day(m.group(2), tz_minutes, now)
@@ -71,7 +89,9 @@ def parse_schedule(text: str) -> Optional[dict]:
         found = {"frequency": "weekly", "weekdays": day_names}
     elif re.search(r"\bevery\s+week\b|\bweekly\b", t):
         found = {"frequency": "weekly", "weekdays": [0]}
-    elif re.search(r"\bevery\s+(?:day|morning|evening|night|afternoon)\b|\bdaily\b|\beach\s+(?:day|morning|evening|night)\b", t):
+    elif re.search(
+        r"\bevery\s+(?:day|morning|evening|night|afternoon)\b|\bdaily\b|\beach\s+(?:day|morning|evening|night)\b", t
+    ):
         found = {"frequency": "daily"}
     elif re.search(r"\b(?:schedule|automatically|automate)\b", t) and _time_of(t):
         found = {"frequency": "daily"}
@@ -84,8 +104,23 @@ def parse_schedule(text: str) -> Optional[dict]:
 def parse(text: str, tz_minutes: int = 0, now: Optional[datetime] = None) -> dict:
     t = text.strip()
     low = t.lower()
-    out = {"period": None, "filters": {"unread": False, "important": False, "needs_response": False, "sender": "", "subject": "", "keyword": "", "label": ""},
-           "account_hint": None, "all_accounts": False, "schedule": parse_schedule(t), "ask": None, "ask_options": []}
+    out = {
+        "period": None,
+        "filters": {
+            "unread": False,
+            "important": False,
+            "needs_response": False,
+            "sender": "",
+            "subject": "",
+            "keyword": "",
+            "label": "",
+        },
+        "account_hint": None,
+        "all_accounts": False,
+        "schedule": parse_schedule(t),
+        "ask": None,
+        "ask_options": [],
+    }
 
     # ---- period
     period = None
@@ -101,7 +136,9 @@ def parse(text: str, tz_minutes: int = 0, now: Optional[datetime] = None) -> dic
     if period is None:
         amb = _AMBIGUOUS.search(low)
         if amb and int(amb.group(1)) <= 12 and int(amb.group(2)) <= 12 and amb.group(1) != amb.group(2):
-            out["ask"] = f"Did you mean {amb.group(1)}/{amb.group(2)} as day/month or month/day? Please write the date out, for example 13 November."
+            out["ask"] = (
+                f"Did you mean {amb.group(1)}/{amb.group(2)} as day/month or month/day? Please write the date out, for example 13 November."
+            )
         elif re.search(r"\byesterday\b", low) and not re.search(r"day\s+before\s+yesterday", low):
             period = {"strategy": "yesterday"}
         else:
@@ -117,25 +154,61 @@ def parse(text: str, tz_minutes: int = 0, now: Optional[datetime] = None) -> dic
     f = out["filters"]
     f["unread"] = bool(re.search(r"\bunread\b|\bnot\s+(?:yet\s+)?read\b", low))
     f["important"] = bool(re.search(r"\bimportant\b|\bpriority\b|\burgent\b", low))
-    f["needs_response"] = bool(re.search(r"need(?:s)?\s+(?:my\s+)?(?:response|reply|answer)|waiting\s+for\s+(?:my\s+)?(?:reply|response)|awaiting\s+(?:my\s+)?(?:reply|response)|(?:require|requiring)s?\s+(?:a\s+)?(?:response|reply)", low))
-    m = re.search(r"(?:containing|with|about|matching)?\s*[\"“']?([\w-]+(?:\s[\w-]+)?)[\"”']?\s+in\s+(?:the\s+)?subject", low)
+    f["needs_response"] = bool(
+        re.search(
+            r"need(?:s)?\s+(?:my\s+)?(?:response|reply|answer)|waiting\s+for\s+(?:my\s+)?(?:reply|response)|awaiting\s+(?:my\s+)?(?:reply|response)|(?:require|requiring)s?\s+(?:a\s+)?(?:response|reply)",
+            low,
+        )
+    )
+    m = re.search(
+        r"(?:containing|with|about|matching)?\s*[\"“']?([\w-]+(?:\s[\w-]+)?)[\"”']?\s+in\s+(?:the\s+)?subject", low
+    )
     if m:
         f["subject"] = re.sub(r"^(?:containing|with|about|matching|the|emails?)\s+", "", m.group(1).strip())
-    m = re.search(r"\bsubject\s+(?:line\s+)?(?:contains?|containing|has|is|matches)\s+[\"“']?([\w -]{2,40}?)[\"”']?(?:$|[?.!,]| and )", low)
+    m = re.search(
+        r"\bsubject\s+(?:line\s+)?(?:contains?|containing|has|is|matches)\s+[\"“']?([\w -]{2,40}?)[\"”']?(?:$|[?.!,]| and )",
+        low,
+    )
     if m and not f["subject"]:
         f["subject"] = m.group(1).strip()
-    lab = re.search(r"\b(?:in|under)\s+(?:the\s+)?[\"']?([\w][\w /-]{1,40}?)[\"']?\s+(?:label|folder)\b|\b(?:label|folder)\s+[\"']?([\w][\w /-]{1,40}?)[\"']?(?=\s*(?:$|[,.]|\bemails?\b|\bmail\b))", t, re.I)
+    lab = re.search(
+        r"\b(?:in|under)\s+(?:the\s+)?[\"']?([\w][\w /-]{1,40}?)[\"']?\s+(?:label|folder)\b|\b(?:label|folder)\s+[\"']?([\w][\w /-]{1,40}?)[\"']?(?=\s*(?:$|[,.]|\bemails?\b|\bmail\b))",
+        t,
+        re.I,
+    )
     if lab:
         out["filters"]["label"] = (lab.group(1) or lab.group(2)).strip()
     sender = _FROM_NAME.search(t)
     who = sender.group(1).strip().strip('"') if sender else ""
-    if who and (natural_day(who, tz_minutes, now) or re.match(r"\d", who) or who.lower() in
-                ("my", "the", "all", "inbox", "yesterday", "today", "gmail", "outlook", "hotmail", "last", "this", "every", "each", "me")):
+    if who and (
+        natural_day(who, tz_minutes, now)
+        or re.match(r"\d", who)
+        or who.lower()
+        in (
+            "my",
+            "the",
+            "all",
+            "inbox",
+            "yesterday",
+            "today",
+            "gmail",
+            "outlook",
+            "hotmail",
+            "last",
+            "this",
+            "every",
+            "each",
+            "me",
+        )
+    ):
         who = ""
     if who and re.match(r"(?:my|the)\b", who, re.I):
         who = ""
     f["sender"] = who
-    m = re.search(r"\b(?:related\s+to|regarding|concerning|containing|matching|that\s+mention|mentioning)\s+[\"“']?([\w -]{2,40}?)[\"”']?(?:\s+in\s+the\s+subject|\s+(?:for|in|on|from)\b|$|[?.!,])", low)
+    m = re.search(
+        r"\b(?:related\s+to|regarding|concerning|containing|matching|that\s+mention|mentioning)\s+[\"“']?([\w -]{2,40}?)[\"”']?(?:\s+in\s+the\s+subject|\s+(?:for|in|on|from)\b|$|[?.!,])",
+        low,
+    )
     if m and not f["subject"]:
         f["keyword"] = m.group(1).strip()
     if not f["keyword"] and not f["subject"]:
@@ -147,14 +220,27 @@ def parse(text: str, tz_minutes: int = 0, now: Optional[datetime] = None) -> dic
     addr = _ADDRESS.search(t)
     if addr:
         out["account_hint"] = addr.group(0).lower()
-    elif re.search(r"\ball\s+(?:of\s+)?(?:my\s+)?(?:connected\s+)?(?:e-?mail\s+)?accounts\b|\bevery\s+account\b|\bboth\s+accounts\b", low):
+    elif re.search(
+        r"\ball\s+(?:of\s+)?(?:my\s+)?(?:connected\s+)?(?:e-?mail\s+)?accounts\b|\bevery\s+account\b|\bboth\s+accounts\b",
+        low,
+    ):
         out["all_accounts"] = True
     else:
-        m = re.search(r"\b(?:my\s+)?(work|personal|office|home|school|business)\s+(?:gmail|e-?mail|account|inbox)\b", low)
+        m = re.search(
+            r"\b(?:my\s+)?(work|personal|office|home|school|business)\s+(?:gmail|e-?mail|account|inbox)\b", low
+        )
         if m:
             out["account_hint"] = m.group(1)
     return out
 
 
 def summary_type_of(filters: dict) -> str:
-    return "needs_response" if filters.get("needs_response") else "unread" if filters.get("unread") else "important" if filters.get("important") else "all"
+    return (
+        "needs_response"
+        if filters.get("needs_response")
+        else "unread"
+        if filters.get("unread")
+        else "important"
+        if filters.get("important")
+        else "all"
+    )

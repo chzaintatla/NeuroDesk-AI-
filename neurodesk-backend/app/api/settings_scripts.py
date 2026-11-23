@@ -2,6 +2,7 @@
 paired Bluetooth devices, screen resolution and brightness, sound devices and volume, power plan and battery, storage per drive,
 notifications, updates). Every script is fixed text: the only value that ever reaches one is a number checked by the caller."""
 
+
 # Brightness: Get-CimInstance returns objects without callable methods, so WmiSetBrightness has to go through
 # Invoke-CimMethod (calling it as $m.WmiSetBrightness(...) always threw, which looked like "this screen can't change").
 # The new value is read back, so the answer says what the screen is at now, not only that a command was sent.
@@ -14,10 +15,10 @@ def brightness_script(level: int) -> str:
         f"Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{{ Timeout = [uint32]1; Brightness = [byte]{level} }} | Out-Null; "
         "Start-Sleep -Milliseconds 700; "
         "$now = (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness; "
-        f"if ([math]::Abs([int]$now - {level}) -le 2) {{ \"Brightness is now $now% (you asked for {level}%).\" }} "
-        f"else {{ \"Asked for {level}% but the screen reports $now%.\" }} "
+        f'if ([math]::Abs([int]$now - {level}) -le 2) {{ "Brightness is now $now% (you asked for {level}%)." }} '
+        f'else {{ "Asked for {level}% but the screen reports $now%." }} '
         "} catch { throw \"Windows can't change this screen's brightness from here (desktop monitors and some external screens "
-        "only have buttons on the monitor itself). Details: $($_.Exception.Message)\" }"
+        'only have buttons on the monitor itself). Details: $($_.Exception.Message)" }'
     )
 
 
@@ -101,9 +102,11 @@ public static class NdAudio {
 """
 
 _SOUND = (
-    "try { Add-Type -TypeDefinition @'\n" + _SOUND_CS + "\n'@ -ErrorAction Stop; $r = [NdAudio]::Read() -split '\\|'; \"Volume: $($r[0])% ($($r[1]))\" } "
+    "try { Add-Type -TypeDefinition @'\n"
+    + _SOUND_CS
+    + "\n'@ -ErrorAction Stop; $r = [NdAudio]::Read() -split '\\|'; \"Volume: $($r[0])% ($($r[1]))\" } "
     "catch { 'Volume: could not be read on this PC' }\n"
-    "Get-CimInstance Win32_SoundDevice | ForEach-Object { \"- $($_.Name) - $($_.Status)\" }\n"
+    'Get-CimInstance Win32_SoundDevice | ForEach-Object { "- $($_.Name) - $($_.Status)" }\n'
 )
 
 _POWER = r"""

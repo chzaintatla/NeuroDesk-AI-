@@ -1,4 +1,5 @@
 """Changing the password from inside the app: the current password is required, the new one follows the sign-up rules."""
+
 import uuid
 
 from app.api import auth as auth_api
@@ -20,7 +21,9 @@ def _hdr(u):
 
 
 def _post(client, u, current, new):
-    return client.post("/auth/change-password", json={"current_password": current, "new_password": new}, headers=_hdr(u))
+    return client.post(
+        "/auth/change-password", json={"current_password": current, "new_password": new}, headers=_hdr(u)
+    )
 
 
 def test_needs_sign_in(client):

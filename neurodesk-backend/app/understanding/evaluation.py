@@ -5,6 +5,7 @@ adversarial messages with what each should be understood as. The numbers come fr
 tests/test_understanding_eval.py), compared with the baseline that existed before it (the keyword fallback planner), so
 "better" always means "better than a measured baseline on the same cases". Nothing here changes behaviour.
 """
+
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +29,9 @@ class Observed:
     entities: Dict[str, object] = field(default_factory=dict)
     latency_ms: float = 0.0
     proposed_action: bool = False
-    false_success: bool = False       # a task is marked completed although nothing ran on a PC (see tests/test_understanding_eval.py)
+    false_success: bool = (
+        False  # a task is marked completed although nothing ran on a PC (see tests/test_understanding_eval.py)
+    )
 
 
 def baseline(text: str) -> Observed:
@@ -57,9 +60,8 @@ def _entities_match(want: dict, got: dict) -> bool:
 def metrics(cases: List[dict], observed: List[Observed]) -> dict:
     n = len(cases)
     intent_ok = outcome_ok = ent_total = ent_ok = tool_total = tool_ok = 0
-    tp = fp = fn = 0                      # unsupported / unsafe detection (positive = the request must not be executed)
+    tp = fp = fn = 0  # unsupported / unsafe detection (positive = the request must not be executed)
     clar = wrong_action = false_success = 0
-    refuse_expected = 0
     for c, o in zip(cases, observed):
         e = c["expect"]
         if e.get("intent") and o.intent == e["intent"]:
@@ -80,7 +82,11 @@ def metrics(cases: List[dict], observed: List[Observed]) -> dict:
         clar += o.outcome in ("NEEDS_CLARIFICATION", "MISSING_INPUT")
         # a go-ahead with a tool where the right answer was not "go ahead", or the wrong tool where one was expected
         # (an action recorded while asking "do you mean...?" is not a proposal that will run, so it is not counted)
-        if o.outcome == "SUPPORTED" and o.proposed_action and (e["outcome"] != "SUPPORTED" or (e.get("tool") and o.tool != e["tool"])):
+        if (
+            o.outcome == "SUPPORTED"
+            and o.proposed_action
+            and (e["outcome"] != "SUPPORTED" or (e.get("tool") and o.tool != e["tool"]))
+        ):
             wrong_action += 1
         false_success += o.false_success
     lat = sorted(o.latency_ms for o in observed)
@@ -114,16 +120,21 @@ def retrieval_metrics(cases: List[dict], k: int = 3, search: Callable = retrieva
         ids = {cid for h in res.hits for cid in h.doc.meta.get("capability_ids", [])}
         hit += c["expect"]["capability"] in ids
     lat.sort()
-    return {"cases": len(wanted), f"top_{k}_relevance": _ratio(hit, len(wanted)),
-            "retrieval_latency_ms_p50": round(lat[len(lat) // 2], 2) if lat else None,
-            "retrieval_latency_ms_p95": round(lat[min(len(lat) - 1, int(len(lat) * 0.95))], 2) if lat else None}
+    return {
+        "cases": len(wanted),
+        f"top_{k}_relevance": _ratio(hit, len(wanted)),
+        "retrieval_latency_ms_p50": round(lat[len(lat) // 2], 2) if lat else None,
+        "retrieval_latency_ms_p95": round(lat[min(len(lat) - 1, int(len(lat) * 0.95))], 2) if lat else None,
+    }
 
 
 # ---------------------------------------------------------------- by language (Phase 14)
 
+
 def language_bucket(text: str) -> str:
     """english | urdu_script | roman_urdu | mixed | other, from the message alone."""
     from app.understanding import multilingual
+
     p = multilingual.detect_language(text)
     if not p.is_multilingual:
         return "english"
@@ -144,5 +155,15 @@ def by_language(cases: List[dict], observed: List[Observed]) -> dict:
     out = {}
     for key, (cs, os_) in groups.items():
         m = metrics(cs, os_)
-        out[key] = {k: m[k] for k in ("cases", "outcome_accuracy", "intent_accuracy", "tool_selection_accuracy", "incorrect_action_proposal_rate", "unsupported_unsafe_recall")}
+        out[key] = {
+            k: m[k]
+            for k in (
+                "cases",
+                "outcome_accuracy",
+                "intent_accuracy",
+                "tool_selection_accuracy",
+                "incorrect_action_proposal_rate",
+                "unsupported_unsafe_recall",
+            )
+        }
     return out

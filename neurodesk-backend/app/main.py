@@ -6,8 +6,39 @@ from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from app.api import remote as remote_api
-from app.api import portal as portal_api, portal_admin as portal_admin_api
-from app.api import email_digest as email_digest_api, understanding as understanding_api, form_automation, terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences, support
+from app.api import portal as portal_api, portal_admin as portal_admin_api, portal_extra as portal_extra_api
+from app.api import (
+    email_digest as email_digest_api,
+    understanding as understanding_api,
+    form_automation,
+    terminal,
+    applications,
+    email_accounts,
+    avatar,
+    pairing,
+    conversations,
+    flows,
+    schedules,
+    quick_actions,
+    auth,
+    commands,
+    devices,
+    automation,
+    screen,
+    system,
+    email,
+    workflows,
+    memory,
+    notifications,
+    habits,
+    task_executions,
+    agent,
+    chat,
+    files,
+    permissions,
+    preferences,
+    support,
+)
 from app.core.config import settings
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
@@ -23,6 +54,7 @@ from app.services import dispatch_service, sweeper
 from app.services import conversation_service, device_state_service, presence_service
 
 from app.core import log_redaction
+
 log_redaction.install()  # no tokens or passwords in the server logs (the WebSocket URL carries ?token=)
 
 Base.metadata.create_all(bind=engine)
@@ -32,12 +64,15 @@ migrations.upgrade(engine)  # versioned changes: app/database/alembic/versions
 _seed_db = SessionLocal()
 try:
     from app.services import portal_seed
+
     portal_seed.seed(_seed_db)  # first run only: starter plans and the user guide
 finally:
     _seed_db.close()
 
+
 def _refresh_understanding() -> None:
     from app.understanding import capabilities, learning
+
     db = SessionLocal()
     try:
         capabilities.sync_to_db(db)
@@ -105,6 +140,7 @@ app.include_router(understanding_api.router)
 app.include_router(remote_api.router)
 app.include_router(portal_api.router)
 app.include_router(portal_admin_api.router)
+app.include_router(portal_extra_api.router)
 app.include_router(remote_api.ws_router)
 
 # Only the server may originate these. A client socket that could send them would skip the permission engine (a forged
@@ -135,8 +171,13 @@ def _authenticate_ws(token: Optional[str], device_id: int, device_token: Optiona
 
 
 @app.websocket("/ws/{device_id}")
-async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Optional[str] = None, client: str = "unknown",
-                             device_token: Optional[str] = None):
+async def websocket_endpoint(
+    websocket: WebSocket,
+    device_id: int,
+    token: Optional[str] = None,
+    client: str = "unknown",
+    device_token: Optional[str] = None,
+):
     """One socket per device carries every message type — commands, permission
     prompts, task results, heartbeats — each wrapped in the common envelope
     from app.websocket.protocol (message_id/type/task_id/timestamp/payload).
@@ -156,7 +197,9 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                 db.close()
         if client == "mobile":
             # Tell the desktop its phone just connected (the desktop moves on to the dashboard).
-            await manager.send_to_kind(build_message("peer.connected", {"client": "mobile"}), device_id, "desktop", "unknown")
+            await manager.send_to_kind(
+                build_message("peer.connected", {"client": "mobile"}), device_id, "desktop", "unknown"
+            )
         elif client == "desktop":
             if manager.has_mobile(device_id):
                 await websocket.send_text(json.dumps(build_message("peer.connected", {"client": "mobile"})))
@@ -166,6 +209,7 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                     await redeliver_pending(db, device_id, websocket)
                     # the app list: found again when the PC connects and it is missing or older than a day
                     from app.services import app_inventory_service
+
                     await app_inventory_service.refresh_if_stale(db, device_id)
             except Exception:
                 logging.getLogger(__name__).exception("app list refresh on connect failed")
@@ -194,7 +238,13 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                         # a file came with it (a screenshot): keep it on the saved result, so a reopened chat shows it
                         db = SessionLocal()
                         try:
-                            conversation_service.attach_file(db, payload.get("command_id"), device_id, str(payload["file_id"]), str(payload.get("file_name") or "file"))
+                            conversation_service.attach_file(
+                                db,
+                                payload.get("command_id"),
+                                device_id,
+                                str(payload["file_id"]),
+                                str(payload.get("file_name") or "file"),
+                            )
                         finally:
                             db.close()
                     await manager.send_to_device(
@@ -210,15 +260,30 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                     db = SessionLocal()
                     try:
                         reported = payload.get("state") or {}
-                        keys = {"active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url", "agent_version"}
-                        state = device_state_service.merge_state(db, device_id, {k: v for k, v in reported.items() if k in keys})
+                        keys = {
+                            "active_application",
+                            "open_applications",
+                            "workspace",
+                            "active_window",
+                            "open_file",
+                            "terminal",
+                            "last_folder",
+                            "last_file",
+                            "last_url",
+                            "agent_version",
+                        }
+                        state = device_state_service.merge_state(
+                            db, device_id, {k: v for k, v in reported.items() if k in keys}
+                        )
                         if reported.get("session") in ("locked", "unlocked"):
                             if await presence_service.session_changed(db, device_id, reported["session"]):
                                 await redeliver_pending(db, device_id, websocket)  # unlocked: run what was waiting
                             state = device_state_service.get_state(db, device_id)
                     finally:
                         db.close()
-                    await manager.send_to_device(build_message("device.state", {"device_id": device_id, "state": state}), device_id)
+                    await manager.send_to_device(
+                        build_message("device.state", {"device_id": device_id, "state": state}), device_id
+                    )
                 elif msg_type == "heartbeat":
                     if is_pc:
                         db = SessionLocal()
@@ -228,7 +293,9 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
                             db.close()
                     await websocket.send_text(json.dumps(build_message("heartbeat", {"ack": True})))
                 elif not isinstance(msg_type, str) or msg_type.startswith(_SERVER_ONLY):
-                    await websocket.send_text(json.dumps(build_message("error", {"detail": "That message can only come from the server."})))
+                    await websocket.send_text(
+                        json.dumps(build_message("error", {"detail": "That message can only come from the server."}))
+                    )
                 else:
                     # Forward as-is to the same device channel (mobile <-> desktop on the same device_id)
                     await manager.send_to_device(msg, device_id)
@@ -260,6 +327,7 @@ def home():
 def app_version():
     """The newest desktop app release, so the app can tell the user an update is available."""
     from app.core.config import settings
+
     return {"desktop": {"latest": settings.DESKTOP_LATEST_VERSION, "download_url": settings.DESKTOP_DOWNLOAD_URL}}
 
 

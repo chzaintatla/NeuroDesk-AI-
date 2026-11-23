@@ -1,4 +1,5 @@
 """Phase 5: every live event carries a schema version, an event id, its contract name and its chat."""
+
 from app.websocket.protocol import build_message
 
 

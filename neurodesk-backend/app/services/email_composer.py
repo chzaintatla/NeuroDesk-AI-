@@ -8,6 +8,7 @@ Rules this module enforces for every caller (REST, chat, apps):
   * "Sent" is only reported after the provider accepted the message; it is called verified only when Gmail's Sent label confirms it.
   * Attachments are the user's own chat files, size-capped. Recipients inferred from email content must be shown in the draft before sending.
 """
+
 import json
 import mimetypes
 import os
@@ -34,10 +35,17 @@ class ComposeError(Exception):
 
     def __init__(self, code: str, message: str, status: int = 400, recoverable: bool = True, retry_safe: bool = True):
         super().__init__(message)
-        self.code, self.message, self.status, self.recoverable, self.retry_safe = code, message, status, recoverable, retry_safe
+        self.code, self.message, self.status, self.recoverable, self.retry_safe = (
+            code,
+            message,
+            status,
+            recoverable,
+            retry_safe,
+        )
 
 
 # ---------------------------------------------------------------- helpers
+
 
 def _addresses(value, field: str) -> List[str]:
     """['Ali <ali@x.com>', 'b@y.com'] or 'a@x.com, b@y.com' -> the bare, lower-cased, de-duplicated addresses. Raises on a bad one."""
@@ -53,7 +61,7 @@ def _addresses(value, field: str) -> List[str]:
             raise ComposeError("INVALID_RECIPIENT", f"The {field} address contains characters that are not allowed.")
         addr = raw.split("<")[-1].rstrip(">").strip() if "<" in raw else raw
         if not _ADDR.match(addr):
-            raise ComposeError("INVALID_RECIPIENT", f"\"{raw[:80]}\" is not a valid email address ({field}).")
+            raise ComposeError("INVALID_RECIPIENT", f'"{raw[:80]}" is not a valid email address ({field}).')
         if addr.lower() not in out:
             out.append(addr.lower())
     if len(out) > MAX_RECIPIENTS:
@@ -89,10 +97,24 @@ def can_send(a: EmailAccount) -> Optional[str]:
 
 
 def out(d: EmailDraft) -> dict:
-    return {"id": d.id, "email_account_id": d.email_account_id, "kind": d.kind, "from": d.from_address, "to": _load(d.to_json), "cc": _load(d.cc_json),
-            "bcc": _load(d.bcc_json), "subject": d.subject, "body": d.body, "attachment_ids": _load(d.attachment_ids_json),
-            "source_message_id": d.source_message_id, "thread_id": d.thread_id, "version": d.version, "status": d.draft_status,
-            "conversation_id": d.conversation_id, "updated_at": d.updated_at.isoformat() + "Z" if d.updated_at else None}
+    return {
+        "id": d.id,
+        "email_account_id": d.email_account_id,
+        "kind": d.kind,
+        "from": d.from_address,
+        "to": _load(d.to_json),
+        "cc": _load(d.cc_json),
+        "bcc": _load(d.bcc_json),
+        "subject": d.subject,
+        "body": d.body,
+        "attachment_ids": _load(d.attachment_ids_json),
+        "source_message_id": d.source_message_id,
+        "thread_id": d.thread_id,
+        "version": d.version,
+        "status": d.draft_status,
+        "conversation_id": d.conversation_id,
+        "updated_at": d.updated_at.isoformat() + "Z" if d.updated_at else None,
+    }
 
 
 def get_draft(db: Session, user: User, draft_id: int) -> EmailDraft:
@@ -107,18 +129,29 @@ def _attachments(db: Session, user: User, ids: list) -> list:
     if len(ids) > MAX_ATTACHMENTS:
         raise ComposeError("TOO_MANY_ATTACHMENTS", f"At most {MAX_ATTACHMENTS} attachments.")
     from app.api.files import FILES_DIR
+
     files, total = [], 0
     for fid in ids:
         a = db.query(Attachment).filter(Attachment.id == str(fid), Attachment.user_id == user.id).first()
         path = os.path.join(FILES_DIR, a.stored_name) if a else None
         if a is None or not os.path.exists(path):
-            raise ComposeError("ATTACHMENT_UNAVAILABLE", "One of the attached files is not available any more. Attach it again.")
+            raise ComposeError(
+                "ATTACHMENT_UNAVAILABLE", "One of the attached files is not available any more. Attach it again."
+            )
         size = os.path.getsize(path)
         total += size
         if size > MAX_ATTACHMENT_BYTES or total > 24 * 1024 * 1024:
-            raise ComposeError("ATTACHMENT_TOO_LARGE", "The attachments are too large for email (15 MB per file, 24 MB in total).")
+            raise ComposeError(
+                "ATTACHMENT_TOO_LARGE", "The attachments are too large for email (15 MB per file, 24 MB in total)."
+            )
         with open(path, "rb") as fh:
-            files.append(((a.name or "file")[:120], fh.read(), mimetypes.guess_type(a.name or "")[0] or "application/octet-stream"))
+            files.append(
+                (
+                    (a.name or "file")[:120],
+                    fh.read(),
+                    mimetypes.guess_type(a.name or "")[0] or "application/octet-stream",
+                )
+            )
     return files
 
 
@@ -126,7 +159,11 @@ def _check_attachment_ownership(db: Session, user: User, ids: list) -> list:
     ids = [str(i) for i in (ids or [])]
     if len(ids) > MAX_ATTACHMENTS:
         raise ComposeError("TOO_MANY_ATTACHMENTS", f"At most {MAX_ATTACHMENTS} attachments.")
-    mine = {a.id for a in db.query(Attachment).filter(Attachment.user_id == user.id, Attachment.id.in_(ids))} if ids else set()
+    mine = (
+        {a.id for a in db.query(Attachment).filter(Attachment.user_id == user.id, Attachment.id.in_(ids))}
+        if ids
+        else set()
+    )
     missing = [i for i in ids if i not in mine]
     if missing:
         raise ComposeError("ATTACHMENT_UNAVAILABLE", "One of the attached files is not yours or does not exist.", 404)
@@ -135,19 +172,45 @@ def _check_attachment_ownership(db: Session, user: User, ids: list) -> list:
 
 # ---------------------------------------------------------------- compose / edit
 
-def create_draft(db: Session, user: User, account_id: Optional[int], to=None, cc=None, bcc=None, subject: str = "", body: str = "",
-                 attachment_ids=None, conversation_id: Optional[int] = None, kind: str = "new", source_message_id: Optional[str] = None,
-                 thread_id: Optional[str] = None) -> EmailDraft:
+
+def create_draft(
+    db: Session,
+    user: User,
+    account_id: Optional[int],
+    to=None,
+    cc=None,
+    bcc=None,
+    subject: str = "",
+    body: str = "",
+    attachment_ids=None,
+    conversation_id: Optional[int] = None,
+    kind: str = "new",
+    source_message_id: Optional[str] = None,
+    thread_id: Optional[str] = None,
+) -> EmailDraft:
     a = account_for(db, user, account_id)
     if kind not in ("new", "reply", "forward"):
         raise ComposeError("BAD_KIND", "A draft is a new email, a reply or a forward.")
     subject = (subject or "")[:300]
     if _BAD_HEADER.search(subject):
         raise ComposeError("INVALID_SUBJECT", "The subject cannot contain line breaks.")
-    d = EmailDraft(user_id=user.id, email_account_id=a.id, conversation_id=conversation_id, kind=kind, from_address=a.email,
-                   to_json=json.dumps(_addresses(to, "To")), cc_json=json.dumps(_addresses(cc, "Cc")), bcc_json=json.dumps(_addresses(bcc, "Bcc")),
-                   subject=subject, body=(body or "")[:MAX_BODY], attachment_ids_json=json.dumps(_check_attachment_ownership(db, user, attachment_ids)),
-                   source_message_id=source_message_id, thread_id=thread_id, version=1, draft_status="draft")
+    d = EmailDraft(
+        user_id=user.id,
+        email_account_id=a.id,
+        conversation_id=conversation_id,
+        kind=kind,
+        from_address=a.email,
+        to_json=json.dumps(_addresses(to, "To")),
+        cc_json=json.dumps(_addresses(cc, "Cc")),
+        bcc_json=json.dumps(_addresses(bcc, "Bcc")),
+        subject=subject,
+        body=(body or "")[:MAX_BODY],
+        attachment_ids_json=json.dumps(_check_attachment_ownership(db, user, attachment_ids)),
+        source_message_id=source_message_id,
+        thread_id=thread_id,
+        version=1,
+        draft_status="draft",
+    )
     db.add(d)
     db.commit()
     db.refresh(d)
@@ -184,14 +247,26 @@ def update_draft(db: Session, user: User, draft_id: int, changes: dict) -> Email
 def cancel_draft(db: Session, user: User, draft_id: int) -> EmailDraft:
     d = get_draft(db, user, draft_id)
     if d.draft_status in ("sent", "sending", "unknown"):
-        raise ComposeError("NOT_EDITABLE", "This email was already sent (or may have been), so it cannot be cancelled.", 409, recoverable=False)
+        raise ComposeError(
+            "NOT_EDITABLE",
+            "This email was already sent (or may have been), so it cannot be cancelled.",
+            409,
+            recoverable=False,
+        )
     d.draft_status = "cancelled"
     db.commit()
     return d
 
 
-def reply_draft(db: Session, user: User, account_id: int, message_id: str, body: str = "", conversation_id: Optional[int] = None,
-                reply_all: bool = False) -> EmailDraft:
+def reply_draft(
+    db: Session,
+    user: User,
+    account_id: int,
+    message_id: str,
+    body: str = "",
+    conversation_id: Optional[int] = None,
+    reply_all: bool = False,
+) -> EmailDraft:
     """A reply in the original's thread. The recipient comes from the original message and is shown in the draft for review."""
     a = account_for(db, user, account_id)
     try:
@@ -205,10 +280,14 @@ def reply_draft(db: Session, user: User, account_id: int, message_id: str, body:
     subject = orig.get("subject") or ""
     if not subject.lower().startswith("re:"):
         subject = "Re: " + subject
-    return create_draft(db, user, a.id, to, cc, [], subject, body, [], conversation_id, "reply", message_id, orig.get("thread_id"))
+    return create_draft(
+        db, user, a.id, to, cc, [], subject, body, [], conversation_id, "reply", message_id, orig.get("thread_id")
+    )
 
 
-def forward_draft(db: Session, user: User, account_id: int, message_id: str, to, note: str = "", conversation_id: Optional[int] = None) -> EmailDraft:
+def forward_draft(
+    db: Session, user: User, account_id: int, message_id: str, to, note: str = "", conversation_id: Optional[int] = None
+) -> EmailDraft:
     """A forward: the original text is quoted in the body (attachments are not copied: the user attaches files explicitly)."""
     a = account_for(db, user, account_id)
     try:
@@ -220,15 +299,21 @@ def forward_draft(db: Session, user: User, account_id: int, message_id: str, to,
         subject = "Fwd: " + subject
     quoted = (f"{note.strip()}\n\n" if note.strip() else "") + (
         f"---------- Forwarded message ----------\nFrom: {orig.get('from')}\nDate: {orig.get('received_at')}\nSubject: {orig.get('subject')}\nTo: {orig.get('to')}\n\n"
-        f"{(orig.get('body') or orig.get('snippet') or '')[:8000]}")
+        f"{(orig.get('body') or orig.get('snippet') or '')[:8000]}"
+    )
     return create_draft(db, user, a.id, to, [], [], subject, quoted, [], conversation_id, "forward", message_id, None)
 
 
 # ---------------------------------------------------------------- sending
 
+
 def _provider_error(exc: "gmail_service.GmailError") -> ComposeError:
-    table = {"reconnect": ("EMAIL_ACCOUNT_UNAUTHORIZED", 401, False), "quota": ("EMAIL_RATE_LIMITED", 429, True), "not_found": ("MESSAGE_NOT_FOUND", 404, False),
-             "not_configured": ("EMAIL_PROVIDER_UNAVAILABLE", 503, False)}
+    table = {
+        "reconnect": ("EMAIL_ACCOUNT_UNAUTHORIZED", 401, False),
+        "quota": ("EMAIL_RATE_LIMITED", 429, True),
+        "not_found": ("MESSAGE_NOT_FOUND", 404, False),
+        "not_configured": ("EMAIL_PROVIDER_UNAVAILABLE", 503, False),
+    }
     code, status, recoverable = table.get(exc.code, ("SEND_REJECTED", 502, True))
     return ComposeError(code, exc.message, status, recoverable=recoverable)
 
@@ -237,9 +322,17 @@ def send_draft(db: Session, user: User, draft_id: int, approved_version: int, ap
     """Sends exactly the version the user approved. Returns {draft, record}. Raises ComposeError (never leaks provider internals or tokens)."""
     d = get_draft(db, user, draft_id)
     if not approve:
-        raise ComposeError("APPROVAL_REQUIRED", "An email is sent only after you approve it. Send approve=true with the version you reviewed.", 409)
+        raise ComposeError(
+            "APPROVAL_REQUIRED",
+            "An email is sent only after you approve it. Send approve=true with the version you reviewed.",
+            409,
+        )
     if approved_version != d.version:
-        raise ComposeError("DRAFT_CHANGED", "The email changed after you reviewed it. Review the new version and approve it again.", 409)
+        raise ComposeError(
+            "DRAFT_CHANGED",
+            "The email changed after you reviewed it. Review the new version and approve it again.",
+            409,
+        )
     if d.draft_status == "cancelled":
         raise ComposeError("NOT_EDITABLE", "This draft was cancelled.", 409, recoverable=False)
     key = f"draft:{d.id}:v{d.version}"
@@ -247,13 +340,22 @@ def send_draft(db: Session, user: User, draft_id: int, approved_version: int, ap
     if prior is not None and prior.send_status in ("sent", "unconfirmed"):
         return {"draft": d, "record": prior, "duplicate": True}
     if prior is not None and prior.send_status in ("sending", "unknown"):
-        raise ComposeError("SEND_RESULT_UNKNOWN", "A send of this exact email is in progress or its result is unknown. Check the account's Sent folder before sending again.",
-                           409, recoverable=False, retry_safe=False)
+        raise ComposeError(
+            "SEND_RESULT_UNKNOWN",
+            "A send of this exact email is in progress or its result is unknown. Check the account's Sent folder before sending again.",
+            409,
+            recoverable=False,
+            retry_safe=False,
+        )
     if permission_service.get_mode(db, user.id, "email") == "deny":
-        raise ComposeError("PERMISSION_DENIED", "Sending email is switched off in your NeuroDesk permissions.", 403, recoverable=False)
+        raise ComposeError(
+            "PERMISSION_DENIED", "Sending email is switched off in your NeuroDesk permissions.", 403, recoverable=False
+        )
     a = account_for(db, user, d.email_account_id)
     if a.email != d.from_address:
-        raise ComposeError("FROM_MISMATCH", "The sender no longer matches the connected account. Review the draft again.", 409)
+        raise ComposeError(
+            "FROM_MISMATCH", "The sender no longer matches the connected account. Review the draft again.", 409
+        )
     why = can_send(a)
     if why:
         raise ComposeError("EMAIL_ACCOUNT_UNAUTHORIZED", why, 401, recoverable=False)
@@ -271,13 +373,29 @@ def send_draft(db: Session, user: User, draft_id: int, approved_version: int, ap
             raise _provider_error(exc)
 
     rec = prior or EmailSendRecord(user_id=user.id, email_account_id=a.id, draft_id=d.id, idempotency_key=key)
-    rec.recipients_json, rec.subject, rec.send_status, rec.error_code = json.dumps(to + cc + bcc), d.subject, "sending", None
+    rec.recipients_json, rec.subject, rec.send_status, rec.error_code = (
+        json.dumps(to + cc + bcc),
+        d.subject,
+        "sending",
+        None,
+    )
     db.add(rec)
     d.draft_status = "sending"
     db.commit()  # recorded before the call: a crash during it leaves "sending", which is treated as unknown, never re-sent
     try:
-        res = gmail_service.send_message(db, a, to, cc, bcc, d.subject, d.body, files, thread_id=(reply or {}).get("thread_id") or d.thread_id,
-                                         in_reply_to=(reply or {}).get("message_id_header") or "", references=(reply or {}).get("references", ""))
+        res = gmail_service.send_message(
+            db,
+            a,
+            to,
+            cc,
+            bcc,
+            d.subject,
+            d.body,
+            files,
+            thread_id=(reply or {}).get("thread_id") or d.thread_id,
+            in_reply_to=(reply or {}).get("message_id_header") or "",
+            references=(reply or {}).get("references", ""),
+        )
     except gmail_service.GmailError as exc:
         # the provider answered with an error: nothing was sent, so the user may fix it and try again
         rec.send_status, rec.error_code, d.draft_status = "failed", exc.code, "failed"
@@ -287,18 +405,34 @@ def send_draft(db: Session, user: User, draft_id: int, approved_version: int, ap
         # timeout / dropped connection: the message may or may not have left. Do not retry.
         rec.send_status, rec.error_code, d.draft_status = "unknown", "result_unknown", "unknown"
         db.commit()
-        raise ComposeError("SEND_RESULT_UNKNOWN", "The connection dropped while sending, so I cannot tell if the email went. Check the Sent folder before sending again.",
-                           502, recoverable=False, retry_safe=False)
+        raise ComposeError(
+            "SEND_RESULT_UNKNOWN",
+            "The connection dropped while sending, so I cannot tell if the email went. Check the Sent folder before sending again.",
+            502,
+            recoverable=False,
+            retry_safe=False,
+        )
     rec.provider_message_id, rec.provider_thread_id, rec.sent_at = res["id"], res.get("thread_id"), datetime.utcnow()
     rec.verified = 1 if res["verified"] else 0
     rec.send_status = "sent" if res["verified"] else "unconfirmed"
     d.draft_status = "sent"
     db.commit()
-    permission_service.log_audit(db, user.id, "email.send", "ok", "email", detail=f"{a.email} -> {len(to + cc + bcc)} recipient(s)")
+    permission_service.log_audit(
+        db, user.id, "email.send", "ok", "email", detail=f"{a.email} -> {len(to + cc + bcc)} recipient(s)"
+    )
     return {"draft": d, "record": rec, "duplicate": False, "link": res.get("link")}
 
 
 def record_out(r: EmailSendRecord) -> dict:
-    return {"id": r.id, "draft_id": r.draft_id, "email_account_id": r.email_account_id, "provider_message_id": r.provider_message_id,
-            "status": r.send_status, "verified": bool(r.verified), "sent_at": r.sent_at.isoformat() + "Z" if r.sent_at else None, "error_code": r.error_code,
-            "recipient_count": len(_load(r.recipients_json)), "subject": r.subject}
+    return {
+        "id": r.id,
+        "draft_id": r.draft_id,
+        "email_account_id": r.email_account_id,
+        "provider_message_id": r.provider_message_id,
+        "status": r.send_status,
+        "verified": bool(r.verified),
+        "sent_at": r.sent_at.isoformat() + "Z" if r.sent_at else None,
+        "error_code": r.error_code,
+        "recipient_count": len(_load(r.recipients_json)),
+        "subject": r.subject,
+    }

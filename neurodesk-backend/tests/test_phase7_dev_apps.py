@@ -1,5 +1,6 @@
 """Phase 7: Antigravity / Claude / Claude Code from the chat. The PC is played by the test (it answers each
 dispatched step with the agent's JSON)."""
+
 import json
 
 import pytest
@@ -21,7 +22,11 @@ class Chat:
         self.conv = client.post("/conversations", json={}, headers=auth).json()["id"]
 
     def say(self, text):
-        r = self.client.post(f"/conversations/{self.conv}/messages", json={"content": text, "device_id": self.device.id}, headers=self.auth)
+        r = self.client.post(
+            f"/conversations/{self.conv}/messages",
+            json={"content": text, "device_id": self.device.id},
+            headers=self.auth,
+        )
         assert r.status_code == 200, r.text
         return r.json()
 
@@ -35,7 +40,9 @@ class Chat:
 
     def pc(self, result, status="completed", task=None):
         task = task or self.last_task()
-        r = self.client.put(f"/commands/{task.id}/status", json={"status": status, "output": json.dumps(result)}, headers=self.auth)
+        r = self.client.put(
+            f"/commands/{task.id}/status", json={"status": status, "output": json.dumps(result)}, headers=self.auth
+        )
         assert r.status_code == 200, r.text
 
     def last(self):
@@ -71,7 +78,11 @@ def test_open_folder_by_path_and_remember_project(chat):
     # the follow-up needs no folder: it is this chat's project
     chat.say("run this prompt in antigravity: build a complete login and signup page")
     p = chat.plan()
-    assert p["op"] == "prompt" and p["folder"] == r"F:\Projects\shop" and p["prompt"] == "build a complete login and signup page"
+    assert (
+        p["op"] == "prompt"
+        and p["folder"] == r"F:\Projects\shop"
+        and p["prompt"] == "build a complete login and signup page"
+    )
     assert p["tool"] == "terminal"  # an AI agent editing code: the terminal permission applies
 
 
@@ -107,7 +118,7 @@ def test_which_folder_has_a_browse_button_and_a_picked_path_carries_on(chat):
     chat.say("run this prompt in antigravity: add a dark mode toggle")
     ask = chat.last()
     assert "Which folder" in ask["content"] and ask["meta"]["options"] == ["Browse folders on my PC"]
-    chat.say(r"F:\Projects\shop")                                   # what the phone's folder picker sends
+    chat.say(r"F:\Projects\shop")  # what the phone's folder picker sends
     p = chat.plan()
     assert p["op"] == "prompt" and p["folder"] == r"F:\Projects\shop" and p["prompt"] == "add a dark mode toggle"
 
@@ -143,10 +154,24 @@ def test_claude_code_result_and_continue_resumes_session(chat):
     chat.say(r"ask claude code to add signup validation in F:\shop")
     p = chat.plan()
     assert p["app"] == "claude_code" and p["folder"] == r"F:\shop" and p["resume"] is None
-    chat.pc({"ok": True, "result": "Added validation.", "session_id": "sess-1", "cost_usd": 0.31, "turns": 7,
-             "changed_files": ["src/signup.tsx"], "denied": ["Bash"], "folder": r"F:\shop"})
+    chat.pc(
+        {
+            "ok": True,
+            "result": "Added validation.",
+            "session_id": "sess-1",
+            "cost_usd": 0.31,
+            "turns": 7,
+            "changed_files": ["src/signup.tsx"],
+            "denied": ["Bash"],
+            "folder": r"F:\shop",
+        }
+    )
     last = chat.last()
-    assert "Added validation." in last["content"] and "src/signup.tsx" in last["content"] and "Not allowed" in last["content"]
+    assert (
+        "Added validation." in last["content"]
+        and "src/signup.tsx" in last["content"]
+        and "Not allowed" in last["content"]
+    )
     chat.say("continue the task in that project")
     p = chat.plan()
     assert p["op"] == "prompt" and p["resume"] == "sess-1" and p["folder"] == r"F:\shop"
@@ -154,7 +179,14 @@ def test_claude_code_result_and_continue_resumes_session(chat):
 
 def test_not_installed_is_reported(chat):
     chat.say(r"ask claude code to fix the tests in F:\shop")
-    chat.pc({"ok": False, "code": "not_installed", "error": "Claude Code (the `claude` command) is not installed on this PC."}, status="failed")
+    chat.pc(
+        {
+            "ok": False,
+            "code": "not_installed",
+            "error": "Claude Code (the `claude` command) is not installed on this PC.",
+        },
+        status="failed",
+    )
     assert "not installed" in chat.last()["content"]
 
 
@@ -169,7 +201,11 @@ def test_external_permission_relay_allow_and_deny(chat, client, auth, db):
     task = chat.last_task()
     task.status = "running"
     db.commit()
-    r = client.post(f"/commands/{task.id}/external-permission", json={"app": "Claude Code", "action": "Bash", "detail": '{"command": "rm -rf build"}'}, headers=auth)
+    r = client.post(
+        f"/commands/{task.id}/external-permission",
+        json={"app": "Claude Code", "action": "Bash", "detail": '{"command": "rm -rf build"}'},
+        headers=auth,
+    )
     assert r.status_code == 200
     rid = r.json()["request_id"]
     assert client.get(f"/permissions/requests/{rid}", headers=auth).json()["status"] == "pending"
@@ -183,16 +219,26 @@ def test_external_permission_relay_allow_and_deny(chat, client, auth, db):
     assert db.query(Command).get(task.id).status == "running"  # the run goes on without that action; nothing re-sent
     assert client.get(f"/permissions/requests/{rid}", headers=auth).json()["status"] == "denied"
 
-    rid2 = client.post(f"/commands/{task.id}/external-permission", json={"app": "Claude Code", "action": "Edit"}, headers=auth).json()["request_id"]
-    assert client.post(f"/permissions/requests/{rid2}/respond", json={"decision": "allow_once"}, headers=auth).json()["status"] == "allowed_once"
+    rid2 = client.post(
+        f"/commands/{task.id}/external-permission", json={"app": "Claude Code", "action": "Edit"}, headers=auth
+    ).json()["request_id"]
+    assert (
+        client.post(f"/permissions/requests/{rid2}/respond", json={"decision": "allow_once"}, headers=auth).json()[
+            "status"
+        ]
+        == "allowed_once"
+    )
 
 
 def test_external_permission_expires(client, auth, db, user, device):
     from datetime import datetime, timedelta
+
     cmd = Command(user_id=user.id, device_id=device.id, command="x", status="running")
     db.add(cmd)
     db.commit()
-    rid = client.post(f"/commands/{cmd.id}/external-permission", json={"app": "Claude Code", "action": "Bash"}, headers=auth).json()["request_id"]
+    rid = client.post(
+        f"/commands/{cmd.id}/external-permission", json={"app": "Claude Code", "action": "Bash"}, headers=auth
+    ).json()["request_id"]
     req = db.query(PermissionRequest).get(rid)
     req.expires_at = datetime.utcnow() - timedelta(seconds=1)
     db.commit()
@@ -203,15 +249,26 @@ def test_external_permission_refused_for_finished_task(client, auth, db, user, d
     cmd = Command(user_id=user.id, device_id=device.id, command="x", status="completed")
     db.add(cmd)
     db.commit()
-    assert client.post(f"/commands/{cmd.id}/external-permission", json={"app": "Claude Code", "action": "Bash"}, headers=auth).status_code == 409
+    assert (
+        client.post(
+            f"/commands/{cmd.id}/external-permission", json={"app": "Claude Code", "action": "Bash"}, headers=auth
+        ).status_code
+        == 409
+    )
 
 
 def test_progress_is_recorded(client, auth, db, user, device):
     from app.services.event_service import events_for
+
     cmd = Command(user_id=user.id, device_id=device.id, command="x", status="running")
     db.add(cmd)
     db.commit()
-    assert client.post(f"/commands/{cmd.id}/progress", json={"text": "Claude Code: Edit src/a.ts"}, headers=auth).status_code == 200
+    assert (
+        client.post(
+            f"/commands/{cmd.id}/progress", json={"text": "Claude Code: Edit src/a.ts"}, headers=auth
+        ).status_code
+        == 200
+    )
     assert any("Edit src/a.ts" in e["message"] for e in events_for(db, cmd.id))
 
 

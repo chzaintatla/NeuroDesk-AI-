@@ -10,6 +10,7 @@ A pending question is a Command in status "clarification_needed" whose plan hold
 tool calls waiting on it. The phone shows its options as buttons (the same `clarification` event it already
 handles) and a tap sends the option back as the next message of the conversation.
 """
+
 import json
 import re
 from difflib import SequenceMatcher
@@ -23,16 +24,29 @@ from app.database.models import Command, Device, InstalledApplication, UserPrefe
 BROWSER_LABEL = {"chrome": "Google Chrome", "edge": "Microsoft Edge", "firefox": "Firefox", "brave": "Brave"}
 _INSTALLED_HINT = {"chrome": "google chrome", "edge": "microsoft edge", "firefox": "firefox", "brave": "brave"}
 # "Default" is also a real profile name, so only "make it (my) default" / "as default" count as saving one.
-_REMEMBER = re.compile(r"\b(always|remember|from now on|every time|each time|(?:make|set)\s+(?:it|this|that)?\s*(?:my\s+|the\s+)?default|as\s+(?:my\s+|the\s+)?default)\b", re.I)
+_REMEMBER = re.compile(
+    r"\b(always|remember|from now on|every time|each time|(?:make|set)\s+(?:it|this|that)?\s*(?:my\s+|the\s+)?default|as\s+(?:my\s+|the\s+)?default)\b",
+    re.I,
+)
 PENDING_STATUS = "clarification_needed"
 
 # Preference keys the apps may read and set (see app/api/preferences.py).
-PREF_KEYS = {"preferred_browser", "preferred_device", "auto_screenshot", "preferred_terminal", "preferred_dev_environment",
-             "permission_notify_other_devices", "permission_notifications", "learn_habits"}
+PREF_KEYS = {
+    "preferred_browser",
+    "preferred_device",
+    "auto_screenshot",
+    "preferred_terminal",
+    "preferred_dev_environment",
+    "permission_notify_other_devices",
+    "permission_notifications",
+    "learn_habits",
+    "remote_auto_approve",
+}
 PROFILE_PREF = "preferred_profile:"  # + browser key
 
 
 # ------------------------------------------------------------------ preferences
+
 
 def get_pref(db: Session, user_id: int, key: str) -> Optional[str]:
     row = db.query(UserPreference).filter(UserPreference.user_id == user_id, UserPreference.pref_key == key).first()
@@ -57,9 +71,13 @@ def all_prefs(db: Session, user_id: int) -> dict:
 
 # ------------------------------------------------------------------ what the PC has
 
+
 def installed_browsers(db: Session, device_id: int) -> List[str]:
     """Browsers the PC reported as installed. Empty when the PC has not reported its apps yet."""
-    names = [(a.name or "").lower() for a in db.query(InstalledApplication).filter(InstalledApplication.device_id == device_id).all()]
+    names = [
+        (a.name or "").lower()
+        for a in db.query(InstalledApplication).filter(InstalledApplication.device_id == device_id).all()
+    ]
     return [k for k, hint in _INSTALLED_HINT.items() if any(hint in n for n in names)]
 
 
@@ -87,15 +105,24 @@ def _profile_label(p: dict) -> str:
 
 # ------------------------------------------------------------------ resolving a browser call
 
+
 def chat_used_browser(db: Session, conv) -> bool:
     """True when an earlier task in this conversation already used a browser (the user chose it in this chat)."""
     if conv is None:
         return False
     from app.database.models import Command
-    return db.query(Command.id).filter(Command.conversation_id == conv.id, Command.execution_plan.like('%"browser": "%')).first() is not None
+
+    return (
+        db.query(Command.id)
+        .filter(Command.conversation_id == conv.id, Command.execution_plan.like('%"browser": "%'))
+        .first()
+        is not None
+    )
 
 
-def resolve_browser(db: Session, user_id: int, device_id: int, state: dict, args: dict, in_chat: bool = True) -> Tuple[dict, Optional[dict]]:
+def resolve_browser(
+    db: Session, user_id: int, device_id: int, state: dict, args: dict, in_chat: bool = True
+) -> Tuple[dict, Optional[dict]]:
     """Fills in `browser` and `profile` for a browser tool call. Returns (arguments, None) when everything is
     known, or (arguments so far, selection) when the user must choose, where selection is
     {"kind": "browser"|"profile", "question", "options": [{"label", "value"}]} or {"kind": "discover_profiles"}."""
@@ -109,9 +136,9 @@ def resolve_browser(db: Session, user_id: int, device_id: int, state: dict, args
         last = state.get("last_browser") if in_chat else None
         pref = get_pref(db, user_id, "preferred_browser")
         if last in q._BROWSERS:
-            browser = last                      # the browser in use in this session
+            browser = last  # the browser in use in this session
         elif pref in q._BROWSERS:
-            browser = pref                      # the user's default
+            browser = pref  # the user's default
         else:
             found = installed_browsers(db, device_id)
             if len(found) == 1:
@@ -120,7 +147,8 @@ def resolve_browser(db: Session, user_id: int, device_id: int, state: dict, args
                 options = found or list(q._BROWSERS)
                 return args, {
                     "kind": "browser",
-                    "question": "Which browser should I use?" + ("" if found else " (I could not read the PC's app list, so these are the usual ones.)"),
+                    "question": "Which browser should I use?"
+                    + ("" if found else " (I could not read the PC's app list, so these are the usual ones.)"),
                     "options": [{"label": BROWSER_LABEL[k], "value": k} for k in options],
                 }
     args["browser"] = browser
@@ -161,6 +189,7 @@ def _match_profile(text: str, profiles: List[dict]) -> Optional[dict]:
 
 # ------------------------------------------------------------------ which PC
 
+
 def pick_device(db: Session, user_id: int, online_ids: List[int]) -> Tuple[Optional[int], Optional[dict]]:
     devices = db.query(Device).filter(Device.user_id == user_id, Device.revoked_at.is_(None)).order_by(Device.id).all()
     if not devices:
@@ -177,11 +206,18 @@ def pick_device(db: Session, user_id: int, online_ids: List[int]) -> Tuple[Optio
     return None, {
         "kind": "device",
         "question": "Which PC should I use?",
-        "options": [{"label": f"{d.device_name or 'PC'} ({'connected' if d.id in online_ids else 'offline'})", "value": str(d.id)} for d in pool],
+        "options": [
+            {
+                "label": f"{d.device_name or 'PC'} ({'connected' if d.id in online_ids else 'offline'})",
+                "value": str(d.id),
+            }
+            for d in pool
+        ],
     }
 
 
 # ------------------------------------------------------------------ the pending question and its answer
+
 
 def pending_for(db: Session, conversation_id: int) -> Optional[Command]:
     """The newest open selection question in this conversation, if the last thing NeuroDesk did was ask one."""
@@ -200,8 +236,24 @@ def pending_for(db: Session, conversation_id: int) -> Optional[Command]:
     return c if plan.get("type") == "selection" else None
 
 
-_ORDINALS = {"first": 0, "1": 0, "one": 0, "second": 1, "2": 1, "two": 1, "third": 2, "3": 2, "three": 2, "fourth": 3, "4": 3, "four": 3}
-_STRIP = re.compile(r"\b(use|the|my|please|always|remember|profile|browser|pc|computer|device|one|this|that|it|from now on|every time|each time|ok|okay|go with|choose|select|pick|(?:make|set)\s+(?:it\s+)?(?:as\s+)?(?:my\s+)?default|as\s+(?:my\s+)?default)\b", re.I)
+_ORDINALS = {
+    "first": 0,
+    "1": 0,
+    "one": 0,
+    "second": 1,
+    "2": 1,
+    "two": 1,
+    "third": 2,
+    "3": 2,
+    "three": 2,
+    "fourth": 3,
+    "4": 3,
+    "four": 3,
+}
+_STRIP = re.compile(
+    r"\b(use|the|my|please|always|remember|profile|browser|pc|computer|device|one|this|that|it|from now on|every time|each time|ok|okay|go with|choose|select|pick|(?:make|set)\s+(?:it\s+)?(?:as\s+)?(?:my\s+)?default|as\s+(?:my\s+)?default)\b",
+    re.I,
+)
 
 
 def match_option(text: str, options: List[dict]) -> Optional[dict]:
@@ -219,7 +271,11 @@ def match_option(text: str, options: List[dict]) -> Optional[dict]:
         return options[_ORDINALS[m.group(1)]]
     if not core:
         return None
-    hits = [o for o in options if core == str(o["value"]).lower() or core in o["label"].lower() or o["label"].lower().split(" (")[0] in core]
+    hits = [
+        o
+        for o in options
+        if core == str(o["value"]).lower() or core in o["label"].lower() or o["label"].lower().split(" (")[0] in core
+    ]
     if len(hits) == 1:
         return hits[0]
     best, score = None, 0.0

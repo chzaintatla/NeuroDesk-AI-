@@ -8,6 +8,7 @@ The backend decides this itself from the connection, heartbeats and what the PC 
 status a client once wrote, which is how a switched-off PC used to stay "online" forever. Unlocking is always
 done by the user at the PC: NeuroDesk never enters a password or PIN and never bypasses the lock screen.
 """
+
 from datetime import datetime, timedelta
 from typing import Optional
 

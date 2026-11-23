@@ -1,5 +1,6 @@
 """PC status in every condition: online, locked (tasks wait, then run on unlock), offline (switched off,
 asleep, app closed, dead connection), revoked; and results reported with the PC's own credential."""
+
 from datetime import datetime, timedelta
 
 from app.database.models import Command, Device
@@ -56,7 +57,9 @@ def test_locked_pc_holds_tasks_until_unlocked(client, auth, token, device, db, u
         assert _drain_until(ws, "device.status")["payload"]["status"] == "locked"
         assert _status(client, auth, device) == "locked"
 
-        r = client.post(f"/conversations/{conv}/messages", json={"content": "Open VS Code", "device_id": device.id}, headers=auth).json()
+        r = client.post(
+            f"/conversations/{conv}/messages", json={"content": "Open VS Code", "device_id": device.id}, headers=auth
+        ).json()
         cid = r["command"]["id"]
         queued = _drain_until(ws, "task.result")["payload"]
         assert queued["status"] == "queued" and "locked" in queued["output"]
@@ -79,7 +82,10 @@ def test_status_report_with_device_token(client, auth, device, db, user):
     db.add_all([cmd, other])
     db.commit()
     h = {"X-Device-Token": tok, "X-Device-Id": str(device.id)}
-    assert client.put(f"/commands/{cmd.id}/status", json={"status": "completed", "output": "ok"}, headers=h).status_code == 200
+    assert (
+        client.put(f"/commands/{cmd.id}/status", json={"status": "completed", "output": "ok"}, headers=h).status_code
+        == 200
+    )
     # its own tasks only, and a wrong token is refused
     assert client.put(f"/commands/{other.id}/status", json={"status": "completed"}, headers=h).status_code == 404
     bad = {"X-Device-Token": "ndt_wrong", "X-Device-Id": str(device.id)}

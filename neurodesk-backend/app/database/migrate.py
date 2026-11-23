@@ -1,6 +1,7 @@
 """Tiny additive migration: create_all() creates missing tables but never adds
 columns to tables that already exist (e.g. the live Render `users` table), so
 add any new columns here. Safe to run on every startup."""
+
 from sqlalchemy import inspect, text
 
 # table -> {column: SQL type}
@@ -33,4 +34,4 @@ def add_missing_columns(engine) -> None:
         for name, sql_type in columns.items():
             if name not in existing:
                 with engine.begin() as conn:
-                    conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {sql_type}'))
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))

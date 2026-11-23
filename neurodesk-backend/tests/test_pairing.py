@@ -1,5 +1,6 @@
 """Secure QR pairing: one-time, expiring codes; same-account claim; approval; a device credential that is
 delivered once, works on the WebSocket, rotates and can be revoked."""
+
 from datetime import datetime, timedelta
 
 import pytest
@@ -17,7 +18,12 @@ def _create(client, auth, device):
 
 def _pair(client, auth, device):
     req = _create(client, auth, device)
-    assert client.post("/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=auth).status_code == 200
+    assert (
+        client.post(
+            "/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=auth
+        ).status_code
+        == 200
+    )
     assert client.post(f"/pairing/requests/{req['pairing_id']}/approve", headers=auth).status_code == 200
     out = client.get(f"/pairing/requests/{req['pairing_id']}", headers=auth).json()
     return req, out
@@ -26,7 +32,9 @@ def _pair(client, auth, device):
 def test_full_pairing_flow_delivers_token_once(client, auth, device, db):
     req = _create(client, auth, device)
     assert req["code"] and "token" not in req
-    claim = client.post("/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=auth).json()
+    claim = client.post(
+        "/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=auth
+    ).json()
     assert claim["device"]["name"] == "DESKTOP-TEST"
     assert client.get(f"/pairing/requests/{req['pairing_id']}", headers=auth).json()["status"] == "claimed"
     client.post(f"/pairing/requests/{req['pairing_id']}/approve", headers=auth)
@@ -60,7 +68,9 @@ def test_wrong_code_and_attempt_limit(client, auth, device):
 
 def test_expired_code_is_refused(client, auth, device, db):
     req = _create(client, auth, device)
-    db.query(PairingRequest).filter(PairingRequest.id == req["pairing_id"]).update({"expires_at": datetime.utcnow() - timedelta(seconds=1)})
+    db.query(PairingRequest).filter(PairingRequest.id == req["pairing_id"]).update(
+        {"expires_at": datetime.utcnow() - timedelta(seconds=1)}
+    )
     db.commit()
     r = client.post("/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=auth)
     assert r.status_code == 410 and "expired" in r.json()["detail"]
@@ -69,7 +79,12 @@ def test_expired_code_is_refused(client, auth, device, db):
 def test_new_code_replaces_old(client, auth, device):
     old = _create(client, auth, device)
     _create(client, auth, device)
-    assert client.post("/pairing/claim", json={"pairing_id": old["pairing_id"], "code": old["code"]}, headers=auth).status_code == 410
+    assert (
+        client.post(
+            "/pairing/claim", json={"pairing_id": old["pairing_id"], "code": old["code"]}, headers=auth
+        ).status_code
+        == 410
+    )
 
 
 def test_other_account_cannot_claim(client, auth, device, db):
@@ -78,9 +93,19 @@ def test_other_account_cannot_claim(client, auth, device, db):
     db.add(other)
     db.commit()
     h = {"Authorization": f"Bearer {create_access_token({'sub': other.email})}"}
-    assert client.post("/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=h).status_code == 403
+    assert (
+        client.post(
+            "/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=h
+        ).status_code
+        == 403
+    )
     # and the spent code cannot be used afterwards by anyone
-    assert client.post("/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=auth).status_code == 410
+    assert (
+        client.post(
+            "/pairing/claim", json={"pairing_id": req["pairing_id"], "code": req["code"]}, headers=auth
+        ).status_code
+        == 410
+    )
 
 
 def test_approve_requires_claim(client, auth, device):
@@ -115,12 +140,15 @@ def test_device_token_on_websocket_rotate_and_revoke(client, auth, device):
 def test_manual_short_code_pairs_and_is_one_time(client, auth, device):
     req = _create(client, auth, device)
     import re
+
     assert re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", req["short_code"])
     typed = req["short_code"].lower().replace("-", " ")  # typed any way: case, dash or space
     r = client.post("/pairing/claim-code", json={"short_code": typed}, headers=auth)
     assert r.status_code == 200 and r.json()["device"]["id"] == device.id
     assert client.post(f"/pairing/requests/{req['pairing_id']}/approve", headers=auth).status_code == 200
-    assert client.post("/pairing/claim-code", json={"short_code": req["short_code"]}, headers=auth).status_code == 403  # used
+    assert (
+        client.post("/pairing/claim-code", json={"short_code": req["short_code"]}, headers=auth).status_code == 403
+    )  # used
 
 
 def test_manual_short_code_cannot_be_guessed(client, auth, device):

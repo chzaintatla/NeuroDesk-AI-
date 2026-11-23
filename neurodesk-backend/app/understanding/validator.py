@@ -4,6 +4,7 @@ The rules are strict and boring on purpose: the intent must be in the taxonomy, 
 registered (an invented id is dropped, never executed), entities must be short plain values, and nothing that looks
 like code is accepted as data. Output is the validated Pydantic model, or None.
 """
+
 import logging
 import re
 from typing import Any, Dict, Optional
@@ -17,7 +18,9 @@ from app.understanding.schema import INTENTS, Outcome, ProposedAction, Structure
 
 log = logging.getLogger("neurodesk.understanding.validator")
 
-_CODEY = re.compile(r"(```|\$\(|;\s*(?:rm|del|format)\b|\|\s*(?:sh|bash|iex)\b|Invoke-Expression|\bpowershell\s+-|<script)", re.I)
+_CODEY = re.compile(
+    r"(```|\$\(|;\s*(?:rm|del|format)\b|\|\s*(?:sh|bash|iex)\b|Invoke-Expression|\bpowershell\s+-|<script)", re.I
+)
 
 
 def clean_entities(raw: Any) -> Dict[str, Any]:
@@ -53,7 +56,7 @@ def valid_action(raw: Any) -> Optional[ProposedAction]:
     try:
         registry.build(tool.name, args)
     except registry.ToolError:
-        return None   # missing or invalid arguments: not an executable proposal
+        return None  # missing or invalid arguments: not an executable proposal
     except Exception:
         return None
     return ProposedAction(tool=tool.name, arguments=args)
@@ -74,11 +77,17 @@ def validate(raw: Any, original: str, normalized: Optional[str] = None) -> Optio
     question = raw.get("clarification_question")
     try:
         return StructuredIntent(
-            original_message=original, normalized_message=normalized or original, intent=intent,
-            entities=clean_entities(raw.get("entities")), confidence=float(raw.get("confidence", 0.0) or 0.0), feasibility=feas,
+            original_message=original,
+            normalized_message=normalized or original,
+            intent=intent,
+            entities=clean_entities(raw.get("entities")),
+            confidence=float(raw.get("confidence", 0.0) or 0.0),
+            feasibility=feas,
             missing_information=[str(m)[:80] for m in (raw.get("missing_information") or [])][:6],
             clarification_question=untrusted(str(question), 200)[0] if question else None,
-            capability_ids=ids, proposed_action=valid_action(raw.get("proposed_action")), reasoning_summary=reasoning,
+            capability_ids=ids,
+            proposed_action=valid_action(raw.get("proposed_action")),
+            reasoning_summary=reasoning,
         )
     except (ValidationError, TypeError, ValueError):
         return None

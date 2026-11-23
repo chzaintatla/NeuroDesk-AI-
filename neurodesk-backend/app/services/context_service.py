@@ -7,6 +7,7 @@ a summary of the desktop, not its whole state):
   2. the task          -> the most recent task's outcome
   3. the desktop       -> active app, open apps, folder / file / site that were last used
 """
+
 from sqlalchemy.orm import Session
 
 from app.database.models import Message
@@ -32,22 +33,28 @@ def build_chat_context(db: Session, conversation_id: int, device_id: int) -> str
         .all()
     )
     lines = []
-    last_result = None
     for m in reversed(rows):
         if m.role == "user":
             lines.append("User: " + _clip(m.content))
         elif m.message_type == "result":
             lines.append("Result: " + _clip(m.content))
-            last_result = m
         else:
             lines.append("NeuroDesk: " + _clip(m.content))
 
     parts = []
     if rows:  # a cheap summary of what came before the window: the older requests, one short line each (no model call)
-        older = (db.query(Message).filter(Message.conversation_id == conversation_id, Message.role == "user", Message.id < rows[-1].id)
-                 .order_by(Message.id.desc()).limit(OLDER_REQUESTS).all())
+        older = (
+            db.query(Message)
+            .filter(Message.conversation_id == conversation_id, Message.role == "user", Message.id < rows[-1].id)
+            .order_by(Message.id.desc())
+            .limit(OLDER_REQUESTS)
+            .all()
+        )
         if older:
-            parts.append("Earlier requests in this chat (oldest first): " + "; ".join(_clip(m.content, 70) for m in reversed(older)))
+            parts.append(
+                "Earlier requests in this chat (oldest first): "
+                + "; ".join(_clip(m.content, 70) for m in reversed(older))
+            )
     if lines:
         parts.append("Conversation so far (oldest first):\n" + "\n".join(lines))
     state = device_state_service.format_state(device_state_service.get_state(db, device_id))
@@ -55,7 +62,9 @@ def build_chat_context(db: Session, conversation_id: int, device_id: int) -> str
         parts.append("The user's PC right now: " + state)
     if not parts:
         return ""
-    parts.append('Use the conversation and the PC state to understand words like "it", "that", "the project" or "the file". '
-                 "Do not repeat something the PC state shows is already done.")
+    parts.append(
+        'Use the conversation and the PC state to understand words like "it", "that", "the project" or "the file". '
+        "Do not repeat something the PC state shows is already done."
+    )
     text = "\n".join(parts)
     return text if len(text) <= TOTAL_LIMIT else text[-TOTAL_LIMIT:]

@@ -1,4 +1,3 @@
-import json
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -9,12 +8,22 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user, get_user_or_device_owner
 from app.database.models import User, Permission, PermissionRequest, Command, AuditLog
 from app.schemas.permission_schema import (
-    PermissionOut, PermissionUpdate, PermissionRequestOut, PermissionDecision, AuditLogOut,
+    PermissionOut,
+    PermissionUpdate,
+    PermissionRequestOut,
+    PermissionDecision,
+    AuditLogOut,
 )
 from fastapi.responses import JSONResponse
 from app.database.models import Device, PermissionDecision as DecisionRow
 from app.security import permission_service
-from app.services import approval_validator, conversation_service, permission_audit, permission_events, permission_routing
+from app.services import (
+    approval_validator,
+    conversation_service,
+    permission_audit,
+    permission_events,
+    permission_routing,
+)
 from app.services.execution_guard import ExecutionBlocked
 from app.services.dispatch_service import send_task, finish_in_conversation
 from app.websocket.manager import manager
@@ -29,10 +38,7 @@ router = APIRouter(prefix="/permissions", tags=["Permissions"])
 def get_settings(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Current policy for every resource category, falling back to system defaults
     for categories the user hasn't customized yet."""
-    stored = {
-        p.category: p.mode
-        for p in db.query(Permission).filter(Permission.user_id == current_user.id).all()
-    }
+    stored = {p.category: p.mode for p in db.query(Permission).filter(Permission.user_id == current_user.id).all()}
     return [
         PermissionOut(category=c, mode=stored.get(c, permission_service.DEFAULT_MODES[c]))
         for c in permission_service.CATEGORIES
@@ -57,8 +63,11 @@ def update_settings(
 def get_pending_requests(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return (
         db.query(PermissionRequest)
-        .filter(PermissionRequest.user_id == current_user.id, PermissionRequest.status == "pending",
-                or_(PermissionRequest.expires_at.is_(None), PermissionRequest.expires_at > datetime.utcnow()))
+        .filter(
+            PermissionRequest.user_id == current_user.id,
+            PermissionRequest.status == "pending",
+            or_(PermissionRequest.expires_at.is_(None), PermissionRequest.expires_at > datetime.utcnow()),
+        )
         .order_by(PermissionRequest.created_at.desc())
         .all()
     )
@@ -68,7 +77,11 @@ def get_pending_requests(db: Session = Depends(get_db), current_user: User = Dep
 def get_request(request_id: int, db: Session = Depends(get_db), actor: tuple = Depends(get_user_or_device_owner)):
     """One request's state (what an app waiting on the user's answer polls). Past its expiry, "expired"."""
     current_user, _ = actor
-    request = db.query(PermissionRequest).filter(PermissionRequest.id == request_id, PermissionRequest.user_id == current_user.id).first()
+    request = (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.id == request_id, PermissionRequest.user_id == current_user.id)
+        .first()
+    )
     if not request:
         raise HTTPException(status_code=404, detail="Permission request not found")
     status = request.status
@@ -95,16 +108,26 @@ async def _answer(db: Session, current_user: User, request_id: int, decision: st
     it is still open and unexpired, that the task is the one that was shown, that the action has not changed
     since, and that only one final answer is ever accepted. Only then is anything done."""
     device_id = int(x_nd_device) if (x_nd_device or "").isdigit() else None
-    if device_id is not None and not db.query(Device.id).filter(Device.id == device_id, Device.user_id == current_user.id).first():
+    if (
+        device_id is not None
+        and not db.query(Device.id).filter(Device.id == device_id, Device.user_id == current_user.id).first()
+    ):
         device_id = None  # a device that is not the user's is not recorded as the one that answered
     try:
         out = await approval_validator.decide(db, current_user.id, request_id, decision, device_id)
     except approval_validator.DecisionError as e:
-        return JSONResponse(status_code=e.status_code, content={"detail": e.detail, "code": e.code, "new_request_id": e.new_request_id})
+        return JSONResponse(
+            status_code=e.status_code, content={"detail": e.detail, "code": e.code, "new_request_id": e.new_request_id}
+        )
 
     request, command, plan = out.request, out.command, out.plan
     if out.repeated:  # the same answer again (a double tap, a retry): accepted, nothing is done twice
-        return {"message": "Permission request resolved", "status": request.status, "repeated": True, "request": permission_routing.request_out(request)}
+        return {
+            "message": "Permission request resolved",
+            "status": request.status,
+            "repeated": True,
+            "request": permission_routing.request_out(request),
+        }
 
     if request.category == "external":
         # a prompt from an app NeuroDesk is driving (Claude Code): the answer is passed to the app, which is still
@@ -113,14 +136,36 @@ async def _answer(db: Session, current_user: User, request_id: int, decision: st
         if command.status == "awaiting_permission":
             command.status = "running"
         db.commit()
-        await emit_event(db, command, "permission_granted" if allowed else "permission_denied",
-                         "You allowed it" if allowed else "You denied it")
-        permission_service.log_audit(db, current_user.id, "external_permission_" + ("allowed" if allowed else "denied"),
-                                     result="allowed" if allowed else "denied", category="external", command_id=command.id)
-        await manager.send_to_device(build_message("permission.resolved", {"command_id": command.id, "request_id": request.id,
-                                                                           "decision": request.status}, task_id=str(command.id)), command.device_id)
-        await permission_events.publish(request, "approved" if allowed else "rejected", responded_by_device_id=device_id)
-        return {"message": "Allowed" if allowed else "Denied", "status": request.status, "request": permission_routing.request_out(request)}
+        await emit_event(
+            db,
+            command,
+            "permission_granted" if allowed else "permission_denied",
+            "You allowed it" if allowed else "You denied it",
+        )
+        permission_service.log_audit(
+            db,
+            current_user.id,
+            "external_permission_" + ("allowed" if allowed else "denied"),
+            result="allowed" if allowed else "denied",
+            category="external",
+            command_id=command.id,
+        )
+        await manager.send_to_device(
+            build_message(
+                "permission.resolved",
+                {"command_id": command.id, "request_id": request.id, "decision": request.status},
+                task_id=str(command.id),
+            ),
+            command.device_id,
+        )
+        await permission_events.publish(
+            request, "approved" if allowed else "rejected", responded_by_device_id=device_id
+        )
+        return {
+            "message": "Allowed" if allowed else "Denied",
+            "status": request.status,
+            "request": permission_routing.request_out(request),
+        }
 
     if not out.approved:
         command.status = "denied"
@@ -128,22 +173,40 @@ async def _answer(db: Session, current_user: User, request_id: int, decision: st
         await emit_event(db, command, "permission_denied", "You denied this task")
         await finish_in_conversation(db, command, "denied", "")
         permission_service.log_audit(
-            db, current_user.id, "permission_denied", result="denied",
-            category=request.category, command_id=command.id,
+            db,
+            current_user.id,
+            "permission_denied",
+            result="denied",
+            category=request.category,
+            command_id=command.id,
         )
         await permission_events.publish(request, "rejected", responded_by_device_id=device_id)
-        return {"message": "Permission request resolved", "status": request.status, "request": permission_routing.request_out(request)}
+        return {
+            "message": "Permission request resolved",
+            "status": request.status,
+            "request": permission_routing.request_out(request),
+        }
 
     # Critical actions are asked about every time whatever is stored here (see permission_service.evaluate).
     if out.decision == "always_allow":
         permission_service.set_mode(db, current_user.id, request.category, "always_allow")
     elif out.decision == "allow_session":
-        permission_service.set_mode(db, current_user.id, request.category, "always_allow",
-                                    expires_at=datetime.utcnow() + permission_service.SESSION_LENGTH)
+        permission_service.set_mode(
+            db,
+            current_user.id,
+            request.category,
+            "always_allow",
+            expires_at=datetime.utcnow() + permission_service.SESSION_LENGTH,
+        )
     command.status = "pending"
     permission_service.log_audit(
-        db, current_user.id, "permission_granted", result="allowed",
-        category=request.category, command_id=command.id, detail=out.decision,
+        db,
+        current_user.id,
+        "permission_granted",
+        result="allowed",
+        category=request.category,
+        command_id=command.id,
+        detail=out.decision,
     )
     db.commit()  # status must be 'pending' in the DB before the desktop can report back
     await emit_event(db, command, "permission_granted", "You approved this task")
@@ -157,7 +220,11 @@ async def _answer(db: Session, current_user: User, request_id: int, decision: st
         return JSONResponse(status_code=409, content={"detail": e.detail, "code": e.code})
     await permission_events.publish(request, "approved", responded_by_device_id=device_id, decision=out.decision)
     await _announce_local_step(db, current_user, command, request)
-    return {"message": "Permission request resolved", "status": request.status, "request": permission_routing.request_out(request)}
+    return {
+        "message": "Permission request resolved",
+        "status": request.status,
+        "request": permission_routing.request_out(request),
+    }
 
 
 async def _announce_local_step(db: Session, user: User, command: Command, request: PermissionRequest) -> None:
@@ -166,19 +233,32 @@ async def _announce_local_step(db: Session, user: User, command: Command, reques
     would look stuck, or look as if approving here had already granted the rights."""
     text = {
         "os_elevation": "Approved here. Windows will now show its administrator prompt (UAC) on the PC. Someone at the PC has to accept it; "
-                        "approving here does not give administrator rights, and nothing runs with them until it is accepted. "
-                        "If it is declined or ignored, the task does not run.",
+        "approving here does not give administrator rights, and nothing runs with them until it is accepted. "
+        "If it is declined or ignored, the task does not run.",
         "local_confirmation": "Approved here. This step also needs a confirmation on the PC itself; nothing continues until it is given there.",
     }.get(request.execution_requirement or "")
     if text is None:
         return
     await emit_event(db, command, "waiting_local_confirmation", text)
-    await manager.send_to_device(build_message("task.progress", {"command_id": command.id, "status": "running", "progress": text,
-                                                                 "conversation_id": command.conversation_id}, task_id=str(command.id)), command.device_id)
+    await manager.send_to_device(
+        build_message(
+            "task.progress",
+            {
+                "command_id": command.id,
+                "status": "running",
+                "progress": text,
+                "conversation_id": command.conversation_id,
+            },
+            task_id=str(command.id),
+        ),
+        command.device_id,
+    )
     if command.conversation_id:
         conv = conversation_service.get_owned(db, user.id, command.conversation_id)
         if conv is not None:
-            msg = conversation_service.add_message(db, conv, "assistant", text, "text", command.id, {"status": "waiting_local_confirmation"})
+            msg = conversation_service.add_message(
+                db, conv, "assistant", text, "text", command.id, {"status": "waiting_local_confirmation"}
+            )
             await conversation_service.push_message(db, user.id, msg)
 
 
@@ -200,6 +280,7 @@ def get_audit_log(
 # ---------------------------------------------------------------- pending approvals, one request, and its lifecycle
 # (declared last: "/{request_id}" must not capture "/pending", "/settings" or "/audit-log")
 
+
 class ApproveIn(BaseModel):
     mode: str = "once"  # once | session | always
 
@@ -209,7 +290,11 @@ class AcknowledgeIn(BaseModel):
 
 
 def _own_request(db: Session, user: User, request_id: int) -> PermissionRequest:
-    req = db.query(PermissionRequest).filter(PermissionRequest.id == request_id, PermissionRequest.user_id == user.id).first()
+    req = (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.id == request_id, PermissionRequest.user_id == user.id)
+        .first()
+    )
     if req is None:
         raise HTTPException(status_code=404, detail="Permission request not found")
     return req
@@ -217,19 +302,29 @@ def _own_request(db: Session, user: User, request_id: int) -> PermissionRequest:
 
 @router.get("/pending")
 def pending_approvals(
-    device_id: Optional[int] = None, platform: Optional[str] = None, conversation_id: Optional[int] = None,
-    db: Session = Depends(get_db), current_user: User = Depends(get_current_user),
+    device_id: Optional[int] = None,
+    platform: Optional[str] = None,
+    conversation_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
     x_nd_platform: Optional[str] = Header(default=None),
 ):
     """The open approval questions, read from the database (the source of truth): what an app shows in its pending
     approvals list and fetches again after it reconnects or restarts. With `platform` (or the app's own
     X-ND-Platform header) only the questions that app should show."""
-    if device_id is not None and not db.query(Device.id).filter(Device.id == device_id, Device.user_id == current_user.id).first():
+    if (
+        device_id is not None
+        and not db.query(Device.id).filter(Device.id == device_id, Device.user_id == current_user.id).first()
+    ):
         raise HTTPException(status_code=404, detail="Device not found")
     wanted = (platform or x_nd_platform or "").lower()
-    return permission_routing.get_pending_requests(db, current_user.id, device_id=device_id,
-                                                   platform=wanted if wanted in permission_routing.PLATFORMS else None,
-                                                   conversation_id=conversation_id)
+    return permission_routing.get_pending_requests(
+        db,
+        current_user.id,
+        device_id=device_id,
+        platform=wanted if wanted in permission_routing.PLATFORMS else None,
+        conversation_id=conversation_id,
+    )
 
 
 @router.get("/{request_id}")
@@ -240,15 +335,27 @@ def get_permission(request_id: int, db: Session = Depends(get_db), current_user:
     if req.status == "pending" and req.expires_at is not None and req.expires_at < datetime.utcnow():
         out["status"] = "expired"  # past its time; the sweep records it within a minute
     row = db.query(DecisionRow).filter(DecisionRow.permission_request_id == req.id).first()
-    out["decision"] = ({"decision": row.decision, "device_id": row.device_id, "at": row.created_at.isoformat() + "Z" if row.created_at else None}
-                       if row else None)
+    out["decision"] = (
+        {
+            "decision": row.decision,
+            "device_id": row.device_id,
+            "at": row.created_at.isoformat() + "Z" if row.created_at else None,
+        }
+        if row
+        else None
+    )
     out["trail"] = permission_audit.trail(db, req.id)
     return out
 
 
 @router.post("/{request_id}/approve")
-async def approve_request(request_id: int, body: Optional[ApproveIn] = None, db: Session = Depends(get_db),
-                          current_user: User = Depends(get_current_user), x_nd_device: Optional[str] = Header(default=None)):
+async def approve_request(
+    request_id: int,
+    body: Optional[ApproveIn] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    x_nd_device: Optional[str] = Header(default=None),
+):
     mode = (body.mode if body else "once").lower()
     decision = {"once": "allow_once", "session": "allow_session", "always": "always_allow"}.get(mode)
     if decision is None:
@@ -257,14 +364,23 @@ async def approve_request(request_id: int, body: Optional[ApproveIn] = None, db:
 
 
 @router.post("/{request_id}/reject")
-async def reject_request(request_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user),
-                         x_nd_device: Optional[str] = Header(default=None)):
+async def reject_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    x_nd_device: Optional[str] = Header(default=None),
+):
     return await _answer(db, current_user, request_id, "deny", x_nd_device)
 
 
 @router.post("/{request_id}/acknowledge")
-async def acknowledge_request(request_id: int, body: Optional[AcknowledgeIn] = None, db: Session = Depends(get_db),
-                              current_user: User = Depends(get_current_user), x_nd_device: Optional[str] = Header(default=None)):
+async def acknowledge_request(
+    request_id: int,
+    body: Optional[AcknowledgeIn] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    x_nd_device: Optional[str] = Header(default=None),
+):
     """The app says it received (`delivered`) or is showing (`displayed`) the request. This only tracks delivery:
     it never approves, and it changes nothing once the request has been answered."""
     status = (body.status if body else "displayed").lower()
@@ -281,7 +397,9 @@ async def acknowledge_request(request_id: int, body: Optional[AcknowledgeIn] = N
 
 
 @router.post("/{request_id}/cancel")
-async def cancel_request(request_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def cancel_request(
+    request_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
     """Withdraw an open request. The task it was holding is cancelled too (it must never run on an old question).
     Repeating this on a request that is already cancelled is fine; one that was answered cannot be cancelled."""
     req = _own_request(db, current_user, request_id)
@@ -301,7 +419,16 @@ async def cancel_request(request_id: int, db: Session = Depends(get_db), current
         command.status = "cancelled"
         db.commit()
         await emit_event(db, command, "cancelled", "You cancelled the approval request")
-        await finish_in_conversation(db, command, "cancelled", "You cancelled the approval request, so this was not run.")
-    permission_service.log_audit(db, current_user.id, "permission_cancelled", result="denied", category=req.category,
-                                 command_id=req.command_id, detail="request cancelled by the user")
+        await finish_in_conversation(
+            db, command, "cancelled", "You cancelled the approval request, so this was not run."
+        )
+    permission_service.log_audit(
+        db,
+        current_user.id,
+        "permission_cancelled",
+        result="denied",
+        category=req.category,
+        command_id=req.command_id,
+        detail="request cancelled by the user",
+    )
     return {"message": "Cancelled", "status": req.status, "request": permission_routing.request_out(req)}

@@ -16,6 +16,7 @@ Flutter is not a security boundary, so everything is checked here, on the server
 A delivery acknowledgement ("displayed") is never a decision, and nothing here ever approves because time ran
 out or no screen was available.
 """
+
 import hashlib
 import json
 from dataclasses import dataclass
@@ -30,7 +31,12 @@ from app.database.models import Command, PermissionDecision as DecisionRow, Perm
 from app.security import permission_service
 from app.services import permission_audit, permission_events
 
-DECISIONS = {"allow_once": "allowed_once", "allow_session": "allowed_session", "always_allow": "always_allowed", "deny": "denied"}
+DECISIONS = {
+    "allow_once": "allowed_once",
+    "allow_session": "allowed_session",
+    "always_allow": "always_allowed",
+    "deny": "denied",
+}
 APPROVED = ("allowed_once", "allowed_session", "always_allowed")
 CLOSED = ("denied", "expired", "cancelled", "invalidated") + APPROVED
 
@@ -40,8 +46,18 @@ MAX_VERSIONS = 3
 
 # Fields of a plan that do not change WHAT is done, only how it is routed or sequenced. Everything else is
 # material: the script, the target, the tool, its arguments, the PC. Changing any of it needs a new approval.
-_NOT_MATERIAL = {"origin", "sequence", "calls", "next_index", "chained_from", "chained_from_allowed",
-                 "screenshot_target", "origin_text", "resume", "auto_screenshot"}
+_NOT_MATERIAL = {
+    "origin",
+    "sequence",
+    "calls",
+    "next_index",
+    "chained_from",
+    "chained_from_allowed",
+    "screenshot_target",
+    "origin_text",
+    "resume",
+    "auto_screenshot",
+}
 
 
 class DecisionError(Exception):
@@ -57,7 +73,7 @@ class Outcome:
     request: PermissionRequest
     command: Command
     plan: dict
-    decision: str          # allow_once | allow_session | always_allow | deny
+    decision: str  # allow_once | allow_session | always_allow | deny
     approved: bool
     repeated: bool = False  # this exact answer had already been accepted: nothing more to do
 
@@ -95,7 +111,11 @@ def _refuse_closed(req: PermissionRequest) -> DecisionError:
     if req.status == "expired":
         return DecisionError(410, "This approval request has expired. Ask again if you still want it done.", "EXPIRED")
     if req.status == "invalidated":
-        return DecisionError(409, "This request is out of date: the task changed after it was shown. A new request replaces it.", "INVALIDATED")
+        return DecisionError(
+            409,
+            "This request is out of date: the task changed after it was shown. A new request replaces it.",
+            "INVALIDATED",
+        )
     if req.status == "cancelled":
         return DecisionError(409, "This request was cancelled, so it can no longer be answered.", "CANCELLED")
     return DecisionError(409, f"Request already resolved as {req.status}", "ALREADY_RESOLVED")
@@ -113,18 +133,28 @@ def _outcome_if_repeat(db: Session, req: PermissionRequest, command: Command, pl
 
 
 def _is_latest_version(db: Session, req: PermissionRequest) -> bool:
-    newer = (db.query(PermissionRequest.id)
-             .filter(PermissionRequest.command_id == req.command_id, PermissionRequest.task_version > (req.task_version or 1)).first())
+    newer = (
+        db.query(PermissionRequest.id)
+        .filter(
+            PermissionRequest.command_id == req.command_id, PermissionRequest.task_version > (req.task_version or 1)
+        )
+        .first()
+    )
     return newer is None
 
 
-async def invalidate_and_reissue(db: Session, req: PermissionRequest, command: Command, plan: dict, reason: str) -> Optional[PermissionRequest]:
+async def invalidate_and_reissue(
+    db: Session, req: PermissionRequest, command: Command, plan: dict, reason: str
+) -> Optional[PermissionRequest]:
     """The task is no longer what the user was shown. The old request is closed as invalidated and a fresh one
     for the changed action is routed to the same place, so the new details get their own review."""
     from app.services import permission_routing  # here: routing imports this package's audit service
 
-    res = db.execute(update(PermissionRequest).where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
-                     .values(status="invalidated", resolved_at=datetime.utcnow()))
+    res = db.execute(
+        update(PermissionRequest)
+        .where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
+        .values(status="invalidated", resolved_at=datetime.utcnow())
+    )
     db.commit()
     if res.rowcount != 1:
         return None
@@ -133,7 +163,11 @@ async def invalidate_and_reissue(db: Session, req: PermissionRequest, command: C
     await permission_events.publish(req, "invalidated", reason="the task changed after it was shown")
 
     new = PermissionRequest(
-        user_id=req.user_id, command_id=req.command_id, category=req.category, risk_level=req.risk_level, reason=req.reason,
+        user_id=req.user_id,
+        command_id=req.command_id,
+        category=req.category,
+        risk_level=req.risk_level,
+        reason=req.reason,
         expires_at=datetime.utcnow() + permission_service.expiry_for(req.risk_level),
     )
     db.add(new)
@@ -145,26 +179,46 @@ async def invalidate_and_reissue(db: Session, req: PermissionRequest, command: C
     new.task_version = (req.task_version or 1) + 1  # prepare() starts a request at version 1
     pin_action(new, plan)
     db.commit()
-    await permission_routing.deliver_request(db, new, command, plan,
-                                             {"ui_route": new.preferred_ui_route, "fallback_ui_route": new.fallback_ui_route,
-                                              "execution_requirement": new.execution_requirement},
-                                             {"reissued": True})
+    await permission_routing.deliver_request(
+        db,
+        new,
+        command,
+        plan,
+        {
+            "ui_route": new.preferred_ui_route,
+            "fallback_ui_route": new.fallback_ui_route,
+            "execution_requirement": new.execution_requirement,
+        },
+        {"reissued": True},
+    )
     return new
 
 
 async def _cancel_for_changes(db: Session, req: PermissionRequest, command: Command) -> None:
     from app.services.dispatch_service import finish_in_conversation  # here: dispatch imports this module's neighbours
 
-    res = db.execute(update(PermissionRequest).where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
-                     .values(status="invalidated", resolved_at=datetime.utcnow()))
+    res = db.execute(
+        update(PermissionRequest)
+        .where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
+        .values(status="invalidated", resolved_at=datetime.utcnow())
+    )
     db.commit()
     if res.rowcount == 1:
         db.refresh(req)
-        permission_audit.record(db, req, "invalidated", from_status="pending", to_status="invalidated", detail="too many changes; task cancelled")
+        permission_audit.record(
+            db,
+            req,
+            "invalidated",
+            from_status="pending",
+            to_status="invalidated",
+            detail="too many changes; task cancelled",
+        )
         await permission_events.publish(req, "invalidated", reason="the task changed too many times")
     command.status = "cancelled"
     db.commit()
-    await finish_in_conversation(db, command, "cancelled", "This task kept changing after it was shown to you, so it was cancelled and not run.")
+    await finish_in_conversation(
+        db, command, "cancelled", "This task kept changing after it was shown to you, so it was cancelled and not run."
+    )
 
 
 async def decide(db: Session, user_id: int, request_id: int, decision: str, device_id: Optional[int] = None) -> Outcome:
@@ -174,7 +228,11 @@ async def decide(db: Session, user_id: int, request_id: int, decision: str, devi
     approving = decision != "deny"
 
     # 1. whose request, and which task: another user's request looks exactly like a missing one
-    req = db.query(PermissionRequest).filter(PermissionRequest.id == request_id, PermissionRequest.user_id == user_id).first()
+    req = (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.id == request_id, PermissionRequest.user_id == user_id)
+        .first()
+    )
     if req is None:
         raise DecisionError(404, "Permission request not found", "NOT_FOUND")
     command = db.query(Command).filter(Command.id == req.command_id, Command.user_id == user_id).first()
@@ -191,22 +249,41 @@ async def decide(db: Session, user_id: int, request_id: int, decision: str, devi
     # 3. too late: let the sweeper do what it does (expire it and cancel the task), then refuse
     if req.expires_at is not None and req.expires_at < datetime.utcnow():
         from app.services import sweeper
+
         await sweeper.expire_requests(db, datetime.utcnow())
         db.refresh(req)
-        permission_audit.record(db, req, "expired", from_status="pending", to_status="expired", device_id=device_id, detail="answered after it expired")
+        permission_audit.record(
+            db,
+            req,
+            "expired",
+            from_status="pending",
+            to_status="expired",
+            device_id=device_id,
+            detail="answered after it expired",
+        )
         raise DecisionError(410, "This approval request has expired. Ask again if you still want it done.", "EXPIRED")
 
     external = req.category == "external"  # an app NeuroDesk is driving asks mid-task; the task itself is running
     if not external:
         # 4. the task must still be waiting for exactly this question
         if command.status != "awaiting_permission":
-            res = db.execute(update(PermissionRequest).where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
-                             .values(status="cancelled", resolved_at=datetime.utcnow()))
+            res = db.execute(
+                update(PermissionRequest)
+                .where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
+                .values(status="cancelled", resolved_at=datetime.utcnow())
+            )
             db.commit()
             if res.rowcount == 1:
                 db.refresh(req)
-                permission_audit.record(db, req, "cancelled", from_status="pending", to_status="cancelled", device_id=device_id,
-                                        detail=f"task was {command.status}")
+                permission_audit.record(
+                    db,
+                    req,
+                    "cancelled",
+                    from_status="pending",
+                    to_status="cancelled",
+                    device_id=device_id,
+                    detail=f"task was {command.status}",
+                )
             raise DecisionError(409, "This task is no longer waiting for approval.", "TASK_NOT_WAITING")
         # 5. an approval is for what was shown: not an older question, and not a plan that has changed since
         if approving:
@@ -215,21 +292,43 @@ async def decide(db: Session, user_id: int, request_id: int, decision: str, devi
             if req.approved_action_hash and req.approved_action_hash != action_fingerprint(plan):
                 if (req.task_version or 1) >= MAX_VERSIONS:
                     await _cancel_for_changes(db, req, command)
-                    raise DecisionError(409, "This task kept changing after it was shown to you, so it was cancelled. Ask again if you still want it.", "TOO_MANY_CHANGES")
-                new = await invalidate_and_reissue(db, req, command, plan, "the task changed after the request was shown")
-                raise DecisionError(409, "The task changed after it was shown to you, so that approval was not used. A new request was sent for you to review.",
-                                    "ACTION_CHANGED", new_request_id=new.id if new else None)
+                    raise DecisionError(
+                        409,
+                        "This task kept changing after it was shown to you, so it was cancelled. Ask again if you still want it.",
+                        "TOO_MANY_CHANGES",
+                    )
+                new = await invalidate_and_reissue(
+                    db, req, command, plan, "the task changed after the request was shown"
+                )
+                raise DecisionError(
+                    409,
+                    "The task changed after it was shown to you, so that approval was not used. A new request was sent for you to review.",
+                    "ACTION_CHANGED",
+                    new_request_id=new.id if new else None,
+                )
 
     # 6. the one winning decision: an atomic claim, then the unique decision row
     now = datetime.utcnow()
-    res = db.execute(update(PermissionRequest).where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
-                     .values(status=DECISIONS[decision], resolved_at=now, responded_by_device_id=device_id))
+    res = db.execute(
+        update(PermissionRequest)
+        .where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
+        .values(status=DECISIONS[decision], resolved_at=now, responded_by_device_id=device_id)
+    )
     if res.rowcount != 1:  # somebody answered between our read and our write
         db.rollback()
         db.refresh(req)
         return _outcome_if_repeat(db, req, command, plan, decision)
-    db.add(DecisionRow(permission_request_id=req.id, user_id=user_id, device_id=device_id, decision=decision,
-                       approved_action_hash=req.approved_action_hash if approving else None, task_version=req.task_version, created_at=now))
+    db.add(
+        DecisionRow(
+            permission_request_id=req.id,
+            user_id=user_id,
+            device_id=device_id,
+            decision=decision,
+            approved_action_hash=req.approved_action_hash if approving else None,
+            task_version=req.task_version,
+            created_at=now,
+        )
+    )
     try:
         db.commit()
     except IntegrityError:  # the unique key caught a second decision
@@ -237,8 +336,15 @@ async def decide(db: Session, user_id: int, request_id: int, decision: str, devi
         db.refresh(req)
         return _outcome_if_repeat(db, req, command, plan, decision)
     db.refresh(req)
-    permission_audit.record(db, req, "approved" if approving else "rejected", from_status="pending", to_status=req.status,
-                            device_id=device_id, detail=decision)
+    permission_audit.record(
+        db,
+        req,
+        "approved" if approving else "rejected",
+        from_status="pending",
+        to_status=req.status,
+        device_id=device_id,
+        detail=decision,
+    )
     return Outcome(req, command, plan, decision, approving)
 
 
@@ -246,12 +352,21 @@ def close_open_requests(db: Session, command_id: int, new_status: str = "cancell
     """The task ended (stopped, failed, cancelled) while a question about it was open: close the question so it can
     no longer be answered. Never approves anything."""
     ids = []
-    for req in db.query(PermissionRequest).filter(PermissionRequest.command_id == command_id, PermissionRequest.status == "pending").all():
-        res = db.execute(update(PermissionRequest).where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
-                         .values(status=new_status, resolved_at=datetime.utcnow()))
+    for req in (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.command_id == command_id, PermissionRequest.status == "pending")
+        .all()
+    ):
+        res = db.execute(
+            update(PermissionRequest)
+            .where(PermissionRequest.id == req.id, PermissionRequest.status == "pending")
+            .values(status=new_status, resolved_at=datetime.utcnow())
+        )
         db.commit()
         if res.rowcount == 1:
             db.refresh(req)
-            permission_audit.record(db, req, new_status, from_status="pending", to_status=new_status, detail=reason or "task ended")
+            permission_audit.record(
+                db, req, new_status, from_status="pending", to_status=new_status, detail=reason or "task ended"
+            )
             ids.append(req)
     return ids

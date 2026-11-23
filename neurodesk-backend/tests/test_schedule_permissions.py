@@ -1,4 +1,5 @@
 """A schedule asks for its permissions when it is created, not when it fires (services/schedule_permissions.py)."""
+
 import asyncio
 import json
 from datetime import datetime, timedelta
@@ -15,14 +16,20 @@ def body(device, **extra):
 
 
 def test_preview_lists_what_would_ask(client, auth, device):
-    r = client.post("/schedules/preview", json={"action_id": "sys_restart", "device_id": device.id}, headers=auth).json()
+    r = client.post(
+        "/schedules/preview", json={"action_id": "sys_restart", "device_id": device.id}, headers=auth
+    ).json()
     assert [n["category"] for n in r["needs"]] == ["system"]
     assert r["needs"][0]["risk"] == "critical" and r["needs"][0]["actions"] == ["Restart the PC"] and r["blocked"] == []
 
 
 def test_nothing_to_ask_for_an_allowed_category(client, auth, device, db, user):
     permission_service.set_mode(db, user.id, "applications", "always_allow")
-    r = client.post("/schedules/preview", json={"action_id": "app_open", "params": {"name": "Notepad"}, "device_id": device.id}, headers=auth).json()
+    r = client.post(
+        "/schedules/preview",
+        json={"action_id": "app_open", "params": {"name": "Notepad"}, "device_id": device.id},
+        headers=auth,
+    ).json()
     assert r["needs"] == [] and r["blocked"] == []
 
 

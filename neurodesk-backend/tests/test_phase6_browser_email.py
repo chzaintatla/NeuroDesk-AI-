@@ -4,6 +4,7 @@ The PC is played by the test: each browser step the server dispatches is answere
 extension would report (PUT /commands/{id}/status with its JSON). No AI key is set, so summaries and drafts use
 their plain fallbacks.
 """
+
 import json
 from datetime import datetime
 
@@ -20,13 +21,29 @@ def allow_email(db, user):
 
 
 def _profiles(*accounts_by_profile, connected=True):
-    return [{"install_id": f"inst-{i}", "browser": "Chrome" if i == 0 else "Edge", "profile_label": ["Work", "Personal", "Spare"][i],
-             "profile_email": "", "connected": connected, "accounts": accounts, "error": None, "cookies": "SHOULD-NEVER-BE-STORED"}
-            for i, accounts in enumerate(accounts_by_profile)]
+    return [
+        {
+            "install_id": f"inst-{i}",
+            "browser": "Chrome" if i == 0 else "Edge",
+            "profile_label": ["Work", "Personal", "Spare"][i],
+            "profile_email": "",
+            "connected": connected,
+            "accounts": accounts,
+            "error": None,
+            "cookies": "SHOULD-NEVER-BE-STORED",
+        }
+        for i, accounts in enumerate(accounts_by_profile)
+    ]
 
 
 def _acct(index, email=None):
-    return {"account_index": index, "email": email, "verified": bool(email), "tab_title": f"Inbox - {email or 'Gmail'}", "signed_in": True}
+    return {
+        "account_index": index,
+        "email": email,
+        "verified": bool(email),
+        "tab_title": f"Inbox - {email or 'Gmail'}",
+        "signed_in": True,
+    }
 
 
 class Chat:
@@ -48,7 +65,9 @@ class Chat:
         return next((c for c in cmds if '"agent_type": "browser_mail"' in (c.execution_plan or "")), None)
 
     def pc_answers(self, command, result, status="completed"):
-        r = self.client.put(f"/commands/{command.id}/status", json={"status": status, "output": json.dumps(result)}, headers=self.auth)
+        r = self.client.put(
+            f"/commands/{command.id}/status", json={"status": status, "output": json.dumps(result)}, headers=self.auth
+        )
         assert r.status_code == 200, r.text
 
     def messages(self):
@@ -71,13 +90,22 @@ def test_two_verified_accounts_ask_then_reuse_choice(chat, db):
     chat.say("summarise yesterday's emails", tz=300)
     discover = chat.last_browser_task()
     assert _plan(discover)["op"] == "discover"
-    chat.pc_answers(discover, {"ok": True, "profiles": _profiles([_acct(0, "ali@work.com")], [_acct(0, "ali@home.com"), _acct(1, "x@y.com")])})
+    chat.pc_answers(
+        discover,
+        {
+            "ok": True,
+            "profiles": _profiles([_acct(0, "ali@work.com")], [_acct(0, "ali@home.com"), _acct(1, "x@y.com")]),
+        },
+    )
 
     ask = chat.last_assistant()
     assert ask["meta"]["kind"] == "email_account_choice"
     options = ask["meta"]["options"]
     assert len(options) == 3 and all(o.startswith("#") for o in options)  # server ids, not typed addresses
-    assert db.query(Command).filter(Command.conversation_id == chat.conv, Command.status == "clarification_needed").count() == 1
+    assert (
+        db.query(Command).filter(Command.conversation_id == chat.conv, Command.status == "clarification_needed").count()
+        == 1
+    )
 
     work = next(o for o in options if "ali@work.com" in o)
     chat.say(work)
@@ -122,8 +150,22 @@ def test_summary_keeps_sources_and_reply_needs_confirmation(chat, db):
     chat.say("summarise yesterday's emails")
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(2, "me@x.com")])})
     rows = [
-        {"thread_id": "18a1", "from_name": "Ali", "from_email": "ali@client.com", "subject": "Project kickoff", "snippet": "Can we meet?", "received_at": "2026-10-10T09:00:00.000Z"},
-        {"thread_id": "18b2", "from_name": "Bank", "from_email": "noreply@bank.com", "subject": "Statement", "snippet": "Your statement", "received_at": "2026-10-10T11:00:00.000Z"},
+        {
+            "thread_id": "18a1",
+            "from_name": "Ali",
+            "from_email": "ali@client.com",
+            "subject": "Project kickoff",
+            "snippet": "Can we meet?",
+            "received_at": "2026-10-10T09:00:00.000Z",
+        },
+        {
+            "thread_id": "18b2",
+            "from_name": "Bank",
+            "from_email": "noreply@bank.com",
+            "subject": "Statement",
+            "snippet": "Your statement",
+            "received_at": "2026-10-10T11:00:00.000Z",
+        },
     ]
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "messages": rows, "complete": False, "unit": "conversation"})
     summary = chat.last_assistant()
@@ -138,8 +180,22 @@ def test_summary_keeps_sources_and_reply_needs_confirmation(chat, db):
     chat.say("reply to the email about the project saying Thursday works for me")
     thread = chat.last_browser_task()
     assert _plan(thread)["op"] == "thread" and _plan(thread)["args"]["thread_id"] == "18a1"
-    chat.pc_answers(thread, {"ok": True, "thread_id": "18a1", "subject": "Project kickoff",
-                             "messages": [{"message_id": "m1", "from_name": "Ali", "from_email": "ali@client.com", "body": "Can we meet Thursday?"}]})
+    chat.pc_answers(
+        thread,
+        {
+            "ok": True,
+            "thread_id": "18a1",
+            "subject": "Project kickoff",
+            "messages": [
+                {
+                    "message_id": "m1",
+                    "from_name": "Ali",
+                    "from_email": "ali@client.com",
+                    "body": "Can we meet Thursday?",
+                }
+            ],
+        },
+    )
     draft = chat.last_assistant()
     assert draft["meta"]["kind"] == "email_draft" and draft["meta"]["sent"] is False
     assert "send it" in draft["content"] and "Thursday works for me" in draft["content"]
@@ -160,7 +216,17 @@ def test_summary_keeps_sources_and_reply_needs_confirmation(chat, db):
 def test_ambiguous_reply_target_asks(chat):
     chat.say("summarise today's emails")
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "me@x.com")])})
-    rows = [{"thread_id": f"t{i}", "from_name": "Ali", "from_email": "ali@x.com", "subject": f"Invoice {i}", "snippet": "", "received_at": None} for i in range(2)]
+    rows = [
+        {
+            "thread_id": f"t{i}",
+            "from_name": "Ali",
+            "from_email": "ali@x.com",
+            "subject": f"Invoice {i}",
+            "snippet": "",
+            "received_at": None,
+        }
+        for i in range(2)
+    ]
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "messages": rows, "complete": True})
     task_before = chat.last_browser_task().id
     chat.say("reply to the email from ali saying thanks")
@@ -171,20 +237,45 @@ def test_ambiguous_reply_target_asks(chat):
 def test_unverified_send_is_reported_as_unconfirmed(chat):
     chat.say("summarise today's emails")
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "me@x.com")])})
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "messages": [{"thread_id": "abc1", "from_email": "a@b.com", "from_name": "A", "subject": "Hi"}], "complete": True})
+    chat.pc_answers(
+        chat.last_browser_task(),
+        {
+            "ok": True,
+            "messages": [{"thread_id": "abc1", "from_email": "a@b.com", "from_name": "A", "subject": "Hi"}],
+            "complete": True,
+        },
+    )
     chat.say("reply to [1] saying hello")
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "subject": "Hi", "messages": [{"from_email": "a@b.com", "from_name": "A", "body": "hi"}]})
+    chat.pc_answers(
+        chat.last_browser_task(),
+        {"ok": True, "subject": "Hi", "messages": [{"from_email": "a@b.com", "from_name": "A", "body": "hi"}]},
+    )
     chat.say("send it")
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "verified": False, "thread_id": "abc1", "message_id": None, "note": "Send was clicked, but Gmail did not confirm it."})
+    chat.pc_answers(
+        chat.last_browser_task(),
+        {
+            "ok": True,
+            "verified": False,
+            "thread_id": "abc1",
+            "message_id": None,
+            "note": "Send was clicked, but Gmail did not confirm it.",
+        },
+    )
     assert "unconfirmed" in chat.last_assistant()["content"]
 
 
 def test_expired_session_pauses_and_never_switches(chat, db):
     chat.say("summarise today's emails")
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com")], [_acct(0, "b@x.com")])})
+    chat.pc_answers(
+        chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com")], [_acct(0, "b@x.com")])}
+    )
     chat.say(next(o for o in chat.last_assistant()["meta"]["options"] if "a@x.com" in o))
     chosen = _plan(chat.last_browser_task())["purpose"]["session_id"]
-    chat.pc_answers(chat.last_browser_task(), {"ok": False, "code": "session_unavailable", "error": "That browser profile is not connected now."}, status="failed")
+    chat.pc_answers(
+        chat.last_browser_task(),
+        {"ok": False, "code": "session_unavailable", "error": "That browser profile is not connected now."},
+        status="failed",
+    )
     assert "Reconnect it" in chat.last_assistant()["content"]
     db.expire_all()
     assert db.query(BrowserEmailSession).get(chosen).status == "unavailable"
@@ -201,25 +292,35 @@ def test_expired_session_pauses_and_never_switches(chat, db):
 def test_account_changed_in_tab_is_refused(chat, db):
     chat.say("summarise today's emails")
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com")])})
-    chat.pc_answers(chat.last_browser_task(), {"ok": False, "code": "account_changed", "error": "This Gmail tab now shows c@x.com, not a@x.com."}, status="failed")
+    chat.pc_answers(
+        chat.last_browser_task(),
+        {"ok": False, "code": "account_changed", "error": "This Gmail tab now shows c@x.com, not a@x.com."},
+        status="failed",
+    )
     assert "c@x.com" in chat.last_assistant()["content"]
 
 
 def test_switching_account(chat, db):
     chat.say("summarise today's emails")
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com")], [_acct(0, "b@x.com")])})
+    chat.pc_answers(
+        chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com")], [_acct(0, "b@x.com")])}
+    )
     chat.say(next(o for o in chat.last_assistant()["meta"]["options"] if "a@x.com" in o))
     chat.say("switch to a different email account")
     db.expire_all()
     assert db.query(Conversation).get(chat.conv).email_session_id is None
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com")], [_acct(0, "b@x.com")])})
+    chat.pc_answers(
+        chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com")], [_acct(0, "b@x.com")])}
+    )
     chat.say(next(o for o in chat.last_assistant()["meta"]["options"] if "b@x.com" in o))
     assert "b@x.com" in chat.last_assistant()["content"]
 
 
 def test_sessions_api_is_sanitized(chat, client, auth):
     chat.say("summarise today's emails")
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com"), _acct(1, None)])})
+    chat.pc_answers(
+        chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "a@x.com"), _acct(1, None)])}
+    )
     listed = client.get("/email/browser-sessions", headers=auth).json()
     assert {s["email"] for s in listed} == {"a@x.com", None}
     blob = json.dumps(listed)
@@ -230,19 +331,37 @@ def test_auto_policy_sends_only_within_rules(chat, client, auth, db):
     chat.say("summarise today's emails")
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "me@x.com")])})
     session_id = _plan(chat.last_browser_task())["purpose"]["session_id"]
-    assert client.put("/email/policy", json={"session_id": session_id, "mode": "auto"}, headers=auth).status_code == 400  # no recipients
-    r = client.put("/email/policy", json={"session_id": session_id, "mode": "auto", "allowed_recipients": "@client.com", "max_per_day": 5}, headers=auth)
+    assert (
+        client.put("/email/policy", json={"session_id": session_id, "mode": "auto"}, headers=auth).status_code == 400
+    )  # no recipients
+    r = client.put(
+        "/email/policy",
+        json={"session_id": session_id, "mode": "auto", "allowed_recipients": "@client.com", "max_per_day": 5},
+        headers=auth,
+    )
     assert r.status_code == 200 and r.json()["expires_at"]
-    rows = [{"thread_id": "c1", "from_email": "ali@client.com", "from_name": "Ali", "subject": "Q"},
-            {"thread_id": "o1", "from_email": "eve@other.com", "from_name": "Eve", "subject": "Other"}]
+    rows = [
+        {"thread_id": "c1", "from_email": "ali@client.com", "from_name": "Ali", "subject": "Q"},
+        {"thread_id": "o1", "from_email": "eve@other.com", "from_name": "Eve", "subject": "Other"},
+    ]
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "messages": rows, "complete": True})
 
     chat.say("reply to [1] saying yes")
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "subject": "Q", "messages": [{"from_email": "ali@client.com", "from_name": "Ali", "body": "?"}]})
+    chat.pc_answers(
+        chat.last_browser_task(),
+        {"ok": True, "subject": "Q", "messages": [{"from_email": "ali@client.com", "from_name": "Ali", "body": "?"}]},
+    )
     assert _plan(chat.last_browser_task())["op"] == "reply"  # sent without asking: allowed recipient
 
     chat.say("reply to [2] saying no")
-    chat.pc_answers(chat.last_browser_task(), {"ok": True, "subject": "Other", "messages": [{"from_email": "eve@other.com", "from_name": "Eve", "body": "?"}]})
+    chat.pc_answers(
+        chat.last_browser_task(),
+        {
+            "ok": True,
+            "subject": "Other",
+            "messages": [{"from_email": "eve@other.com", "from_name": "Eve", "body": "?"}],
+        },
+    )
     assert _plan(chat.last_browser_task())["op"] == "thread"  # not sent: outside the allowed recipients
     assert "not on the list" in chat.last_assistant()["content"]
 
@@ -259,6 +378,7 @@ def test_results_are_pushed_to_phone_and_pc(chat, monkeypatch):
 
     async def capture(db, user_id, msg, status=None):
         sent.append((msg.message_type, status))
+
     monkeypatch.setattr(conversation_service, "push_message", capture)
     chat.say("summarise today's emails")
     chat.pc_answers(chat.last_browser_task(), {"ok": True, "profiles": _profiles([_acct(0, "me@x.com")])})

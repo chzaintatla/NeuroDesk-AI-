@@ -1,7 +1,7 @@
 """Native OpenAI tool calling for the planner: the model is given the registered tools as functions and answers with
 tool calls, a question (ask_user), a refusal (cannot_do) or plain text. The result has the same shape tool_planner.plan
 always returned, so everything after planning (permissions, approvals, dispatch, chained steps) is unchanged."""
-import json
+
 import logging
 from typing import List, Optional
 
@@ -40,8 +40,11 @@ def interpret(res: "openai_client.Result") -> Optional[dict]:
         if name == "ask_user":
             a = c["arguments"] or {}
             if not calls:
-                return {"type": "clarify", "question": str(a.get("question") or "What exactly should I do?")[:200],
-                        "options": [str(o)[:80] for o in (a.get("options") or []) if str(o).strip()][:5]}
+                return {
+                    "type": "clarify",
+                    "question": str(a.get("question") or "What exactly should I do?")[:200],
+                    "options": [str(o)[:80] for o in (a.get("options") or []) if str(o).strip()][:5],
+                }
             continue
         if name == "cannot_do":
             a = c["arguments"] or {}
@@ -49,7 +52,11 @@ def interpret(res: "openai_client.Result") -> Optional[dict]:
             if not calls and reason:
                 alt = a.get("alternative_tool")
                 alt = alt if isinstance(alt, str) and registry.get(alt) else None
-                return {"type": "unsafe" if a.get("kind") == "unsafe" else "unsupported", "reason": reason, "alternative_tool": alt}
+                return {
+                    "type": "unsafe" if a.get("kind") == "unsafe" else "unsupported",
+                    "reason": reason,
+                    "alternative_tool": alt,
+                }
             continue
         clean, why = openai_schema.validate(name, c["arguments"])
         if clean is None:
@@ -58,6 +65,7 @@ def interpret(res: "openai_client.Result") -> Optional[dict]:
         calls.append({"tool": openai_schema.to_registry_name(name), "arguments": clean})
     if calls:
         from app.agents import tool_planner
+
         return tool_planner.normalise({"type": "calls", "calls": calls[:MAX_CALLS]})
     if res.tool_calls:  # it tried to act, but every call was invalid
         return None
@@ -66,24 +74,35 @@ def interpret(res: "openai_client.Result") -> Optional[dict]:
 
 
 def failure(exc: "openai_client.OpenAIError") -> dict:
-    reason = {"rate_limited": "ai_busy", "timeout": "ai_slow", "insufficient_quota": "ai_no_credit", "invalid_key": "ai_bad_key",
-              "unsupported_model": "ai_bad_model", "network": "ai_network"}.get(exc.code, "ai_unavailable")
+    reason = {
+        "rate_limited": "ai_busy",
+        "timeout": "ai_slow",
+        "insufficient_quota": "ai_no_credit",
+        "invalid_key": "ai_bad_key",
+        "unsupported_model": "ai_bad_model",
+        "network": "ai_network",
+    }.get(exc.code, "ai_unavailable")
     return {"type": "failed", "code": "COMMAND_UNDERSTANDING_FAILED", "reason": reason}
 
 
 def plan(system_context: str, text: str) -> Optional[dict]:
     """One planning turn (blocking; call from a worker thread). Cost: the tool list and rules are a stable prefix,
     so repeat turns are billed at the cached-input rate."""
-    messages = [{"role": "system", "content": SYSTEM},
-                {"role": "user", "content": (system_context + "\n\n" if system_context else "") + "Request: " + text}]
+    messages = [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": (system_context + "\n\n" if system_context else "") + "Request: " + text},
+    ]
     try:
         res = openai_client.chat_sync(messages, tools=openai_schema.all_tools(), max_tokens=1500, purpose="plan")
     except openai_client.OpenAIError as exc:
         return failure(exc)
     planned = interpret(res)
     if planned is None:
-        return {"type": "failed", "code": "TOOL_NOT_FOUND" if res.tool_calls else "COMMAND_UNDERSTANDING_FAILED",
-                "reason": "no_valid_tool" if res.tool_calls else "unparseable"}
+        return {
+            "type": "failed",
+            "code": "TOOL_NOT_FOUND" if res.tool_calls else "COMMAND_UNDERSTANDING_FAILED",
+            "reason": "no_valid_tool" if res.tool_calls else "unparseable",
+        }
     if planned["type"] == "calls":
         planned["agent"] = {"iter": 0, "request": text[:500], "trace": []}
     return planned

@@ -8,6 +8,7 @@ and carrying out the taps the phone sends. Here that is a small, strictly checke
   * every start and end is in the audit log.
 WebRTC (a direct video connection with STUN / TURN, `get_ice_servers`) can replace the picture relay later; its offer / answer /
 candidate relay is here already."""
+
 import hashlib
 import hmac
 import base64
@@ -25,9 +26,39 @@ SESSION_IDLE_TIMEOUT_SECONDS = 15 * 60
 MAX_FRAME_BYTES = 1_500_000
 MAX_QUEUED_INPUTS = 200
 ALLOWED_ACTIONS = {"tap", "double_tap", "right_click", "long_press", "scroll", "text", "key"}
-ALLOWED_KEYS = {"enter", "backspace", "tab", "escape", "esc", "delete", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "space",
-                "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+l", "ctrl+r", "ctrl+f", "ctrl+t", "ctrl+w", "ctrl+z", "ctrl+x",
-                "f5", "alt+left", "alt+right", "ctrl+=", "ctrl+-", "ctrl+0"}
+ALLOWED_KEYS = {
+    "enter",
+    "backspace",
+    "tab",
+    "escape",
+    "esc",
+    "delete",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "space",
+    "ctrl+a",
+    "ctrl+c",
+    "ctrl+v",
+    "ctrl+l",
+    "ctrl+r",
+    "ctrl+f",
+    "ctrl+t",
+    "ctrl+w",
+    "ctrl+z",
+    "ctrl+x",
+    "f5",
+    "alt+left",
+    "alt+right",
+    "ctrl+=",
+    "ctrl+-",
+    "ctrl+0",
+}
 MAX_TEXT = 500
 
 
@@ -53,7 +84,10 @@ class RemoteViewSession:
         self.frame_size = (0, 0)
         self.frame_at = 0.0
         self.inputs: Deque[dict] = deque(maxlen=MAX_QUEUED_INPUTS)
-        self.settings: Dict[str, Any] = {"quality": "normal", "mobile_view": False}  # chosen on the phone, followed by the PC
+        self.settings: Dict[str, Any] = {
+            "quality": "normal",
+            "mobile_view": False,
+        }  # chosen on the phone, followed by the PC
         self.ended_reason: Optional[str] = None
 
     def touch(self):
@@ -68,6 +102,7 @@ _active_sessions: Dict[str, RemoteViewSession] = {}
 
 # ---------------------------------------------------------------- ICE servers (STUN, and TURN for networks that block direct paths)
 
+
 def get_ice_servers() -> List[Dict[str, Any]]:
     """STUN always; TURN when configured (TURN_URLS, with a fixed login, or with TURN_SHARED_SECRET for coturn's time-limited logins)."""
     servers = list(DEFAULT_ICE_SERVERS)
@@ -76,7 +111,9 @@ def get_ice_servers() -> List[Dict[str, Any]]:
         if settings.TURN_SHARED_SECRET:
             expiry = int(time.time()) + 3600
             user = f"{expiry}:neurodesk"
-            cred = base64.b64encode(hmac.new(settings.TURN_SHARED_SECRET.encode(), user.encode(), hashlib.sha1).digest()).decode()
+            cred = base64.b64encode(
+                hmac.new(settings.TURN_SHARED_SECRET.encode(), user.encode(), hashlib.sha1).digest()
+            ).decode()
             servers.append({"urls": urls, "username": user, "credential": cred})
         elif settings.TURN_USERNAME and settings.TURN_CREDENTIAL:
             servers.append({"urls": urls, "username": settings.TURN_USERNAME, "credential": settings.TURN_CREDENTIAL})
@@ -85,10 +122,14 @@ def get_ice_servers() -> List[Dict[str, Any]]:
 
 # ---------------------------------------------------------------- sessions
 
+
 def _audit(db: Session, user_id: int, device_id: int, action: str, detail: str) -> None:
     from app.security import permission_service
+
     try:
-        permission_service.log_audit(db, user_id, action, result="allowed", category="remote_view", device_id=device_id, detail=detail)
+        permission_service.log_audit(
+            db, user_id, action, result="allowed", category="remote_view", device_id=device_id, detail=detail
+        )
     except Exception:
         db.rollback()
 
@@ -96,13 +137,17 @@ def _audit(db: Session, user_id: int, device_id: int, action: str, detail: str) 
 def _live(session_id: str, user_id: int) -> RemoteViewSession:
     s = _active_sessions.get(session_id)
     if s is None or s.user_id != user_id:
-        raise RemoteViewError("not_found", "That remote view is not open.", 404)  # someone else's session looks the same as none
+        raise RemoteViewError(
+            "not_found", "That remote view is not open.", 404
+        )  # someone else's session looks the same as none
     if s.is_expired():
         raise RemoteViewError("expired", "That remote view ended after 15 minutes without use.", 410)
     return s
 
 
-def start_session(db: Session, user_id: int, device_id: int, target_window: Optional[str] = None, device_online: bool = True) -> RemoteViewSession:
+def start_session(
+    db: Session, user_id: int, device_id: int, target_window: Optional[str] = None, device_online: bool = True
+) -> RemoteViewSession:
     if target_window not in (None, "browser"):
         raise RemoteViewError("unsupported", "Only a browser window can be shared for now.")
     if not device_online:
@@ -132,7 +177,13 @@ def end_session(db: Session, session_id: str, user_id: int, reason: str = "user_
         return False
     _active_sessions.pop(session_id, None)
     s.status, s.ended_reason, s.frame = "ended", reason, None
-    _audit(db, user_id, s.device_id, "remote_view_end", f"Remote view ended ({reason}) after {int(time.time() - s.created_at)}s")
+    _audit(
+        db,
+        user_id,
+        s.device_id,
+        "remote_view_end",
+        f"Remote view ended ({reason}) after {int(time.time() - s.created_at)}s",
+    )
     return True
 
 
@@ -143,19 +194,29 @@ def current_settings(session_id: str, user_id: int) -> dict:
 
 def session_state(session_id: str, user_id: int) -> dict:
     s = _live(session_id, user_id)
-    return {"session_id": s.session_id, "device_id": s.device_id, "status": s.status, "has_frame": s.frame is not None, "frame_seq": s.frame_seq,
-            "frame_age_ms": int((time.time() - s.frame_at) * 1000) if s.frame_at else None, "pending_inputs": len(s.inputs),
-            "idle_seconds": int(time.time() - s.last_activity_at)}
+    return {
+        "session_id": s.session_id,
+        "device_id": s.device_id,
+        "status": s.status,
+        "has_frame": s.frame is not None,
+        "frame_seq": s.frame_seq,
+        "frame_age_ms": int((time.time() - s.frame_at) * 1000) if s.frame_at else None,
+        "pending_inputs": len(s.inputs),
+        "idle_seconds": int(time.time() - s.last_activity_at),
+    }
 
 
 # ---------------------------------------------------------------- pictures (PC -> phone) and taps (phone -> PC)
+
 
 def push_frame(session_id: str, user_id: int, jpeg: bytes, width: int, height: int) -> int:
     s = _live(session_id, user_id)
     if not jpeg or len(jpeg) > MAX_FRAME_BYTES or jpeg[:3] != b"\xff\xd8\xff":
         raise RemoteViewError("bad_frame", "That is not a picture the relay accepts (a JPEG of at most 1.5 MB).")
     s.frame, s.frame_size, s.frame_at = jpeg, (int(width), int(height)), time.time()
-    s.frame_seq += 1  # a picture from the PC is not "use": only the phone looking at it or tapping keeps the session alive
+    s.frame_seq += (
+        1  # a picture from the PC is not "use": only the phone looking at it or tapping keeps the session alive
+    )
     return s.frame_seq
 
 
@@ -207,7 +268,11 @@ def queue_input(session_id: str, user_id: int, event: dict) -> int:
     return len(s.inputs)
 
 
-QUALITY = {"low": {"max_width": 480, "jpeg_quality": 45}, "normal": {"max_width": 720, "jpeg_quality": 60}, "high": {"max_width": 1080, "jpeg_quality": 75}}
+QUALITY = {
+    "low": {"max_width": 480, "jpeg_quality": 45},
+    "normal": {"max_width": 720, "jpeg_quality": 60},
+    "high": {"max_width": 1080, "jpeg_quality": 75},
+}
 
 
 def update_settings(session_id: str, user_id: int, changes: dict) -> dict:
@@ -235,7 +300,9 @@ def take_inputs(session_id: str, user_id: int) -> List[dict]:
 MAX_SIGNALS = 150  # offer + answer + candidates of one connection, with room for a retry
 
 
-def relay_signal(session_id: str, user_id: int, signal_type: str, data: Dict[str, Any], role: Optional[str] = None) -> Dict[str, Any]:
+def relay_signal(
+    session_id: str, user_id: int, signal_type: str, data: Dict[str, Any], role: Optional[str] = None
+) -> Dict[str, Any]:
     """Keeps an offer / answer / candidate and, when the sender says which side it is (`role`: "phone" or "pc"), puts it in the other
     side's mailbox (see take_signals). Only the fields of a WebRTC message are kept, size-limited."""
     try:
@@ -261,7 +328,9 @@ def relay_signal(session_id: str, user_id: int, signal_type: str, data: Dict[str
             s.candidates.append(clean)
     if role:
         s.signal_seq += 1
-        s.signals.append({"seq": s.signal_seq, "to": "pc" if role == "phone" else "phone", "type": signal_type, "data": clean})
+        s.signals.append(
+            {"seq": s.signal_seq, "to": "pc" if role == "phone" else "phone", "type": signal_type, "data": clean}
+        )
         while len(s.signals) > MAX_SIGNALS:
             s.signals.popleft()
     return {"ok": True, "session_id": session_id, "signal_type": signal_type, "status": s.status}

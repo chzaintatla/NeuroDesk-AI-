@@ -7,6 +7,7 @@ detail stays empty and is asked for.
 
 A template remembers what a recurring form asked (which labels the saved details answered, which documents it wanted),
 never the answers. Using it still re-reads the current form, lets the user review everything and needs a new approval."""
+
 import json
 import re
 from datetime import datetime
@@ -16,15 +17,20 @@ from sqlalchemy.orm import Session
 
 from app.database.models import FormProfileItem, FormTemplate, User
 
-SENSITIVE = re.compile(r"passport|national id|\bcnic\b|\bssn\b|social security|driver.?s licen[cs]e|tax id|\bnic\b|iban|bank|account number|card|password|"
-                       r"cvv|pin code|date of birth|\bdob\b|birth ?date|salary|religion|ethnic", re.I)
+SENSITIVE = re.compile(
+    r"passport|national id|\bcnic\b|\bssn\b|social security|driver.?s licen[cs]e|tax id|\bnic\b|iban|bank|account number|card|password|"
+    r"cvv|pin code|date of birth|\bdob\b|birth ?date|salary|religion|ethnic",
+    re.I,
+)
 MAX_ITEMS = 80
 _SYN = {
     "name": ("full name", "name", "your name", "applicant name", "candidate name"),
     "email": ("email", "e mail", "email address", "mail"),
     "phone": ("phone", "phone number", "mobile", "mobile number", "contact number", "telephone", "cell"),
-    "city": ("city", "town"), "address": ("address", "street address", "home address"),
-    "linkedin": ("linkedin", "linkedin profile", "linkedin url"), "github": ("github", "github profile"),
+    "city": ("city", "town"),
+    "address": ("address", "street address", "home address"),
+    "linkedin": ("linkedin", "linkedin profile", "linkedin url"),
+    "github": ("github", "github profile"),
     "university": ("university", "school", "college", "institution"),
 }
 
@@ -46,12 +52,26 @@ def items(db: Session, user: User) -> list:
 
 
 def item_out(i: FormProfileItem, reveal: bool = True) -> dict:
-    return {"id": i.id, "label": i.label, "value": i.value if reveal and not i.sensitive else ("(sensitive, hidden)" if i.sensitive else i.value),
-            "source": i.source, "sensitive": bool(i.sensitive), "allow_auto_use": bool(i.allow_auto_use),
-            "updated_at": i.updated_at.isoformat() + "Z" if i.updated_at else None}
+    return {
+        "id": i.id,
+        "label": i.label,
+        "value": i.value if reveal and not i.sensitive else ("(sensitive, hidden)" if i.sensitive else i.value),
+        "source": i.source,
+        "sensitive": bool(i.sensitive),
+        "allow_auto_use": bool(i.allow_auto_use),
+        "updated_at": i.updated_at.isoformat() + "Z" if i.updated_at else None,
+    }
 
 
-def upsert(db: Session, user: User, label: str, value: str, source: str = "user", sensitive: Optional[bool] = None, allow_auto_use: Optional[bool] = None) -> FormProfileItem:
+def upsert(
+    db: Session,
+    user: User,
+    label: str,
+    value: str,
+    source: str = "user",
+    sensitive: Optional[bool] = None,
+    allow_auto_use: Optional[bool] = None,
+) -> FormProfileItem:
     label, value = (label or "").strip()[:80], (value or "").strip()[:2000]
     if not label or not value:
         raise ValueError("A saved detail needs a label and a value.")
@@ -64,7 +84,9 @@ def upsert(db: Session, user: User, label: str, value: str, source: str = "user"
         it = FormProfileItem(user_id=user.id, item_key=key, label=label)
         db.add(it)
     it.value, it.source, it.sensitive = value, source[:80], sens
-    it.allow_auto_use = (not sens) if allow_auto_use is None else (allow_auto_use and not sens)  # sensitive: always asked
+    it.allow_auto_use = (
+        (not sens) if allow_auto_use is None else (allow_auto_use and not sens)
+    )  # sensitive: always asked
     it.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(it)
@@ -120,8 +142,12 @@ def apply_saved(db: Session, user: User, fields: list, set_value) -> dict:
 
 # ---------------------------------------------------------------- templates
 
-_DOC_BY_LABEL = [("cv", r"\bcv\b|resume|curriculum"), ("cover_letter", r"cover letter|motivation"), ("transcript", r"transcript|marksheet"),
-                 ("certificate", r"certificat|diploma|degree")]
+_DOC_BY_LABEL = [
+    ("cv", r"\bcv\b|resume|curriculum"),
+    ("cover_letter", r"cover letter|motivation"),
+    ("transcript", r"transcript|marksheet"),
+    ("certificate", r"certificat|diploma|degree"),
+]
 
 
 def doc_type_for(label: str) -> Optional[str]:
@@ -140,7 +166,9 @@ def save_template(db: Session, user: User, name: str, domain: str, fields: list,
         elif f.stable_key in saved_keys:
             maps.append({"label": f.label.rstrip(" *"), "vault_key": saved_keys[f.stable_key]})
     name = (name or domain or "form").strip()[:60]
-    t = db.query(FormTemplate).filter(FormTemplate.user_id == user.id, FormTemplate.name == name).first() or FormTemplate(user_id=user.id, name=name)
+    t = db.query(FormTemplate).filter(
+        FormTemplate.user_id == user.id, FormTemplate.name == name
+    ).first() or FormTemplate(user_id=user.id, name=name)
     t.domain, t.mappings_json = domain, json.dumps(maps, ensure_ascii=False)
     db.add(t)
     db.commit()
@@ -156,5 +184,10 @@ def templates_for(db: Session, user: User, domain: Optional[str] = None) -> list
 
 
 def template_out(t: FormTemplate) -> dict:
-    return {"id": t.id, "name": t.name, "domain": t.domain, "mappings": json.loads(t.mappings_json or "[]"),
-            "created_at": t.created_at.isoformat() + "Z" if t.created_at else None}
+    return {
+        "id": t.id,
+        "name": t.name,
+        "domain": t.domain,
+        "mappings": json.loads(t.mappings_json or "[]"),
+        "created_at": t.created_at.isoformat() + "Z" if t.created_at else None,
+    }

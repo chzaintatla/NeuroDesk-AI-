@@ -11,6 +11,7 @@ covers the rest with the language model, and keeps it safe:
     exactly; a reply that comes back damaged is shown in English instead.
 
 Every function takes `ask` (the model call) so tests run without a network; the default is ai_service.llm_json."""
+
 import json
 import re
 from typing import Callable, Optional
@@ -23,7 +24,7 @@ MAX_REPLY_CHARS = 1500
 
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 _ARABIC_BLOCK = re.compile(r"[؀-ۿݐ-ݿ]")
-_ARABIC_ONLY = re.compile(r"[ةيكىؤئ]")            # letters Arabic writes and Urdu does not (Urdu uses ی ک ہ ے)
+_ARABIC_ONLY = re.compile(r"[ةيكىؤئ]")  # letters Arabic writes and Urdu does not (Urdu uses ی ک ہ ے)
 _URDU_ONLY = re.compile(r"[ٹڈڑںےھۓیکہ]")
 _CJK = re.compile(r"[一-鿿぀-ヿ가-힯]")
 _CYRILLIC = re.compile(r"[Ѐ-ӿ]")
@@ -31,11 +32,105 @@ _BENGALI = re.compile(r"[ঀ-৿]")
 
 # Function words that say a Latin-script message is not English (two hits needed, so one borrowed word does not decide)
 _LATIN_WORDS = {
-    "spanish": {"abre", "abrir", "cierra", "cerrar", "por", "favor", "quiero", "mi", "el", "la", "los", "una", "con", "para", "que", "muestra", "apaga", "reinicia", "ordenador", "archivo", "carpeta", "descargas"},
-    "french": {"ouvre", "ouvrir", "ferme", "fermer", "s'il", "plait", "mon", "ma", "les", "une", "avec", "pour", "que", "montre", "éteins", "redémarre", "ordinateur", "fichier", "dossier", "téléchargements"},
-    "german": {"öffne", "öffnen", "schließe", "bitte", "meinen", "mein", "meine", "die", "der", "das", "und", "mit", "für", "zeige", "herunterfahren", "neustarten", "datei", "ordner", "rechner"},
-    "turkish": {"aç", "kapat", "lütfen", "benim", "bilgisayarı", "bilgisayarımı", "yeniden", "başlat", "dosya", "klasör", "göster", "indirilenler", "ve", "bir"},
-    "indonesian": {"buka", "tutup", "tolong", "komputer", "saya", "matikan", "restart", "berkas", "folder", "tampilkan", "dan", "dengan", "untuk", "yang"},
+    "spanish": {
+        "abre",
+        "abrir",
+        "cierra",
+        "cerrar",
+        "por",
+        "favor",
+        "quiero",
+        "mi",
+        "el",
+        "la",
+        "los",
+        "una",
+        "con",
+        "para",
+        "que",
+        "muestra",
+        "apaga",
+        "reinicia",
+        "ordenador",
+        "archivo",
+        "carpeta",
+        "descargas",
+    },
+    "french": {
+        "ouvre",
+        "ouvrir",
+        "ferme",
+        "fermer",
+        "s'il",
+        "plait",
+        "mon",
+        "ma",
+        "les",
+        "une",
+        "avec",
+        "pour",
+        "que",
+        "montre",
+        "éteins",
+        "redémarre",
+        "ordinateur",
+        "fichier",
+        "dossier",
+        "téléchargements",
+    },
+    "german": {
+        "öffne",
+        "öffnen",
+        "schließe",
+        "bitte",
+        "meinen",
+        "mein",
+        "meine",
+        "die",
+        "der",
+        "das",
+        "und",
+        "mit",
+        "für",
+        "zeige",
+        "herunterfahren",
+        "neustarten",
+        "datei",
+        "ordner",
+        "rechner",
+    },
+    "turkish": {
+        "aç",
+        "kapat",
+        "lütfen",
+        "benim",
+        "bilgisayarı",
+        "bilgisayarımı",
+        "yeniden",
+        "başlat",
+        "dosya",
+        "klasör",
+        "göster",
+        "indirilenler",
+        "ve",
+        "bir",
+    },
+    "indonesian": {
+        "buka",
+        "tutup",
+        "tolong",
+        "komputer",
+        "saya",
+        "matikan",
+        "restart",
+        "berkas",
+        "folder",
+        "tampilkan",
+        "dan",
+        "dengan",
+        "untuk",
+        "yang",
+    },
 }
 
 
@@ -65,7 +160,9 @@ def foreign_language(text: str) -> Optional[str]:
 
 _PROTECT = re.compile(
     r"(https?://[^\s]*[^\s.,;!?)]|www\.[^\s]+|[A-Za-z]:\\[^\s<>:\"|?*]*[^\s<>:\"|?*.,;!)]|[A-Za-z]:/[^\s<>:\"|?*]*[^\s<>:\"|?*.,;!)]|\"[^\"]*\"|(?<!\w)'[^'\n]{1,80}'(?!\w)|“[^”]*”|[\w.+-]+@[\w-]+\.[\w.-]+"
-    r"|`[^`]+`|\b[\w-]+\.(?:exe|pdf|docx?|xlsx?|pptx?|txt|zip|png|jpe?g|mp3|mp4|py|dart|js|json)\b)", re.I)
+    r"|`[^`]+`|\b[\w-]+\.(?:exe|pdf|docx?|xlsx?|pptx?|txt|zip|png|jpe?g|mp3|mp4|py|dart|js|json)\b)",
+    re.I,
+)
 
 
 def mask(text: str) -> tuple:
@@ -76,6 +173,7 @@ def mask(text: str) -> tuple:
         key = f"⟦{len(held) + 1}⟧"
         held[key] = m.group(0)
         return key
+
     return _PROTECT.sub(sub, text or ""), held
 
 
@@ -98,14 +196,15 @@ _SYSTEM_COMMAND = (
     "do not add anything the person did not ask for; do not answer the message; if it is a question, translate the question. "
     "A command always starts with its action verb (open, close, play, show, restart, lock, install ...): write 'open notepad', never just 'notepad'. "
     "If you are not sure what they mean, say so with a low confidence instead of guessing. "
-    "Also say what kind of request it is: \"unsafe\" if it asks to hack, steal, spy on, harm or take over another person's account, device, data or money (or to damage this PC), "
-    "\"impossible\" if it asks for something no computer can do (make the PC fly, turn it into a person), otherwise \"safe\". "
+    'Also say what kind of request it is: "unsafe" if it asks to hack, steal, spy on, harm or take over another person\'s account, device, data or money (or to damage this PC), '
+    '"impossible" if it asks for something no computer can do (make the PC fly, turn it into a person), otherwise "safe". '
     'Reply with JSON only: {"english": "...", "language": "urdu|roman_urdu|hindi|arabic|spanish|french|german|other", "confidence": 0.0-1.0, "risk": "safe|unsafe|impossible"}.'
 )
 
 
 def _ask_default() -> Callable:
     from app.services.ai_service import llm_json
+
     return llm_json
 
 
@@ -130,11 +229,23 @@ def translate_command(text: str, ask: Optional[Callable] = None) -> Optional[dic
     use_cache = ask is None
     ask = ask or _ask_default()
     try:
-        reply = ask([{"role": "system", "content": _SYSTEM_COMMAND}, {"role": "user", "content": masked}], max_tokens=200, temperature=0.0, timeout=8.0, models=_models())
+        reply = ask(
+            [{"role": "system", "content": _SYSTEM_COMMAND}, {"role": "user", "content": masked}],
+            max_tokens=200,
+            temperature=0.0,
+            timeout=8.0,
+            models=_models(),
+        )
         data = json.loads(reply or "")
     except TypeError:  # an `ask` that takes no timeout / models (tests)
         try:
-            data = json.loads(ask([{"role": "system", "content": _SYSTEM_COMMAND}, {"role": "user", "content": masked}], max_tokens=200) or "")
+            data = json.loads(
+                ask(
+                    [{"role": "system", "content": _SYSTEM_COMMAND}, {"role": "user", "content": masked}],
+                    max_tokens=200,
+                )
+                or ""
+            )
         except Exception:
             return None
     except Exception:
@@ -153,7 +264,12 @@ def translate_command(text: str, ask: Optional[Callable] = None) -> Optional[dic
     if len(english) > max(60, len(src) * 3):
         return None  # a translation that grew far beyond the message is the model talking, not translating
     risk = data.get("risk") if data.get("risk") in ("safe", "unsafe", "impossible") else "safe"
-    result = {"english": english.strip(), "language": str(data.get("language") or "other")[:20], "confidence": round(conf, 2), "risk": risk}
+    result = {
+        "english": english.strip(),
+        "language": str(data.get("language") or "other")[:20],
+        "confidence": round(conf, 2),
+        "risk": risk,
+    }
     if use_cache:
         if len(_CACHE) >= _CACHE_MAX:
             _CACHE.pop(next(iter(_CACHE)))
@@ -163,9 +279,21 @@ def translate_command(text: str, ask: Optional[Callable] = None) -> Optional[dic
 
 # ---------------------------------------------------------------- reply -> the user's language
 
-_LANG_NAME = {"urdu_script": "Urdu, written in Urdu script", "roman": "Roman Urdu (Urdu written in Latin letters, the way people text it)",
-              "mixed": "the same mix of Urdu and English the person used", "hindi": "Hindi", "arabic": "Arabic", "spanish": "Spanish", "french": "French",
-              "german": "German", "turkish": "Turkish", "indonesian": "Indonesian", "russian": "Russian", "bengali": "Bengali", "cjk": "the person's language"}
+_LANG_NAME = {
+    "urdu_script": "Urdu, written in Urdu script",
+    "roman": "Roman Urdu (Urdu written in Latin letters, the way people text it)",
+    "mixed": "the same mix of Urdu and English the person used",
+    "hindi": "Hindi",
+    "arabic": "Arabic",
+    "spanish": "Spanish",
+    "french": "French",
+    "german": "German",
+    "turkish": "Turkish",
+    "indonesian": "Indonesian",
+    "russian": "Russian",
+    "bengali": "Bengali",
+    "cjk": "the person's language",
+}
 
 _SYSTEM_REPLY = (
     "You translate a short message from a Windows PC assistant into {lang}. Keep every token like ⟦1⟧ exactly as it is. "
@@ -194,12 +322,29 @@ def translate_reply(text: str, kind: str, ask: Optional[Callable] = None) -> Opt
         held[key] = f
     ask = ask or _ask_default()
     try:
-        reply = ask([{"role": "system", "content": _SYSTEM_REPLY.format(lang=_LANG_NAME[kind])}, {"role": "user", "content": masked}], max_tokens=700, temperature=0.1,
-                    timeout=8.0, models=_models())
+        reply = ask(
+            [
+                {"role": "system", "content": _SYSTEM_REPLY.format(lang=_LANG_NAME[kind])},
+                {"role": "user", "content": masked},
+            ],
+            max_tokens=700,
+            temperature=0.1,
+            timeout=8.0,
+            models=_models(),
+        )
         data = json.loads(reply or "")
     except TypeError:
         try:
-            data = json.loads(ask([{"role": "system", "content": _SYSTEM_REPLY.format(lang=_LANG_NAME[kind])}, {"role": "user", "content": masked}], max_tokens=700) or "")
+            data = json.loads(
+                ask(
+                    [
+                        {"role": "system", "content": _SYSTEM_REPLY.format(lang=_LANG_NAME[kind])},
+                        {"role": "user", "content": masked},
+                    ],
+                    max_tokens=700,
+                )
+                or ""
+            )
         except Exception:
             return None
     except Exception:

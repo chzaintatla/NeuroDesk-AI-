@@ -4,6 +4,7 @@
 The model only CHOOSES a saved detail for a field and says how sure it is. It never writes a value: the value is the one
 the user saved, so nothing is invented, and sensitive or not-allowed details are never offered to it. Fields it is not
 sure about (below form_values.LOW_CONFIDENCE) are filled but shown in yellow in the review."""
+
 import json
 import logging
 from typing import Optional
@@ -16,15 +17,21 @@ MAX_FIELDS = 40
 
 
 def _field_card(f, meta: dict) -> dict:
-    return {"id": f.stable_key, "label": f.label.rstrip(" *"), "type": f.field_type,
-            **{k: meta[k] for k in ("placeholder", "description", "section", "options") if meta.get(k)}}
+    return {
+        "id": f.stable_key,
+        "label": f.label.rstrip(" *"),
+        "type": f.field_type,
+        **{k: meta[k] for k in ("placeholder", "description", "section", "options") if meta.get(k)},
+    }
 
 
 def build_messages(cards: list, saved_labels: list) -> list:
-    system = ("You match web-form fields to the user's saved personal details. Reply with JSON only: "
-              '{"matches":[{"field_id":"...","detail":"<one of the saved detail labels, exactly>","confidence":0.0-1.0}]}. '
-              "Only match when the detail really is the answer to the field. Leave a field out when no saved detail fits. "
-              "Never invent a detail. Confidence 0.9+ means the same meaning; 0.5-0.8 means a likely but uncertain match.")
+    system = (
+        "You match web-form fields to the user's saved personal details. Reply with JSON only: "
+        '{"matches":[{"field_id":"...","detail":"<one of the saved detail labels, exactly>","confidence":0.0-1.0}]}. '
+        "Only match when the detail really is the answer to the field. Leave a field out when no saved detail fits. "
+        "Never invent a detail. Confidence 0.9+ means the same meaning; 0.5-0.8 means a likely but uncertain match."
+    )
     user = json.dumps({"fields": cards, "saved_details": saved_labels}, ensure_ascii=False)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
@@ -60,7 +67,10 @@ def suggest(fields: list, metas: dict, saved: list, ask=None) -> list:
     fields = fields[:MAX_FIELDS]
     by_label = {i.label: i for i in saved}
     try:
-        reply = ask(build_messages([_field_card(f, metas.get(f.stable_key, {})) for f in fields], list(by_label)), max_tokens=1200)
+        reply = ask(
+            build_messages([_field_card(f, metas.get(f.stable_key, {})) for f in fields], list(by_label)),
+            max_tokens=1200,
+        )
     except Exception as exc:  # the model being down must never stop a form
         log.warning("Field mapping model failed: %s", str(exc)[:160])
         return []

@@ -4,6 +4,7 @@ answers with structured tool calls from the Tool Registry, a clarifying question
 It never writes PowerShell. What runs on the PC is built from the registry's vetted templates, after the
 calls are validated here and checked by the Permission Engine (see app/tools/registry.py).
 """
+
 import json
 import logging
 import re
@@ -77,15 +78,28 @@ def plan(db, user_id: int, text: str, extra_context: str = "") -> Optional[dict]
     context = build_context(db, user_id, text)
     if extra_context:
         context = (context + "\n\n" if context else "Context:\n") + extra_context
-    if openai_client.enabled():  # native tool calling (app/agents/openai_planner.py); the JSON-in-text planner below is the Groq fallback
+    if (
+        openai_client.enabled()
+    ):  # native tool calling (app/agents/openai_planner.py); the JSON-in-text planner below is the Groq fallback
         return openai_planner.plan(context, text)
     system = _SYSTEM.format(tools=registry.describe_for_llm(), max_calls=MAX_CALLS, context=context)
-    raw = ai_service.llm_json([{"role": "system", "content": system}, {"role": "user", "content": text}], max_tokens=1500)
+    raw = ai_service.llm_json(
+        [{"role": "system", "content": system}, {"role": "user", "content": text}], max_tokens=1500
+    )
     if not raw:
         why = ai_service.last_error
-        return {"type": "failed", "code": "COMMAND_UNDERSTANDING_FAILED",
-                "reason": {"rate_limited": "ai_busy", "timeout": "ai_slow", "insufficient_quota": "ai_no_credit", "invalid_key": "ai_bad_key",
-                          "unsupported_model": "ai_bad_model", "network": "ai_network"}.get(why, "ai_unavailable")}
+        return {
+            "type": "failed",
+            "code": "COMMAND_UNDERSTANDING_FAILED",
+            "reason": {
+                "rate_limited": "ai_busy",
+                "timeout": "ai_slow",
+                "insufficient_quota": "ai_no_credit",
+                "invalid_key": "ai_bad_key",
+                "unsupported_model": "ai_bad_model",
+                "network": "ai_network",
+            }.get(why, "ai_unavailable"),
+        }
     data = parse_reply(raw)
     if data is None:
         log.warning("planner returned unusable output: %s", raw[:200])
@@ -107,7 +121,7 @@ def parse_reply(raw) -> Optional[dict]:
         candidates.append(fenced.group(1).strip())
     start, end = text.find("{"), text.rfind("}")
     if start != -1 and end > start:
-        candidates.append(text[start:end + 1])
+        candidates.append(text[start : end + 1])
     for c in candidates:
         try:
             data = json.loads(c)
@@ -128,7 +142,18 @@ def in_app_call(text: str) -> Optional[dict]:
     m = _IN_APP.match(text or "")
     if not m:
         return None
-    return {"type": "calls", "calls": [{"tool": "app.type", "arguments": {"name": "Calculator", "text": re.sub(r"\s+", "", m.group("what")).replace("x", "*").replace("×", "*").replace("÷", "/")}}]}
+    return {
+        "type": "calls",
+        "calls": [
+            {
+                "tool": "app.type",
+                "arguments": {
+                    "name": "Calculator",
+                    "text": re.sub(r"\s+", "", m.group("what")).replace("x", "*").replace("×", "*").replace("÷", "/"),
+                },
+            }
+        ],
+    }
 
 
 def fallback(text: str) -> Optional[dict]:
@@ -160,7 +185,11 @@ def fallback(text: str) -> Optional[dict]:
     # the keyword rules match words anywhere ("kill chrome" contains "chrome"); with no AI only a request that STARTS
     # with the matching verb is acted on, anything else is "not understood" instead of a wrong action
     first = re.sub(r"^\s*(?:(?:please|kindly|can\s+you|could\s+you|would\s+you)\s+)*", "", text.lower())
-    needs = {"app.open": r"(?:open|launch|start|run)\b", "app.close": r"(?:close|quit|exit)\b", "file.search": r"(?:get\s+me|find\s+me|send\s+me|give\s+me|fetch|retrieve)\b"}
+    needs = {
+        "app.open": r"(?:open|launch|start|run)\b",
+        "app.close": r"(?:close|quit|exit)\b",
+        "file.search": r"(?:get\s+me|find\s+me|send\s+me|give\s+me|fetch|retrieve)\b",
+    }
     if call["tool"] in needs and not re.match(needs[call["tool"]], first):
         return None
     if call["tool"] == "media.control" and len(first.split()) > 4:
@@ -174,9 +203,14 @@ def fallback(text: str) -> Optional[dict]:
 
 _RUNNING_APPS = re.compile(
     r"^\s*(?:please\s+)?(?:(?:list|show|get|see|check)\s+(?:me\s+)?(?:the\s+|my\s+|all\s+)?(?:running|open|opened)\s+(?:apps?|applications?|programs?|windows?)"
-    r"|(?:what|which)\s+(?:apps?|applications?|programs?)\s+(?:are\s+)?(?:running|open))\b", re.I)
+    r"|(?:what|which)\s+(?:apps?|applications?|programs?)\s+(?:are\s+)?(?:running|open))\b",
+    re.I,
+)
 
-_IN_APP = re.compile(r"^\s*(?:type\s+|enter\s+|calculate\s+|solve\s+)?(?P<what>[0-9+\-*/x×÷().,%^ ]{3,}[0-9)])\s*(?:=\s*)?[\(\[]?\s*(?:in|on|into|using)\s+(?:the\s+)?(?P<app>calc(?:ulator)?)\s*[\)\]]?\s*[.!]*$", re.I)
+_IN_APP = re.compile(
+    r"^\s*(?:type\s+|enter\s+|calculate\s+|solve\s+)?(?P<what>[0-9+\-*/x×÷().,%^ ]{3,}[0-9)])\s*(?:=\s*)?[\(\[]?\s*(?:in|on|into|using)\s+(?:the\s+)?(?P<app>calc(?:ulator)?)\s*[\)\]]?\s*[.!]*$",
+    re.I,
+)
 
 _OPEN_WORD = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?", re.I)
 

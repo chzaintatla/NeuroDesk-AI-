@@ -5,6 +5,7 @@ Instead the task is analysed as it is saved: which permission categories it touc
 ask are shown to the user once ("Allow these so it can run on its own?"), and the categories they approve are stored with the
 schedule (params_json["_grants"]). When it fires, those categories pass for that run only (permission_service.SCHEDULED_GRANTS).
 Nothing else changes: a category set to "Never allow" still blocks, and the user's global permission settings are not touched."""
+
 import logging
 from typing import List, Optional, Tuple
 
@@ -18,13 +19,20 @@ log = logging.getLogger("neurodesk.schedule_permissions")
 
 GRANTS_KEY = "_grants"
 RISK_ORDER = {r: i for i, r in enumerate(ps.RISK_LEVELS)}
-CATEGORY_LABEL = {"files": "Files and folders", "applications": "Apps", "browser": "Browser", "email": "Email", "terminal": "Commands and software",
-                  "system": "System (lock, restart, shut down)"}
+CATEGORY_LABEL = {
+    "files": "Files and folders",
+    "applications": "Apps",
+    "browser": "Browser",
+    "email": "Email",
+    "terminal": "Commands and software",
+    "system": "System (lock, restart, shut down)",
+}
 
 
 def split_params(params_json: Optional[str]) -> Tuple[dict, List[str]]:
     """(the task's own parameters, the categories approved for it)."""
     import json
+
     try:
         data = json.loads(params_json or "{}")
     except ValueError:
@@ -35,10 +43,13 @@ def split_params(params_json: Optional[str]) -> Tuple[dict, List[str]]:
     return data, [g for g in grants if isinstance(g, str)] if isinstance(grants, list) else []
 
 
-def plans_for(db: Session, user, device_id: int, command: str, action_id: Optional[str], params: Optional[dict]) -> Tuple[List[Tuple[str, dict]], Optional[str]]:
+def plans_for(
+    db: Session, user, device_id: int, command: str, action_id: Optional[str], params: Optional[dict]
+) -> Tuple[List[Tuple[str, dict]], Optional[str]]:
     """([(label, plan)], note). The plans are what the task would run, built but never sent. note says why nothing could be worked out."""
     if action_id:
         from app.api import quick_actions
+
         spec = quick_actions._ACTIONS.get(action_id)
         if not spec:
             raise HTTPException(status_code=404, detail="Unknown action")
@@ -47,9 +58,10 @@ def plans_for(db: Session, user, device_id: int, command: str, action_id: Option
 
     text = (command or "").strip()
     if len(text) < 3:
-        raise HTTPException(status_code=400, detail="Say what to run, for example \"Open Chrome\"")
+        raise HTTPException(status_code=400, detail='Say what to run, for example "Open Chrome"')
     from app.agents import tool_planner
     from app.services import device_state_service, direct_tools
+
     state = device_state_service.get_state(db, device_id)
     direct = direct_tools.direct_plan(text, state, user.email)
     if isinstance(direct, dict):
@@ -64,7 +76,9 @@ def plans_for(db: Session, user, device_id: int, command: str, action_id: Option
     plans = []
     for call in calls:
         try:
-            plans.append(registry.build(call["tool"], call.get("arguments") or {}, {"state": state, "user_email": user.email}))
+            plans.append(
+                registry.build(call["tool"], call.get("arguments") or {}, {"state": state, "user_email": user.email})
+            )
         except registry.ToolError:
             continue  # a step the registry will not build is refused at run time as well
     return plans, None
@@ -80,7 +94,10 @@ def analyse(db: Session, user, device_id: int, command: str, action_id: Optional
         if decision == "allow":
             continue
         bucket = blocked if decision == "deny" else needs
-        entry = bucket.setdefault(category, {"category": category, "label": CATEGORY_LABEL.get(category, category), "risk": risk, "actions": []})
+        entry = bucket.setdefault(
+            category,
+            {"category": category, "label": CATEGORY_LABEL.get(category, category), "risk": risk, "actions": []},
+        )
         if RISK_ORDER.get(risk, 0) > RISK_ORDER.get(entry["risk"], 0):
             entry["risk"] = risk
         if label not in entry["actions"]:

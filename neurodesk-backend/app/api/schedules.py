@@ -10,6 +10,7 @@ fires while it is asleep runs only if the server wakes within GRACE of the due t
 ping or a paid plan removes this limit). Tasks that need approval wait for it, so schedule things
 the user has already set to "always allow".
 """
+
 import asyncio
 import json
 import logging
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.api import quick_actions
 from app.api.deps import get_current_user, get_db
 from app.database.db import SessionLocal
-from app.database.models import Command, Device, Schedule, TaskExecution, User
+from app.database.models import Device, Schedule, TaskExecution, User
 from app.security import permission_service
 from app.services import schedule_permissions
 from app.services.dispatch_service import create_and_dispatch
@@ -42,6 +43,7 @@ _TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 # ---------------------------------------------------------------- time maths
 
+
 def _parse_time(t: str):
     m = _TIME.match(t or "")
     if not m:
@@ -49,7 +51,9 @@ def _parse_time(t: str):
     return int(m.group(1)), int(m.group(2))
 
 
-def compute_next_run(kind: str, run_time: str, days: List[int], run_date: Optional[str], tz_offset: int, after: datetime) -> Optional[datetime]:
+def compute_next_run(
+    kind: str, run_time: str, days: List[int], run_date: Optional[str], tz_offset: int, after: datetime
+) -> Optional[datetime]:
     """The next UTC moment strictly after `after` that this schedule should fire, or None if it never will."""
     hh, mm = _parse_time(run_time)
     offset = timedelta(minutes=tz_offset)
@@ -82,6 +86,7 @@ def compute_next_run(kind: str, run_time: str, days: List[int], run_date: Option
 
 # ---------------------------------------------------------------- running a schedule
 
+
 async def _dispatch(db: Session, schedule: Schedule) -> str:
     """Sends the schedule's task. Returns a short human status for the schedule list."""
     user = db.query(User).filter(User.id == schedule.user_id).first()
@@ -101,6 +106,7 @@ async def _dispatch(db: Session, schedule: Schedule) -> str:
         else:
             # the same pipeline as a typed chat message: rules, then the AI choosing registry tools
             from app.api.commands import plan_and_dispatch  # here: commands imports the scheduler indirectly
+
             command = await plan_and_dispatch(db, user, device.id, schedule.command, "mobile")
             if command.status == "clarification_needed":
                 return "Could not understand the command"
@@ -126,13 +132,21 @@ async def tick(now: Optional[datetime] = None) -> int:
     fired = 0
     db = SessionLocal()
     try:
-        due = db.query(Schedule).filter(Schedule.enabled == 1, Schedule.next_run_at != None, Schedule.next_run_at <= now).all()  # noqa: E711
+        due = (
+            db.query(Schedule)
+            .filter(Schedule.enabled == 1, Schedule.next_run_at != None, Schedule.next_run_at <= now)
+            .all()
+        )  # noqa: E711
         for s in due:
             late = now - s.next_run_at
             run_it = late <= GRACE
             # Move on before dispatching so a slow dispatch can never make it fire twice.
             # A one-time schedule is finished once its moment has come (run or missed); others roll forward.
-            nxt = None if s.kind == "once" else compute_next_run(s.kind, s.run_time, _days(s), s.run_date, s.tz_offset_minutes or 0, now)
+            nxt = (
+                None
+                if s.kind == "once"
+                else compute_next_run(s.kind, s.run_time, _days(s), s.run_date, s.tz_offset_minutes or 0, now)
+            )
             s.next_run_at = nxt
             if nxt is None:
                 s.enabled = 0
@@ -141,15 +155,25 @@ async def tick(now: Optional[datetime] = None) -> int:
                 db.commit()
                 s.last_status = await _dispatch(db, s)
                 fired += 1
-                await notify(db, s.user_id, "Schedule ran", f"{s.name}: {s.last_status}", kind="schedule", device_id=s.device_id)
+                await notify(
+                    db, s.user_id, "Schedule ran", f"{s.name}: {s.last_status}", kind="schedule", device_id=s.device_id
+                )
             else:
                 s.last_status = "Missed: the server was asleep at the scheduled time"
-                await notify(db, s.user_id, "Schedule missed", f"{s.name} did not run because the server was asleep.", kind="schedule", device_id=s.device_id)
+                await notify(
+                    db,
+                    s.user_id,
+                    "Schedule missed",
+                    f"{s.name} did not run because the server was asleep.",
+                    kind="schedule",
+                    device_id=s.device_id,
+                )
             db.commit()
     finally:
         db.close()
     try:  # email digest schedules share this loop (same persistent timetable, own execution records)
         from app.services import email_digest
+
         fired += await email_digest.tick_due(now)
     except Exception:
         log.exception("Email digest tick failed")
@@ -168,6 +192,7 @@ async def scheduler_loop():
 
 # ---------------------------------------------------------------- API
 
+
 def _days(s: Schedule) -> List[int]:
     return [int(d) for d in (s.days or "").split(",") if d != ""]
 
@@ -175,9 +200,18 @@ def _days(s: Schedule) -> List[int]:
 def _out(s: Schedule) -> dict:
     params, grants = schedule_permissions.split_params(s.params_json)
     return {
-        "id": s.id, "name": s.name, "command": s.command, "action_id": s.action_id, "grants": grants,
-        "params": params, "device_id": s.device_id, "kind": s.kind,
-        "time": s.run_time, "date": s.run_date, "days": _days(s), "enabled": bool(s.enabled),
+        "id": s.id,
+        "name": s.name,
+        "command": s.command,
+        "action_id": s.action_id,
+        "grants": grants,
+        "params": params,
+        "device_id": s.device_id,
+        "kind": s.kind,
+        "time": s.run_time,
+        "date": s.run_date,
+        "days": _days(s),
+        "enabled": bool(s.enabled),
         "tz_offset_minutes": s.tz_offset_minutes,
         "next_run_at": s.next_run_at.isoformat() + "Z" if s.next_run_at else None,
         "last_run_at": s.last_run_at.isoformat() + "Z" if s.last_run_at else None,
@@ -197,7 +231,9 @@ class ScheduleIn(BaseModel):
     days: List[int] = []
     tz_offset_minutes: int = Field(default=0, ge=-840, le=840)
     enabled: bool = True
-    grants: List[str] = []  # permission categories the user approved for this schedule (see services/schedule_permissions.py)
+    grants: List[
+        str
+    ] = []  # permission categories the user approved for this schedule (see services/schedule_permissions.py)
 
 
 class SchedulePreviewIn(BaseModel):
@@ -221,22 +257,31 @@ def _validate_task(body: ScheduleIn) -> str:
         label, _plan = spec[4](params)  # raises a clear 400 for bad values
         return label
     if len(body.command.strip()) < 3:
-        raise HTTPException(status_code=400, detail="Say what to run, for example \"Open Chrome\"")
+        raise HTTPException(status_code=400, detail='Say what to run, for example "Open Chrome"')
     return body.command.strip()[:80]
 
 
 @router.get("/")
 def list_schedules(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.query(Schedule).filter(Schedule.user_id == user.id).order_by(Schedule.next_run_at.is_(None), Schedule.next_run_at).all()
+    rows = (
+        db.query(Schedule)
+        .filter(Schedule.user_id == user.id)
+        .order_by(Schedule.next_run_at.is_(None), Schedule.next_run_at)
+        .all()
+    )
     return [_out(s) for s in rows]
 
 
 @router.post("/preview")
-async def preview_schedule(body: SchedulePreviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def preview_schedule(
+    body: SchedulePreviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """What this task will need permission for, so the phone can ask for all of it now (before the schedule is saved)."""
     if not db.query(Device).filter(Device.id == body.device_id, Device.user_id == user.id).first():
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
-    return await run_in_threadpool(schedule_permissions.analyse, db, user, body.device_id, body.command, body.action_id, body.params)
+    return await run_in_threadpool(
+        schedule_permissions.analyse, db, user, body.device_id, body.command, body.action_id, body.params
+    )
 
 
 @router.post("/")
@@ -248,7 +293,9 @@ async def create_schedule(body: ScheduleIn, user: User = Depends(get_current_use
     default_name = _validate_task(body)
     stored = dict(body.params or {})
     if body.grants:
-        analysis = await run_in_threadpool(schedule_permissions.analyse, db, user, body.device_id, body.command, body.action_id, body.params)
+        analysis = await run_in_threadpool(
+            schedule_permissions.analyse, db, user, body.device_id, body.command, body.action_id, body.params
+        )
         approved = schedule_permissions.approved_categories(analysis, body.grants)
         if approved:
             stored[schedule_permissions.GRANTS_KEY] = approved
@@ -257,11 +304,19 @@ async def create_schedule(body: ScheduleIn, user: User = Depends(get_current_use
     if nxt is None:
         raise HTTPException(status_code=400, detail="That time has already passed. Pick a time in the future.")
     s = Schedule(
-        user_id=user.id, device_id=body.device_id, name=(body.name.strip() or default_name),
-        command=body.command.strip(), action_id=body.action_id, params_json=json.dumps(stored),
-        kind=body.kind, run_time=body.time, run_date=body.date if body.kind == "once" else None,
+        user_id=user.id,
+        device_id=body.device_id,
+        name=(body.name.strip() or default_name),
+        command=body.command.strip(),
+        action_id=body.action_id,
+        params_json=json.dumps(stored),
+        kind=body.kind,
+        run_time=body.time,
+        run_date=body.date if body.kind == "once" else None,
         days=",".join(str(d) for d in sorted(set(body.days))) if body.kind == "weekly" else "",
-        tz_offset_minutes=body.tz_offset_minutes, enabled=1 if body.enabled else 0, next_run_at=nxt,
+        tz_offset_minutes=body.tz_offset_minutes,
+        enabled=1 if body.enabled else 0,
+        next_run_at=nxt,
     )
     db.add(s)
     db.commit()
@@ -277,13 +332,19 @@ def _owned(db: Session, user: User, schedule_id: int) -> Schedule:
 
 
 @router.patch("/{schedule_id}")
-def update_schedule(schedule_id: int, body: SchedulePatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_schedule(
+    schedule_id: int, body: SchedulePatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     s = _owned(db, user, schedule_id)
     if body.enabled is not None:
         if body.enabled:
-            nxt = compute_next_run(s.kind, s.run_time, _days(s), s.run_date, s.tz_offset_minutes or 0, datetime.utcnow())
+            nxt = compute_next_run(
+                s.kind, s.run_time, _days(s), s.run_date, s.tz_offset_minutes or 0, datetime.utcnow()
+            )
             if nxt is None:
-                raise HTTPException(status_code=400, detail="That time has already passed. Create a new schedule instead.")
+                raise HTTPException(
+                    status_code=400, detail="That time has already passed. Create a new schedule instead."
+                )
             s.next_run_at = nxt
         s.enabled = 1 if body.enabled else 0
     db.commit()

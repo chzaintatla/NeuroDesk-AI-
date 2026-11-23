@@ -7,6 +7,7 @@ This is deliberately rule-based (fast, predictable, nothing to go wrong with the
 claims a request when it is clearly one of these; everything else returns {"flow": null} and the
 normal AI planner handles it.
 """
+
 import re
 from difflib import SequenceMatcher
 from typing import Optional
@@ -21,29 +22,58 @@ from app.database.models import User
 router = APIRouter(prefix="/flows", tags=["Flows"])
 
 _BROWSER_RE = re.compile(r"\b(google chrome|microsoft edge|mozilla firefox|chrome|edge|firefox|brave)\b", re.I)
-_BROWSER_KEY = {"google chrome": "chrome", "chrome": "chrome", "microsoft edge": "edge", "edge": "edge",
-                "mozilla firefox": "firefox", "firefox": "firefox", "brave": "brave"}
+_BROWSER_KEY = {
+    "google chrome": "chrome",
+    "chrome": "chrome",
+    "microsoft edge": "edge",
+    "edge": "edge",
+    "mozilla firefox": "firefox",
+    "firefox": "firefox",
+    "brave": "brave",
+}
 _BROWSER_LABEL = {"chrome": "Chrome", "edge": "Edge", "firefox": "Firefox", "brave": "Brave"}
-_OPEN_VERB = re.compile(r"\b(open|launch|start|run|go to|goto|browse|visit|search|watch|play|load|show|use|switch to)\b", re.I)
+_OPEN_VERB = re.compile(
+    r"\b(open|launch|start|run|go to|goto|browse|visit|search|watch|play|load|show|use|switch to)\b", re.I
+)
 
 _SITES = {
-    "youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "google drive": "https://drive.google.com",
-    "drive": "https://drive.google.com", "google maps": "https://maps.google.com", "maps": "https://maps.google.com",
-    "github": "https://github.com", "facebook": "https://www.facebook.com", "instagram": "https://www.instagram.com",
-    "twitter": "https://x.com", "linkedin": "https://www.linkedin.com", "whatsapp": "https://web.whatsapp.com",
-    "netflix": "https://www.netflix.com", "amazon": "https://www.amazon.com", "wikipedia": "https://www.wikipedia.org",
-    "reddit": "https://www.reddit.com", "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai",
-    "outlook": "https://outlook.live.com/mail", "google": "https://www.google.com",
+    "youtube": "https://www.youtube.com",
+    "gmail": "https://mail.google.com",
+    "google drive": "https://drive.google.com",
+    "drive": "https://drive.google.com",
+    "google maps": "https://maps.google.com",
+    "maps": "https://maps.google.com",
+    "github": "https://github.com",
+    "facebook": "https://www.facebook.com",
+    "instagram": "https://www.instagram.com",
+    "twitter": "https://x.com",
+    "linkedin": "https://www.linkedin.com",
+    "whatsapp": "https://web.whatsapp.com",
+    "netflix": "https://www.netflix.com",
+    "amazon": "https://www.amazon.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "reddit": "https://www.reddit.com",
+    "chatgpt": "https://chatgpt.com",
+    "claude": "https://claude.ai",
+    "outlook": "https://outlook.live.com/mail",
+    "google": "https://www.google.com",
 }
-_URL_RE = re.compile(r"https?://\S+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|pk|edu|gov|co|dev|app|ai|info|me|tv)\b\S*", re.I)
+_URL_RE = re.compile(
+    r"https?://\S+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|pk|edu|gov|co|dev|app|ai|info|me|tv)\b\S*", re.I
+)
 _SEARCH_RE = re.compile(
     r"\bsearch(?:\s+for)?\s+(.+?)(?:\s+(?:on|in|with|using|via)\s+(?:the\s+)?(?:browser|google chrome|chrome|microsoft edge|edge|mozilla firefox|firefox|brave|youtube|google)\b.*)?$",
     re.I,
 )
 
 _EXT = r"(?:pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar|7z|png|jpe?g|gif|mp4|mkv|mp3|wav|apk|exe|msi|json|xml|html?)"
-_FILE_WORD = re.compile(r"\b(file|files|document|documents|pdf|docx?|excel|spreadsheet|presentation|photo|picture|image|video|resume|cv)\b", re.I)
-_FILE_VERB = re.compile(r"\b(find|search(?:\s+for)?|locate|look(?:ing)?\s+for|get|give|send|fetch|bring|share|show|where\s+is)\b", re.I)
+_FILE_WORD = re.compile(
+    r"\b(file|files|document|documents|pdf|docx?|excel|spreadsheet|presentation|photo|picture|image|video|resume|cv)\b",
+    re.I,
+)
+_FILE_VERB = re.compile(
+    r"\b(find|search(?:\s+for)?|locate|look(?:ing)?\s+for|get|give|send|fetch|bring|share|show|where\s+is)\b", re.I
+)
 _QUOTED = re.compile(r"[\"“‘'](.{2,100}?)[\"”’']")
 _NAME_WITH_EXT = re.compile(r"((?:[\w\-()]+[ _]){0,5}[\w\-()]+\.(?:%s))\b" % _EXT, re.I)
 _AFTER_VERB = re.compile(
@@ -51,18 +81,50 @@ _AFTER_VERB = re.compile(
     r"(?:me\s+)?(?:the\s+|this\s+|my\s+|a\s+|an\s+)*(?:(?:file|photo|picture|image|video|document|pdf)\s+)?(?:named\s+|called\s+)?(.+?)(?:\s+(?:from|in|on|inside|under|within)\b.*)?$",
     re.I,
 )
-_FOLDER_WORDS = [("downloads", r"\bdownloads?\b"), ("documents", r"\bdocuments?\s+(?:folder|directory)\b|\b(?:in|from)\s+(?:my\s+)?documents\b"),
-                 ("desktop", r"\bdesktop\b"), ("pictures", r"\b(?:pictures|photos)\s*(?:folder)?\b"),
-                 ("music", r"\bmusic\b"), ("videos", r"\bvideos\b")]
+_FOLDER_WORDS = [
+    ("downloads", r"\bdownloads?\b"),
+    ("documents", r"\bdocuments?\s+(?:folder|directory)\b|\b(?:in|from)\s+(?:my\s+)?documents\b"),
+    ("desktop", r"\bdesktop\b"),
+    ("pictures", r"\b(?:pictures|photos)\s*(?:folder)?\b"),
+    ("music", r"\bmusic\b"),
+    ("videos", r"\bvideos\b"),
+]
 _EVERYWHERE = re.compile(r"\b(everywhere|whole pc|entire pc|all drives|any(?:where| drive))\b", re.I)
 _FILLER_END = re.compile(r"\b(file|please|pls|for me|now)\b\s*$", re.I)
 
 
 # "this profile", "my last profile", "the same proile" (typos included): the user means one already in use,
 # so there is nothing to choose; app/services/direct_tools.py opens it straight away.
-_PROFILE_LIKE = {"profile", "profiles", "profil", "proile", "porfile", "profle", "prifile", "proio", "prfile", "profiel", "profie"}
-_NOT_PROFILE = {"project", "projects", "program", "programs", "process", "problem", "product", "products", "prompt", "provide", "proof", "promo"}
-_SAME_WORD = re.compile(r"\b(this|that|same|last|current|existing|previous|recent|already|active|opened|open|my)\b", re.I)
+_PROFILE_LIKE = {
+    "profile",
+    "profiles",
+    "profil",
+    "proile",
+    "porfile",
+    "profle",
+    "prifile",
+    "proio",
+    "prfile",
+    "profiel",
+    "profie",
+}
+_NOT_PROFILE = {
+    "project",
+    "projects",
+    "program",
+    "programs",
+    "process",
+    "problem",
+    "product",
+    "products",
+    "prompt",
+    "provide",
+    "proof",
+    "promo",
+}
+_SAME_WORD = re.compile(
+    r"\b(this|that|same|last|current|existing|previous|recent|already|active|opened|open|my)\b", re.I
+)
 
 
 def _is_profile_word(word: str) -> bool:
@@ -78,7 +140,7 @@ def profile_reference(text: str) -> bool:
     """True for "on this profile", "my last chrome profile", "same proio" (a profile already in use)."""
     words = re.findall(r"[A-Za-z]+", text or "")
     for i, w in enumerate(words):
-        if _is_profile_word(w) and any(_SAME_WORD.fullmatch(x) for x in words[max(0, i - 4):i]):
+        if _is_profile_word(w) and any(_SAME_WORD.fullmatch(x) for x in words[max(0, i - 4) : i]):
             return True
     return False
 
@@ -89,7 +151,9 @@ _MAIL_WORD = re.compile(r"\b(e-?mails?|mails?|inbox|mailbox)\b", re.I)
 
 def webmail_url(address: str) -> str:
     domain = (address or "").rsplit("@", 1)[-1].lower()
-    if domain in ("outlook.com", "hotmail.com", "live.com", "msn.com") or domain.startswith(("outlook.", "hotmail.", "live.")):
+    if domain in ("outlook.com", "hotmail.com", "live.com", "msn.com") or domain.startswith(
+        ("outlook.", "hotmail.", "live.")
+    ):
         return "https://outlook.live.com/mail"
     if domain.startswith("yahoo.") or domain in ("ymail.com", "rocketmail.com"):
         return "https://mail.yahoo.com"
@@ -112,8 +176,11 @@ def url_in(text: str) -> Optional[str]:
         term_text = _BROWSER_RE.sub("", search.group(1))
         term_text = re.sub(r"\b(on|in)\s+(this|that|the|my|same|last)\s+\w+$", "", term_text.strip(), flags=re.I)
         term = quote(term_text.strip(" ,.?!"), safe="")
-        return (f"https://www.youtube.com/results?search_query={term}" if "youtube" in lowered
-                else f"https://www.google.com/search?q={term}")
+        return (
+            f"https://www.youtube.com/results?search_query={term}"
+            if "youtube" in lowered
+            else f"https://www.google.com/search?q={term}"
+        )
     # take the browser's own name out first: "Google Chrome" is not a request for google.com
     scan = _BROWSER_RE.sub(" ", lowered)
     for name in sorted(_SITES, key=len, reverse=True):
@@ -149,7 +216,28 @@ def _file_query(text: str) -> Optional[str]:
     if named:
         # drop leading verbs/articles that the pattern may have swallowed ("send me zain cv.pdf")
         words = named.group(1).split()
-        skip = {"find", "search", "for", "locate", "get", "send", "me", "fetch", "bring", "share", "show", "the", "this", "my", "a", "an", "file", "named", "called", "please"}
+        skip = {
+            "find",
+            "search",
+            "for",
+            "locate",
+            "get",
+            "send",
+            "me",
+            "fetch",
+            "bring",
+            "share",
+            "show",
+            "the",
+            "this",
+            "my",
+            "a",
+            "an",
+            "file",
+            "named",
+            "called",
+            "please",
+        }
         while words and words[0].lower().strip(",") in skip:
             words.pop(0)
         return " ".join(words).strip() or None
@@ -165,9 +253,6 @@ def interpret(text: str) -> dict:
     text = (text or "").strip()
     if not text or len(text) > 400:
         return {"flow": None}
-
-    browser = _BROWSER_RE.search(text)
-    has_file_name = bool(_QUOTED.search(text) and _FILE_WORD.search(text)) or bool(_NAME_WITH_EXT.search(text))
 
     # Browsers ("open chrome", "search lofi in edge") are no longer guided flows either: the chat handles them with
     # app/services/browser_chat.py (browsers and profiles found on the PC, the NeuroDesk extension doing the work).

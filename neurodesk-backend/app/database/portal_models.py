@@ -1,5 +1,6 @@
 """Web portal tables: subscription plans, subscriptions, manual (bank transfer) payment requests with a receipt picture,
 support tickets, documentation, announcements and the admin audit trail. Users and devices stay in models.py."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
@@ -38,7 +39,9 @@ class Subscription(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), index=True)
     plan_id = Column(Integer, ForeignKey("subscription_plans.id"))
-    status = Column(String, default="pending", index=True)  # pending|trialing|active|past_due|cancelled|expired|suspended
+    status = Column(
+        String, default="pending", index=True
+    )  # pending|trialing|active|past_due|cancelled|expired|suspended
     billing_cycle = Column(String, default="monthly")  # monthly | yearly
     started_at = Column(DateTime, nullable=True)
     current_period_start = Column(DateTime, nullable=True)
@@ -46,7 +49,9 @@ class Subscription(Base):
     cancel_at_period_end = Column(Boolean, default=False)
     cancelled_at = Column(DateTime, nullable=True)
     is_complimentary = Column(Boolean, default=False)
-    plan_snapshot_json = Column(Text, default="{}")  # the plan's terms when this subscription was created: later plan edits do not change it
+    plan_snapshot_json = Column(
+        Text, default="{}"
+    )  # the plan's terms when this subscription was created: later plan edits do not change it
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -64,6 +69,7 @@ class SubscriptionEvent(Base):
 class PaymentRequest(Base):
     """A bank-transfer payment the user reports with a receipt picture. It pays nothing by itself: an admin compares the
     receipt with the bank account and approves it, and only then is the subscription activated."""
+
     __tablename__ = "payment_requests"
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), index=True)
@@ -164,6 +170,7 @@ class Announcement(Base):
 
 class PortalAuditLog(Base):
     """Who did which sensitive admin action to what. Rows are only ever added."""
+
     __tablename__ = "portal_audit_logs"
     id = Column(Integer, primary_key=True, index=True)
     actor_id = Column(Integer, index=True)
@@ -183,6 +190,7 @@ class PortalSetting(Base):
 
 class UserFeedback(Base):
     """Bug reports, feedback with a star rating and support messages sent from the mobile or desktop app (/support/messages)."""
+
     __tablename__ = "user_feedback"
     id = Column(Integer, primary_key=True, index=True)
     ref = Column(String, index=True)
@@ -194,3 +202,22 @@ class UserFeedback(Base):
     screenshot = Column(String, nullable=True)
     diagnostics = Column(Text, default="")
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class AppDownload(Base):
+    """A verified installer or store link that an administrator publishes on the Downloads page. Nothing is shown until added."""
+
+    __tablename__ = "app_downloads"
+    id = Column(Integer, primary_key=True, index=True)
+    platform = Column(String, index=True)  # windows | android | ios | agent | extension | other
+    title = Column(String)
+    version = Column(String, default="")
+    url = Column(String)  # https only
+    sha256 = Column(String, default="")  # optional checksum of the file, shown so users can verify it
+    size_mb = Column(Integer, nullable=True)
+    requirements = Column(Text, default="")
+    release_notes = Column(Text, default="")
+    released_at = Column(DateTime, nullable=True)
+    is_published = Column(Boolean, default=False)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)

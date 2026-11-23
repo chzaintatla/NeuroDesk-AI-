@@ -7,6 +7,7 @@ A session has two secrets, one per side, of which only hashes are kept:
   * the phone's is returned by /connect, to the signed-in owner of a paired PC;
   * the PC's only by /attach, which needs that PC's pairing credential (a sign-in alone is not enough).
 Like the browser remote view, sessions live in this process's memory: run one worker (docs/remote-desktop/README.md)."""
+
 import asyncio
 import hashlib
 import hmac
@@ -30,16 +31,43 @@ from app.websocket.protocol import build_message
 log = logging.getLogger("neurodesk.remote")
 
 MAX_SESSION_SECONDS = 4 * 60 * 60
-ATTACH_SECONDS = 60           # the PC has this long to answer a connect
-AWAY_SECONDS = 150            # a side that is gone longer ends it (the agent allows 120)
+ATTACH_SECONDS = 60  # the PC has this long to answer a connect
+AWAY_SECONDS = 150  # a side that is gone longer ends it (the agent allows 120)
 MAX_EVENTS_PER_SECOND = 300
 SIDES = ("phone", "pc")
 CLOSE_ENDED, CLOSE_UNAUTHORISED, CLOSE_REVOKED, CLOSE_NOT_FOUND = 4410, 4401, 4403, 4404
 
-FROM_PC = {"connection_status", "result", "confirmation_required", "cursor", "pong", "answer", "candidate", "webrtc_error", "session_end", "audit"}
-AUDIT_ACTIONS = {"remote_approval_asked", "remote_approved", "remote_denied", "remote_ended", "agent_pause", "agent_resume", "agent_stop",
-                 "control_mode_change", "confirm_approved", "confirm_refused", "window_switch", "window_action", "app_open", "app_close",
-                 "browser_action", "monitor_select", "screenshot_request"}
+FROM_PC = {
+    "connection_status",
+    "result",
+    "confirmation_required",
+    "cursor",
+    "pong",
+    "answer",
+    "candidate",
+    "webrtc_error",
+    "session_end",
+    "audit",
+}
+AUDIT_ACTIONS = {
+    "remote_approval_asked",
+    "remote_approved",
+    "remote_denied",
+    "remote_ended",
+    "agent_pause",
+    "agent_resume",
+    "agent_stop",
+    "control_mode_change",
+    "confirm_approved",
+    "confirm_refused",
+    "window_switch",
+    "window_action",
+    "app_open",
+    "app_close",
+    "browser_action",
+    "monitor_select",
+    "screenshot_request",
+}
 
 
 class RemoteDesktopError(Exception):
@@ -105,8 +133,15 @@ _sessions: Dict[str, RemoteDesktopSession] = {}
 def audit(session: RemoteDesktopSession, action: str, detail: str = "", result: str = "allowed") -> None:
     db = SessionLocal()
     try:
-        permission_service.log_audit(db, session.user_id, action, result=result, category="remote_desktop", device_id=session.device_id,
-                                     detail=f"{session.id[:15]} {detail}".strip()[:300])
+        permission_service.log_audit(
+            db,
+            session.user_id,
+            action,
+            result=result,
+            category="remote_desktop",
+            device_id=session.device_id,
+            detail=f"{session.id[:15]} {detail}".strip()[:300],
+        )
     except Exception:
         db.rollback()
         log.exception("could not write the remote desktop audit log")
@@ -117,7 +152,9 @@ def audit(session: RemoteDesktopSession, action: str, detail: str = "", result: 
 def owned(session_id: str, user_id: int, device_id: Optional[int] = None) -> RemoteDesktopSession:
     s = _sessions.get(session_id)
     if s is None or s.user_id != user_id or (device_id is not None and s.device_id != device_id):
-        raise RemoteDesktopError("not_found", "That remote desktop session is not open.", 404)  # someone else's looks like none
+        raise RemoteDesktopError(
+            "not_found", "That remote desktop session is not open.", 404
+        )  # someone else's looks like none
     if time.time() > s.expires_at:
         raise RemoteDesktopError("expired", "That remote desktop session has expired.", 410)
     return s
@@ -129,13 +166,18 @@ def for_device(device_id: int) -> Optional[RemoteDesktopSession]:
 
 # ---------------------------------------------------------------- REST
 
-async def connect(db: Session, user: User, device_id: int, phone_id: Optional[str] = None) -> Tuple[RemoteDesktopSession, str, Device]:
+
+async def connect(
+    db: Session, user: User, device_id: int, phone_id: Optional[str] = None
+) -> Tuple[RemoteDesktopSession, str, Device]:
     await sweep()
     device = db.query(Device).filter(Device.id == device_id, Device.user_id == user.id).first()
     if device is None:
         raise RemoteDesktopError("not_found", "Device not found.", 404)
     if device.revoked_at is not None or not device.token_hash:
-        raise RemoteDesktopError("not_paired", "Pair this PC with the phone (QR code) before using Remote Desktop.", 403)
+        raise RemoteDesktopError(
+            "not_paired", "Pair this PC with the phone (QR code) before using Remote Desktop.", 403
+        )
     if not manager.has_desktop(device.id):
         raise RemoteDesktopError("pc_offline", "The PC is not connected. Start NeuroDesk on it first.", 409)
     if any(v.device_id == device.id and not v.is_expired() for v in list(signaling_service._active_sessions.values())):
@@ -150,7 +192,9 @@ async def connect(db: Session, user: User, device_id: int, phone_id: Optional[st
     token = session.new_token("phone")
     _sessions[session.id] = session
     audit(session, "remote_connect", "the phone asked for remote access", "asked")
-    await manager.send_to_kind(build_message("remote_desktop.start", {"session_id": session.id}), device.id, "desktop", "unknown")
+    await manager.send_to_kind(
+        build_message("remote_desktop.start", {"session_id": session.id}), device.id, "desktop", "unknown"
+    )
     return session, token, device
 
 
@@ -169,10 +213,21 @@ def status(db: Session, user: User, device_id: int) -> dict:
     s = for_device(device.id)
     session = None
     if s is not None and s.user_id == user.id:
-        session = {"session_id": s.id, "state": s.state, "phone_connected": "phone" in s.sockets, "pc_connected": "pc" in s.sockets,
-                   "expires_in": max(0, int(s.expires_at - time.time())), "last_status": s.last_status}
-    return {"device": device_out(device), "online": manager.has_desktop(device.id), "paired": bool(device.token_hash) and device.revoked_at is None,
-            "session": session, "tasks": tasks(db, user.id, device.id)}
+        session = {
+            "session_id": s.id,
+            "state": s.state,
+            "phone_connected": "phone" in s.sockets,
+            "pc_connected": "pc" in s.sockets,
+            "expires_in": max(0, int(s.expires_at - time.time())),
+            "last_status": s.last_status,
+        }
+    return {
+        "device": device_out(device),
+        "online": manager.has_desktop(device.id),
+        "paired": bool(device.token_hash) and device.revoked_at is None,
+        "session": session,
+        "tasks": tasks(db, user.id, device.id),
+    }
 
 
 def device_out(device: Device) -> dict:
@@ -182,6 +237,7 @@ def device_out(device: Device) -> dict:
 def tasks(db: Session, user_id: int, device_id: int) -> list:
     """What the AI has running or waiting on this PC, and the newest failure, for the phone's activity panel."""
     from app.services.dispatch_service import ACTIVE
+
     mine = db.query(Command).filter(Command.user_id == user_id, Command.device_id == device_id)
     rows = mine.filter(Command.status.in_(ACTIVE)).order_by(Command.id.desc()).limit(10).all()
     newest = mine.order_by(Command.id.desc()).first()
@@ -193,13 +249,24 @@ def tasks(db: Session, user_id: int, device_id: int) -> list:
             plan = json.loads(c.execution_plan or "{}")
         except ValueError:
             plan = {}
-        event = db.query(ExecutionEvent).filter(ExecutionEvent.command_id == c.id).order_by(ExecutionEvent.id.desc()).first()
-        item = {"id": c.id, "title": (c.command or "")[:120], "status": c.status, "action": (event.message if event else "") or "",
-                "conversation_id": c.conversation_id}
+        event = (
+            db.query(ExecutionEvent)
+            .filter(ExecutionEvent.command_id == c.id)
+            .order_by(ExecutionEvent.id.desc())
+            .first()
+        )
+        item = {
+            "id": c.id,
+            "title": (c.command or "")[:120],
+            "status": c.status,
+            "action": (event.message if event else "") or "",
+            "conversation_id": c.conversation_id,
+        }
         purpose = plan.get("purpose") if isinstance(plan.get("purpose"), dict) else {}
         steps = plan.get("step_details")
         if purpose.get("kind") == "ui_loop":
             from app.services.ui_loop import MAX_STEPS
+
             item.update(step=int((purpose.get("state") or {}).get("step", 0)) + 1, total=MAX_STEPS)
         elif isinstance(steps, list) and len(steps) > 1:
             item["total"] = len(steps)
@@ -216,7 +283,11 @@ def tasks(db: Session, user_id: int, device_id: int) -> list:
 
 
 async def offer(session: RemoteDesktopSession, sdp: str, offer_id: Optional[str]) -> bool:
-    data = {"sdp": sdp, "offer_id": offer_id, "ice_servers": signaling_service.get_ice_servers()}  # fresh: TURN logins expire
+    data = {
+        "sdp": sdp,
+        "offer_id": offer_id,
+        "ice_servers": signaling_service.get_ice_servers(),
+    }  # fresh: TURN logins expire
     return await session.send("pc", {"type": "offer", "data": data})
 
 
@@ -226,7 +297,10 @@ async def answer(session: RemoteDesktopSession, sdp: str, offer_id: Optional[str
 
 # ---------------------------------------------------------------- ending
 
-async def end(session: RemoteDesktopSession, reason: str, message: str = "Remote access ended.", said_by: Optional[str] = None) -> None:
+
+async def end(
+    session: RemoteDesktopSession, reason: str, message: str = "Remote access ended.", said_by: Optional[str] = None
+) -> None:
     if _sessions.pop(session.id, None) is None:
         return
     session.state = "ended"
@@ -244,7 +318,9 @@ async def end(session: RemoteDesktopSession, reason: str, message: str = "Remote
             pass
     session.hashes.clear()
     audit(session, "remote_disconnect", f"{reason} after {int(time.time() - session.created_at)}s")
-    await manager.send_to_kind(build_message("remote_desktop.stop", {"session_id": session.id}), session.device_id, "desktop", "unknown")
+    await manager.send_to_kind(
+        build_message("remote_desktop.stop", {"session_id": session.id}), session.device_id, "desktop", "unknown"
+    )
 
 
 async def end_for_device(device_id: int, reason: str, message: str) -> None:
@@ -266,6 +342,7 @@ async def sweep() -> None:
 
 
 # ---------------------------------------------------------------- the socket
+
 
 async def join(session_id: str, token, ws) -> Tuple[Optional[RemoteDesktopSession], str, int]:
     """(session, side, close code when refused)."""
@@ -296,9 +373,20 @@ async def join(session_id: str, token, ws) -> Tuple[Optional[RemoteDesktopSessio
         if s.state == "waiting_for_pc":
             s.state = "awaiting_approval"
     other = "pc" if side == "phone" else "phone"
-    await s.send(side, {"type": "ready", "data": {
-        "session_id": s.id, "side": side, "state": s.state, "peer_connected": other in s.sockets,
-        "ice_servers": signaling_service.get_ice_servers(), "expires_in": max(0, int(s.expires_at - time.time()))}})
+    await s.send(
+        side,
+        {
+            "type": "ready",
+            "data": {
+                "session_id": s.id,
+                "side": side,
+                "state": s.state,
+                "peer_connected": other in s.sockets,
+                "ice_servers": signaling_service.get_ice_servers(),
+                "expires_in": max(0, int(s.expires_at - time.time())),
+            },
+        },
+    )
     if side == "phone" and s.last_status:
         await s.send("phone", {"type": "connection_status", "data": s.last_status})
     await s.send(other, {"type": "peer", "data": {"connected": True}})
@@ -334,7 +422,18 @@ async def receive(session: RemoteDesktopSession, side: str, message) -> None:
 async def _from_phone(session: RemoteDesktopSession, raw: dict) -> None:
     event = clean_event(raw)
     if event is None:
-        await session.send("phone", {"type": "result", "data": {"event": raw["type"][:40], "ok": False, "code": "bad_event", "error": "That event is not valid."}})
+        await session.send(
+            "phone",
+            {
+                "type": "result",
+                "data": {
+                    "event": raw["type"][:40],
+                    "ok": False,
+                    "code": "bad_event",
+                    "error": "That event is not valid.",
+                },
+            },
+        )
         return
     kind = event["type"]
     if kind == "session_end":
@@ -349,7 +448,15 @@ async def _from_phone(session: RemoteDesktopSession, raw: dict) -> None:
     if kind == "ping":
         await session.send("phone", {"type": "pong", "data": {**event["data"], "via": "server", "pc": delivered}})
     elif not delivered and kind not in ("mouse_move", "candidate", "connection_status"):
-        body = {"type": "result", "data": {"event": kind, "ok": False, "code": "pc_unreachable", "error": "The PC is reconnecting. Try again in a moment."}}
+        body = {
+            "type": "result",
+            "data": {
+                "event": kind,
+                "ok": False,
+                "code": "pc_unreachable",
+                "error": "The PC is reconnecting. Try again in a moment.",
+            },
+        }
         if "id" in event:
             body["id"] = event["id"]
         await session.send("phone", body)
@@ -360,10 +467,20 @@ async def _from_pc(session: RemoteDesktopSession, kind: str, message: dict) -> N
     if kind == "audit":
         action = data.get("action")
         if isinstance(action, str) and action in AUDIT_ACTIONS:
-            audit(session, action, str(data.get("detail") or "")[:200], "denied" if action in ("remote_denied", "confirm_refused") else "allowed")
+            audit(
+                session,
+                action,
+                str(data.get("detail") or "")[:200],
+                "denied" if action in ("remote_denied", "confirm_refused") else "allowed",
+            )
         return
     if kind == "session_end":
-        await end(session, str(data.get("reason") or "ended")[:40], str(data.get("message") or "Remote access ended.")[:300], said_by="pc")
+        await end(
+            session,
+            str(data.get("reason") or "ended")[:40],
+            str(data.get("message") or "Remote access ended.")[:300],
+            said_by="pc",
+        )
         return
     if kind == "connection_status":
         session.last_status = data
@@ -377,6 +494,7 @@ async def _from_pc(session: RemoteDesktopSession, kind: str, message: dict) -> N
 
 async def _cancel_ai_tasks(session: RemoteDesktopSession) -> None:
     from app.services import dispatch_service
+
     db = SessionLocal()
     try:
         ids = await dispatch_service.cancel_active(db, session.device_id)

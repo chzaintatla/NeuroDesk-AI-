@@ -2,6 +2,7 @@
 
 Environment variables win over .env in pydantic-settings, so they must be set before `app` is imported.
 """
+
 import os
 import tempfile
 import uuid
@@ -39,7 +40,12 @@ def db():
 
 @pytest.fixture()
 def user(db):
-    u = User(name="Tester", email=f"t_{uuid.uuid4().hex[:8]}@example.com", password=hash_password("Password@123"), is_verified=1)
+    u = User(
+        name="Tester",
+        email=f"t_{uuid.uuid4().hex[:8]}@example.com",
+        password=hash_password("Password@123"),
+        is_verified=1,
+    )
     db.add(u)
     db.commit()
     db.refresh(u)
@@ -71,4 +77,5 @@ def _no_app_list_refresh_on_connect(monkeypatch):
     """A PC connecting would otherwise be sent an app discovery first; tests that count messages don't expect it
     (tests/test_applications.py turns it back on)."""
     from app.services import app_inventory_service
+
     monkeypatch.setattr(app_inventory_service, "AUTO_REFRESH", False)

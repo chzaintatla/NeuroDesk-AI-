@@ -2,6 +2,7 @@
 
 Real desktop and phone sockets are connected to the same PC. Each test checks WHO got the request, what the
 database says, and that nothing is ever approved just because no screen was available."""
+
 import json
 from datetime import datetime, timedelta
 
@@ -36,8 +37,9 @@ def _conv(client, auth):
 
 
 def _say(client, auth, conv, device, text, **headers):
-    r = client.post(f"/conversations/{conv}/messages", json={"content": text, "device_id": device.id},
-                    headers={**auth, **headers})
+    r = client.post(
+        f"/conversations/{conv}/messages", json={"content": text, "device_id": device.id}, headers={**auth, **headers}
+    )
     assert r.status_code == 200, r.text
     return r.json()["command"]
 
@@ -59,6 +61,7 @@ def _hdr(platform, surface=None, route=None, device=None):
 
 
 # ------------------------------------------------------------------ chat on each app
+
 
 def test_mobile_chat_approval_goes_to_the_phone_only(client, auth, token, device, db):
     conv = _conv(client, auth)
@@ -95,8 +98,11 @@ def test_desktop_chat_approval_goes_to_the_desktop_only(client, auth, token, dev
 def test_tool_screen_origin_is_kept(client, auth, token, device, db):
     with _ws(client, device, token, "desktop") as desk, _ws(client, device, token, "mobile") as phone:
         _drain(desk), _drain(phone)
-        r = client.post("/system/run-command", json={"device_id": device.id, "command": "git status"},
-                        headers={**auth, **_hdr("desktop", "terminal", "tools/terminal")})
+        r = client.post(
+            "/system/run-command",
+            json={"device_id": device.id, "command": "git status"},
+            headers={**auth, **_hdr("desktop", "terminal", "tools/terminal")},
+        )
         assert r.status_code == 200 and r.json()["status"] == "awaiting_permission"
         got_desk, got_phone = _drain(desk), _drain(phone)
     assert len(_of(got_desk, "permission.request")) == 1 and _of(got_phone, "permission.request") == []
@@ -118,6 +124,7 @@ def test_old_app_without_origin_still_gets_the_request(client, auth, token, devi
 
 
 # ------------------------------------------------------------------ the originating app is not connected
+
 
 def test_phone_not_connected_keeps_the_request_pending_and_does_not_leak_it(client, auth, token, device, db):
     conv = _conv(client, auth)
@@ -159,6 +166,7 @@ def test_reconnect_shows_the_pending_request(client, auth, token, device, db):
     req = _request(db, cmd["id"])
     assert req.routing_status == "pending_center"
     import asyncio
+
     with _ws(client, device, token, "mobile") as phone:
         _drain(phone)
         assert asyncio.run(pr.resolve_fallback(db, req.id)) == "delivered"
@@ -170,25 +178,47 @@ def test_reconnect_shows_the_pending_request(client, auth, token, device, db):
 
 # ------------------------------------------------------------------ the origin is routing context, not trust
 
+
 def test_bad_origin_values_are_ignored(client, auth, token, device, db):
     conv = _conv(client, auth)
-    cmd = _say(client, auth, conv, device, "Take a screenshot",
-               **{"X-ND-Platform": "mobile", "X-ND-Surface": "evil_surface", "X-ND-Route": "bad route; drop table", "X-ND-Device": "999999"})
+    cmd = _say(
+        client,
+        auth,
+        conv,
+        device,
+        "Take a screenshot",
+        **{
+            "X-ND-Platform": "mobile",
+            "X-ND-Surface": "evil_surface",
+            "X-ND-Route": "bad route; drop table",
+            "X-ND-Device": "999999",
+        },
+    )
     req = _request(db, cmd["id"])
-    assert req.initiating_surface == "chat"      # unknown surface -> the default for a chat message
-    assert req.initiating_route is None          # a route with odd characters is dropped
-    assert req.initiating_device_id is None      # not one of this user's devices
+    assert req.initiating_surface == "chat"  # unknown surface -> the default for a chat message
+    assert req.initiating_route is None  # a route with odd characters is dropped
+    assert req.initiating_device_id is None  # not one of this user's devices
     assert req.initiating_platform == "mobile"
 
 
 def test_a_followup_keeps_the_origin_of_the_task_before_it(db, user, device):
-    parent = Command(user_id=user.id, device_id=device.id, command="a", status="completed", conversation_id=None,
-                     execution_plan=json.dumps({"origin": {"platform": "mobile", "surface": "file_manager", "route": "tools/files", "device_id": None}}))
+    parent = Command(
+        user_id=user.id,
+        device_id=device.id,
+        command="a",
+        status="completed",
+        conversation_id=None,
+        execution_plan=json.dumps(
+            {"origin": {"platform": "mobile", "surface": "file_manager", "route": "tools/files", "device_id": None}}
+        ),
+    )
     db.add(parent)
     db.commit()
     token = pr.bind_origin({"platform": "desktop", "surface": "terminal"})  # the user has since moved to another screen
     try:
-        origin = pr.resolve_origin(db, user.id, source="desktop", conversation_id=None, plan={"chained_from": parent.id})
+        origin = pr.resolve_origin(
+            db, user.id, source="desktop", conversation_id=None, plan={"chained_from": parent.id}
+        )
     finally:
         pr.reset_origin(token)
     assert (origin["platform"], origin["surface"], origin["route"]) == ("mobile", "file_manager", "tools/files")
@@ -205,6 +235,7 @@ def test_device_header_must_be_owned_by_the_user(db, user, device):
 
 # ------------------------------------------------------------------ routing is not authorisation
 
+
 def test_execution_requirement_is_separate_from_the_ui_route():
     origin = {"platform": "mobile", "surface": "terminal", "route": None, "conversation_id": 5}
     elevated = pr.resolve_route(origin, {"tool": "terminal", "op": "elevated"}, "dangerous")
@@ -212,7 +243,9 @@ def test_execution_requirement_is_separate_from_the_ui_route():
     assert elevated["ui_route"] == "mobile:terminal"
     assert pr.resolve_route(origin, {}, "critical")["execution_requirement"] == "explicit_confirmation"
     assert pr.resolve_route(origin, {}, "safe")["execution_requirement"] == "app_approval"
-    assert pr.resolve_route(origin, {"local_confirmation": True}, "safe")["execution_requirement"] == "local_confirmation"
+    assert (
+        pr.resolve_route(origin, {"local_confirmation": True}, "safe")["execution_requirement"] == "local_confirmation"
+    )
 
 
 def test_delivery_report_never_approves(client, auth, token, device, db):
@@ -234,10 +267,26 @@ def test_expired_requests_are_not_listed(db, user, device):
     cmd = Command(user_id=user.id, device_id=device.id, command="x", status="awaiting_permission", execution_plan="{}")
     db.add(cmd)
     db.commit()
-    live = PermissionRequest(user_id=user.id, command_id=cmd.id, category="files", risk_level="safe", task_id=cmd.id,
-                             execution_device_id=device.id, initiating_platform="mobile", expires_at=datetime.utcnow() + timedelta(minutes=5))
-    old = PermissionRequest(user_id=user.id, command_id=cmd.id, category="files", risk_level="safe", task_id=cmd.id,
-                            execution_device_id=device.id, initiating_platform="mobile", expires_at=datetime.utcnow() - timedelta(minutes=1))
+    live = PermissionRequest(
+        user_id=user.id,
+        command_id=cmd.id,
+        category="files",
+        risk_level="safe",
+        task_id=cmd.id,
+        execution_device_id=device.id,
+        initiating_platform="mobile",
+        expires_at=datetime.utcnow() + timedelta(minutes=5),
+    )
+    old = PermissionRequest(
+        user_id=user.id,
+        command_id=cmd.id,
+        category="files",
+        risk_level="safe",
+        task_id=cmd.id,
+        execution_device_id=device.id,
+        initiating_platform="mobile",
+        expires_at=datetime.utcnow() - timedelta(minutes=1),
+    )
     db.add_all([live, old])
     db.commit()
     assert [p["request_id"] for p in pr.get_pending_requests(db, user.id, device_id=device.id)] == [live.id]
@@ -245,9 +294,15 @@ def test_expired_requests_are_not_listed(db, user, device):
 
 # ------------------------------------------------------------------ nothing secret in what is stored or sent
 
+
 def test_summary_and_details_hide_secrets():
     assert "hunter2" not in pr.summarize("log in with password hunter2 and pin 4321", {})
-    assert pr.details_of({"tool": "browser", "action": "open", "target": "https://x.example/p?token=abc123&u=1"}, "browser")["target"] == "https://x.example/p"
+    assert (
+        pr.details_of(
+            {"tool": "browser", "action": "open", "target": "https://x.example/p?token=abc123&u=1"}, "browser"
+        )["target"]
+        == "https://x.example/p"
+    )
 
 
 def test_approval_request_audit_trail(client, auth, device, db):

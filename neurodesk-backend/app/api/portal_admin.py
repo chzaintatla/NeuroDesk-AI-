@@ -3,6 +3,7 @@ ticket routes only, administrators everything except changing roles (super admin
 
 Payments are verified here by a person comparing the receipt with the bank account. A subscription is never activated by
 anything the customer sends, and there is no endpoint that sets a payment's status to an arbitrary value."""
+
 import json
 import re
 from collections import Counter
@@ -16,11 +17,22 @@ from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.api.portal import (TICKET_CATEGORIES, TICKET_PRIORITIES, TICKET_STATUSES, _iso, message_out, page_of, _ticket_card)
-from app.api.portal_deps import require_admin, require_staff, require_super
-from app.database.models import Device, Notification, User
-from app.database.portal_models import (Announcement, DocArticle, DocCategory, Faq, PaymentRequest, PortalAuditLog, Subscription,
-                                        SubscriptionEvent, SubscriptionPlan, SupportTicket, TicketMessage, UserFeedback)
+from app.api.portal import TICKET_PRIORITIES, TICKET_STATUSES, _iso, message_out, page_of, _ticket_card
+from app.api.portal_deps import perm, require_super
+from app.database.models import Device, User
+from app.database.portal_models import (
+    Announcement,
+    DocArticle,
+    DocCategory,
+    Faq,
+    PaymentRequest,
+    PortalAuditLog,
+    Subscription,
+    SubscriptionPlan,
+    SupportTicket,
+    TicketMessage,
+    UserFeedback,
+)
 from app.services import portal_service as ps
 
 router = APIRouter(prefix="/portal/admin", tags=["Portal admin"])
@@ -47,7 +59,7 @@ def _last_months(n: int = 6) -> list:
 
 
 @router.get("/stats")
-def stats(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def stats(db: Session = Depends(get_db), admin: User = Depends(perm("analytics.read"))):
     users = db.query(User).all()
     subs = db.query(Subscription).all()
     pays = db.query(PaymentRequest).all()
@@ -65,26 +77,50 @@ def stats(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
         if s.is_complimentary or s.status == "trialing":
             continue
         t = json.loads(s.plan_snapshot_json or "{}")
-        mrr += (t.get("price_monthly_cents") or 0) if s.billing_cycle == "monthly" else round((t.get("price_yearly_cents") or 0) / 12)
+        mrr += (
+            (t.get("price_monthly_cents") or 0)
+            if s.billing_cycle == "monthly"
+            else round((t.get("price_yearly_cents") or 0) / 12)
+        )
     since = datetime.utcnow() - timedelta(minutes=5)
     devices = db.query(Device).filter(Device.revoked_at.is_(None)).all()
     sub_growth = Counter(_month(s.created_at) for s in subs if s.created_at)
     return {
-        "users": {"total": len(users), "active": sum(1 for u in users if (u.status or "active") == "active"),
-                  "suspended": sum(1 for u in users if u.status == "suspended")},
-        "subscriptions": {"active": sum(1 for s in subs if s.status == "active"), "trialing": sum(1 for s in subs if s.status == "trialing"),
-                          "expired": sum(1 for s in subs if s.status == "expired"), "cancelled": sum(1 for s in subs if s.status == "cancelled")},
-        "payments": {"total": len(pays), "approved": len(paid), "pending": sum(1 for p in pays if p.status == "pending"),
-                     "rejected": sum(1 for p in pays if p.status == "rejected")},
-        "revenue_cents": sum(p.amount_cents for p in paid), "mrr_cents": mrr, "currency": "USD",
-        "tickets": {"open": sum(1 for t in tickets if t.status not in ("resolved", "closed")),
-                    "awaiting_response": sum(1 for t in tickets if t.status in ("open", "waiting_support"))},
-        "devices": {"total": len(devices), "seen_last_5_min": sum(1 for d in devices if d.last_seen and d.last_seen >= since)},
+        "users": {
+            "total": len(users),
+            "active": sum(1 for u in users if (u.status or "active") == "active"),
+            "suspended": sum(1 for u in users if u.status == "suspended"),
+        },
+        "subscriptions": {
+            "active": sum(1 for s in subs if s.status == "active"),
+            "trialing": sum(1 for s in subs if s.status == "trialing"),
+            "expired": sum(1 for s in subs if s.status == "expired"),
+            "cancelled": sum(1 for s in subs if s.status == "cancelled"),
+        },
+        "payments": {
+            "total": len(pays),
+            "approved": len(paid),
+            "pending": sum(1 for p in pays if p.status == "pending"),
+            "rejected": sum(1 for p in pays if p.status == "rejected"),
+        },
+        "revenue_cents": sum(p.amount_cents for p in paid),
+        "mrr_cents": mrr,
+        "currency": "USD",
+        "tickets": {
+            "open": sum(1 for t in tickets if t.status not in ("resolved", "closed")),
+            "awaiting_response": sum(1 for t in tickets if t.status in ("open", "waiting_support")),
+        },
+        "devices": {
+            "total": len(devices),
+            "seen_last_5_min": sum(1 for d in devices if d.last_seen and d.last_seen >= since),
+        },
         "charts": {
             "registrations": [{"label": m, "value": reg.get(m, 0)} for m in months],
             "subscriptions_started": [{"label": m, "value": sub_growth.get(m, 0)} for m in months],
             "revenue_cents": [{"label": m, "value": revenue_m.get(m, 0)} for m in months],
-            "plan_distribution": [{"label": n, "value": c} for n, c in Counter(plan_names.get(s.plan_id, "?") for s in live).items()],
+            "plan_distribution": [
+                {"label": n, "value": c} for n, c in Counter(plan_names.get(s.plan_id, "?") for s in live).items()
+            ],
             "payment_status": [{"label": k, "value": v} for k, v in Counter(p.status for p in pays).items()],
             "ticket_status": [{"label": k, "value": v} for k, v in Counter(t.status for t in tickets).items()],
         },
@@ -94,14 +130,28 @@ def stats(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
 
 # ------------------------------------------------------------------ users
 def _user_card(u: User, sub: Optional[Subscription] = None, plan_name: str = "") -> dict:
-    return {"id": u.id, "name": u.name, "email": u.email, "role": ps.role_of(u), "status": u.status or "active",
-            "verified": bool(u.is_verified), "created_at": _iso(u.created_at),
-            "subscription": {"status": sub.status, "plan": plan_name} if sub else None}
+    return {
+        "id": u.id,
+        "name": u.name,
+        "email": u.email,
+        "role": ps.role_of(u),
+        "status": u.status or "active",
+        "verified": bool(u.is_verified),
+        "created_at": _iso(u.created_at),
+        "subscription": {"status": sub.status, "plan": plan_name} if sub else None,
+    }
 
 
 @router.get("/users")
-def users(q: str = "", status: Optional[str] = None, role: Optional[str] = None, page: int = 1, page_size: int = Query(20, le=100),
-          db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def users(
+    q: str = "",
+    status: Optional[str] = None,
+    role: Optional[str] = None,
+    page: int = 1,
+    page_size: int = Query(20, le=100),
+    db: Session = Depends(get_db),
+    admin: User = Depends(perm("users.read")),
+):
     query = db.query(User)
     if q.strip():
         like = f"%{q.strip()}%"
@@ -114,25 +164,52 @@ def users(q: str = "", status: Optional[str] = None, role: Optional[str] = None,
     plan_names = {p.id: p.name for p in db.query(SubscriptionPlan).all()}
     out = []
     for u in rows:
-        sub = db.query(Subscription).filter(Subscription.user_id == u.id, Subscription.status.in_(ps.LIVE_STATUSES)).order_by(Subscription.id.desc()).first()
+        sub = (
+            db.query(Subscription)
+            .filter(Subscription.user_id == u.id, Subscription.status.in_(ps.LIVE_STATUSES))
+            .order_by(Subscription.id.desc())
+            .first()
+        )
         out.append(_user_card(u, sub, plan_names.get(sub.plan_id, "") if sub else ""))
     return {"total": total, "page": page, "page_size": page_size, "items": out}
 
 
 @router.get("/users/{user_id}")
-def user_detail(user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def user_detail(user_id: int, db: Session = Depends(get_db), admin: User = Depends(perm("users.read"))):
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(status_code=404, detail="User not found")
     sub = ps.current_subscription(db, u.id)
     devices = db.query(Device).filter(Device.user_id == u.id).all()
-    pays = db.query(PaymentRequest).filter(PaymentRequest.user_id == u.id).order_by(PaymentRequest.id.desc()).limit(20).all()
-    tickets = db.query(SupportTicket).filter(SupportTicket.user_id == u.id).order_by(SupportTicket.id.desc()).limit(20).all()
-    return {**_user_card(u, sub, sub.plan_snapshot_json and json.loads(sub.plan_snapshot_json).get("name", "") if sub else ""),
-            "subscription_detail": ps.subscription_out(sub, db.get(SubscriptionPlan, sub.plan_id)) if sub else None,
-            "devices": [{"id": d.id, "name": d.device_name, "os": d.os, "status": d.status, "last_seen": _iso(d.last_seen),
-                         "revoked": d.revoked_at is not None} for d in devices],
-            "payments": [ps.payment_out(p) for p in pays], "tickets": [_ticket_card(t) for t in tickets]}
+    pays = (
+        db.query(PaymentRequest)
+        .filter(PaymentRequest.user_id == u.id)
+        .order_by(PaymentRequest.id.desc())
+        .limit(20)
+        .all()
+    )
+    tickets = (
+        db.query(SupportTicket).filter(SupportTicket.user_id == u.id).order_by(SupportTicket.id.desc()).limit(20).all()
+    )
+    return {
+        **_user_card(
+            u, sub, sub.plan_snapshot_json and json.loads(sub.plan_snapshot_json).get("name", "") if sub else ""
+        ),
+        "subscription_detail": ps.subscription_out(sub, db.get(SubscriptionPlan, sub.plan_id)) if sub else None,
+        "devices": [
+            {
+                "id": d.id,
+                "name": d.device_name,
+                "os": d.os,
+                "status": d.status,
+                "last_seen": _iso(d.last_seen),
+                "revoked": d.revoked_at is not None,
+            }
+            for d in devices
+        ],
+        "payments": [ps.payment_out(p) for p in pays],
+        "tickets": [_ticket_card(t) for t in tickets],
+    }
 
 
 class ReasonIn(BaseModel):
@@ -151,7 +228,7 @@ def _target(db: Session, user_id: int, admin: User) -> User:
 
 
 @router.post("/users/{user_id}/suspend")
-def suspend(user_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def suspend(user_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(perm("users.manage"))):
     u = _target(db, user_id, admin)
     u.status = "suspended"
     ps.audit(db, admin, "user.suspend", "user", u.id, body.reason)
@@ -160,7 +237,9 @@ def suspend(user_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: 
 
 
 @router.post("/users/{user_id}/reactivate")
-def reactivate(user_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def reactivate(
+    user_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(perm("users.manage"))
+):
     u = _target(db, user_id, admin)
     u.status = "active"
     ps.audit(db, admin, "user.reactivate", "user", u.id, body.reason)
@@ -169,7 +248,9 @@ def reactivate(user_id: int, body: ReasonIn, db: Session = Depends(get_db), admi
 
 
 @router.post("/users/{user_id}/revoke-devices")
-def revoke_devices(user_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def revoke_devices(
+    user_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(perm("users.manage"))
+):
     u = _target(db, user_id, admin)
     now, n = datetime.utcnow(), 0
     for d in db.query(Device).filter(Device.user_id == u.id, Device.revoked_at.is_(None)).all():
@@ -181,10 +262,16 @@ def revoke_devices(user_id: int, body: ReasonIn, db: Session = Depends(get_db), 
 
 
 @router.post("/users/{user_id}/reset-password")
-def reset_password(user_id: int, background: BackgroundTasks, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def reset_password(
+    user_id: int,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    admin: User = Depends(perm("users.manage")),
+):
     """Sends the user the normal reset code by e-mail (the existing mechanism). The admin never sees or sets a password."""
     from app.services.email_service import send_verification_email
     from app.services.otp_service import issue_otp
+
     u = _target(db, user_id, admin)
     code = issue_otp(u, "reset")
     ps.audit(db, admin, "user.reset_password", "user", u.id)
@@ -203,7 +290,9 @@ def set_role(user_id: int, body: RoleIn, db: Session = Depends(get_db), admin: U
         raise HTTPException(status_code=400, detail="Unknown role.")
     u = _target(db, user_id, admin)
     if u.email.lower() in ps.admin_emails():
-        raise HTTPException(status_code=409, detail="This account's role is fixed by the server configuration (ADMIN_EMAILS).")
+        raise HTTPException(
+            status_code=409, detail="This account's role is fixed by the server configuration (ADMIN_EMAILS)."
+        )
     old, u.role = ps.role_of(u), body.role
     ps.audit(db, admin, "user.role", "user", u.id, f"{old} -> {body.role}")
     db.commit()
@@ -211,8 +300,8 @@ def set_role(user_id: int, body: RoleIn, db: Session = Depends(get_db), admin: U
 
 
 @router.get("/staff")
-def staff(db: Session = Depends(get_db), user: User = Depends(require_staff)):
-    rows = db.query(User).filter(User.role.in_(ps.STAFF_ROLES)).all()
+def staff(db: Session = Depends(get_db), user: User = Depends(perm("support.read"))):
+    rows = db.query(User).filter(User.role.in_(ps.TICKET_ROLES)).all()
     emails = ps.admin_emails()
     extra = db.query(User).filter(func.lower(User.email).in_(emails)).all() if emails else []
     seen = {u.id: u for u in rows + extra}
@@ -240,30 +329,49 @@ class PlanIn(BaseModel):
     sort_order: int = 0
 
 
-_TERMS = ("price_monthly_cents", "price_yearly_cents", "max_devices", "ai_requests_per_month", "automation_tasks_per_month", "storage_mb",
-          "browser_automation", "support_level", "features_json", "trial_days")
+_TERMS = (
+    "price_monthly_cents",
+    "price_yearly_cents",
+    "max_devices",
+    "ai_requests_per_month",
+    "automation_tasks_per_month",
+    "storage_mb",
+    "browser_automation",
+    "support_level",
+    "features_json",
+    "trial_days",
+)
 
 
 def _apply_plan(plan: SubscriptionPlan, data: PlanIn) -> None:
     d = data.model_dump()
     d["features_json"] = json.dumps([ps.clean_text(f, 120) for f in d.pop("features") if f.strip()])
     d.pop("slug")
-    d["name"], d["description"], d["currency"] = ps.clean_text(d["name"], 60), ps.clean_text(d["description"], 500), d["currency"].upper()
+    d["name"], d["description"], d["currency"] = (
+        ps.clean_text(d["name"], 60),
+        ps.clean_text(d["description"], 500),
+        d["currency"].upper(),
+    )
     changed = plan.id is not None and any(getattr(plan, k) != d[k] for k in _TERMS)
     for k, v in d.items():
         setattr(plan, k, v)
     if changed:
-        plan.version = (plan.version or 1) + 1  # existing subscriptions keep their stored terms; only new ones get this version
+        plan.version = (
+            plan.version or 1
+        ) + 1  # existing subscriptions keep their stored terms; only new ones get this version
     plan.updated_at = datetime.utcnow()
 
 
 @router.get("/plans")
-def admin_plans(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    return [ps.plan_out(p) for p in db.query(SubscriptionPlan).order_by(SubscriptionPlan.sort_order, SubscriptionPlan.id).all()]
+def admin_plans(db: Session = Depends(get_db), admin: User = Depends(perm("plans.read"))):
+    return [
+        ps.plan_out(p)
+        for p in db.query(SubscriptionPlan).order_by(SubscriptionPlan.sort_order, SubscriptionPlan.id).all()
+    ]
 
 
 @router.post("/plans", status_code=201)
-def create_plan(body: PlanIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def create_plan(body: PlanIn, db: Session = Depends(get_db), admin: User = Depends(perm("plans.manage"))):
     slug = _slug(body.slug or body.name)
     if db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == slug).first():
         raise HTTPException(status_code=409, detail="A plan with this name already exists.")
@@ -277,7 +385,7 @@ def create_plan(body: PlanIn, db: Session = Depends(get_db), admin: User = Depen
 
 
 @router.put("/plans/{plan_id}")
-def update_plan(plan_id: int, body: PlanIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def update_plan(plan_id: int, body: PlanIn, db: Session = Depends(get_db), admin: User = Depends(perm("plans.manage"))):
     plan = db.get(SubscriptionPlan, plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
@@ -288,7 +396,7 @@ def update_plan(plan_id: int, body: PlanIn, db: Session = Depends(get_db), admin
 
 
 @router.post("/plans/{plan_id}/archive")
-def archive_plan(plan_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def archive_plan(plan_id: int, db: Session = Depends(get_db), admin: User = Depends(perm("plans.manage"))):
     plan = db.get(SubscriptionPlan, plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
@@ -301,12 +409,22 @@ def archive_plan(plan_id: int, db: Session = Depends(get_db), admin: User = Depe
 # ------------------------------------------------------------------ subscriptions
 def _sub_row(db: Session, s: Subscription) -> dict:
     u = db.get(User, s.user_id)
-    return {**ps.subscription_out(s, db.get(SubscriptionPlan, s.plan_id)), "user": {"id": u.id, "name": u.name, "email": u.email} if u else None}
+    return {
+        **ps.subscription_out(s, db.get(SubscriptionPlan, s.plan_id)),
+        "user": {"id": u.id, "name": u.name, "email": u.email} if u else None,
+    }
 
 
 @router.get("/subscriptions")
-def subscriptions(q: str = "", status: Optional[str] = None, plan_id: Optional[int] = None, page: int = 1,
-                  page_size: int = Query(20, le=100), db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def subscriptions(
+    q: str = "",
+    status: Optional[str] = None,
+    plan_id: Optional[int] = None,
+    page: int = 1,
+    page_size: int = Query(20, le=100),
+    db: Session = Depends(get_db),
+    admin: User = Depends(perm("subscriptions.read")),
+):
     query = db.query(Subscription)
     if status:
         query = query.filter(Subscription.status == status)
@@ -314,7 +432,9 @@ def subscriptions(q: str = "", status: Optional[str] = None, plan_id: Optional[i
         query = query.filter(Subscription.plan_id == plan_id)
     if q.strip():
         like = f"%{q.strip()}%"
-        query = query.join(User, User.id == Subscription.user_id).filter(or_(User.email.ilike(like), User.name.ilike(like)))
+        query = query.join(User, User.id == Subscription.user_id).filter(
+            or_(User.email.ilike(like), User.name.ilike(like))
+        )
     total, rows = page_of(query.order_by(Subscription.id.desc()), max(page, 1), page_size)
     return {"total": total, "page": page, "page_size": page_size, "items": [_sub_row(db, s) for s in rows]}
 
@@ -328,14 +448,31 @@ class GrantIn(BaseModel):
 
 
 @router.post("/subscriptions/grant", status_code=201)
-def grant(body: GrantIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def grant(body: GrantIn, db: Session = Depends(get_db), admin: User = Depends(perm("subscriptions.manage"))):
     u, plan = db.get(User, body.user_id), db.get(SubscriptionPlan, body.plan_id)
     if not u or not plan:
         raise HTTPException(status_code=404, detail="User or plan not found")
-    sub = ps.activate(db, u.id, plan, body.billing_cycle if body.billing_cycle in ps.PERIOD_DAYS else "monthly", days=body.days,
-                      complimentary=True, actor=admin, detail=f"Complimentary: {body.reason}")
-    ps.audit(db, admin, "subscription.grant", "subscription", sub.id, f"user {u.id}, {plan.name}, {body.days} days. {body.reason}")
-    ps.notify(db, u.id, "Subscription granted", f"You now have the {plan.name} plan for {body.days} days.", "subscription")
+    sub = ps.activate(
+        db,
+        u.id,
+        plan,
+        body.billing_cycle if body.billing_cycle in ps.PERIOD_DAYS else "monthly",
+        days=body.days,
+        complimentary=True,
+        actor=admin,
+        detail=f"Complimentary: {body.reason}",
+    )
+    ps.audit(
+        db,
+        admin,
+        "subscription.grant",
+        "subscription",
+        sub.id,
+        f"user {u.id}, {plan.name}, {body.days} days. {body.reason}",
+    )
+    ps.notify(
+        db, u.id, "Subscription granted", f"You now have the {plan.name} plan for {body.days} days.", "subscription"
+    )
     db.commit()
     return _sub_row(db, sub)
 
@@ -346,20 +483,26 @@ class ExtendIn(BaseModel):
 
 
 @router.post("/subscriptions/{sub_id}/extend")
-def extend(sub_id: int, body: ExtendIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def extend(
+    sub_id: int, body: ExtendIn, db: Session = Depends(get_db), admin: User = Depends(perm("subscriptions.manage"))
+):
     s = db.get(Subscription, sub_id)
     if not s or s.status not in ps.LIVE_STATUSES:
         raise HTTPException(status_code=404, detail="No live subscription with this id.")
     s.current_period_end = (s.current_period_end or datetime.utcnow()) + timedelta(days=body.days)
     ps.log_event(db, s, "extended", f"+{body.days} days. {body.reason}", admin)
     ps.audit(db, admin, "subscription.extend", "subscription", s.id, f"+{body.days} days. {body.reason}")
-    ps.notify(db, s.user_id, "Subscription extended", f"Your subscription was extended by {body.days} days.", "subscription")
+    ps.notify(
+        db, s.user_id, "Subscription extended", f"Your subscription was extended by {body.days} days.", "subscription"
+    )
     db.commit()
     return _sub_row(db, s)
 
 
 @router.post("/subscriptions/{sub_id}/cancel")
-def admin_cancel(sub_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def admin_cancel(
+    sub_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(perm("subscriptions.manage"))
+):
     s = db.get(Subscription, sub_id)
     if not s or s.status not in ps.LIVE_STATUSES:
         raise HTTPException(status_code=404, detail="No live subscription with this id.")
@@ -368,7 +511,13 @@ def admin_cancel(sub_id: int, body: ReasonIn, db: Session = Depends(get_db), adm
     s.status, s.cancelled_at = "cancelled", datetime.utcnow()
     ps.log_event(db, s, "cancelled_by_admin", body.reason, admin)
     ps.audit(db, admin, "subscription.cancel", "subscription", s.id, body.reason)
-    ps.notify(db, s.user_id, "Subscription cancelled", "Your subscription was cancelled by an administrator. Contact support if you have questions.", "subscription")
+    ps.notify(
+        db,
+        s.user_id,
+        "Subscription cancelled",
+        "Your subscription was cancelled by an administrator. Contact support if you have questions.",
+        "subscription",
+    )
     db.commit()
     return _sub_row(db, s)
 
@@ -379,21 +528,33 @@ def _pay_row(db: Session, p: PaymentRequest) -> dict:
 
 
 @router.get("/payments")
-def payments(q: str = "", status: Optional[str] = None, page: int = 1, page_size: int = Query(20, le=100),
-             db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def payments(
+    q: str = "",
+    status: Optional[str] = None,
+    page: int = 1,
+    page_size: int = Query(20, le=100),
+    db: Session = Depends(get_db),
+    admin: User = Depends(perm("payments.read")),
+):
     query = db.query(PaymentRequest)
     if status:
         query = query.filter(PaymentRequest.status == status)
     if q.strip():
         like = f"%{q.strip()}%"
         query = query.join(User, User.id == PaymentRequest.user_id).filter(
-            or_(User.email.ilike(like), User.name.ilike(like), PaymentRequest.transaction_ref.ilike(like), PaymentRequest.invoice_number.ilike(like)))
+            or_(
+                User.email.ilike(like),
+                User.name.ilike(like),
+                PaymentRequest.transaction_ref.ilike(like),
+                PaymentRequest.invoice_number.ilike(like),
+            )
+        )
     total, rows = page_of(query.order_by(PaymentRequest.id.desc()), max(page, 1), page_size)
     return {"total": total, "page": page, "page_size": page_size, "items": [_pay_row(db, p) for p in rows]}
 
 
 @router.get("/payments/{payment_id}/receipt")
-def payment_receipt(payment_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def payment_receipt(payment_id: int, db: Session = Depends(get_db), admin: User = Depends(perm("payments.read"))):
     p = db.get(PaymentRequest, payment_id)
     if not p:
         raise HTTPException(status_code=404, detail="Payment not found")
@@ -401,7 +562,7 @@ def payment_receipt(payment_id: int, db: Session = Depends(get_db), admin: User 
 
 
 @router.post("/payments/{payment_id}/approve")
-def approve(payment_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def approve(payment_id: int, db: Session = Depends(get_db), admin: User = Depends(perm("payments.manage"))):
     """The admin has compared the receipt with the bank account. Approving a payment twice, or a rejected one, is refused,
     so a double click can never add two periods."""
     p = db.get(PaymentRequest, payment_id)
@@ -414,13 +575,21 @@ def approve(payment_id: int, db: Session = Depends(get_db), admin: User = Depend
     p.status, p.reviewed_by, p.reviewed_at, p.subscription_id = "approved", admin.id, datetime.utcnow(), sub.id
     p.invoice_number = ps.next_invoice_number(db)
     ps.audit(db, admin, "payment.approve", "payment", p.id, f"{p.amount_cents / 100:.2f} {p.currency}, {plan.name}")
-    ps.notify(db, p.user_id, "Payment approved", f"Your {plan.name} subscription is active. Invoice {p.invoice_number}.", "subscription")
+    ps.notify(
+        db,
+        p.user_id,
+        "Payment approved",
+        f"Your {plan.name} subscription is active. Invoice {p.invoice_number}.",
+        "subscription",
+    )
     db.commit()
     return _pay_row(db, p)
 
 
 @router.post("/payments/{payment_id}/reject")
-def reject(payment_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def reject(
+    payment_id: int, body: ReasonIn, db: Session = Depends(get_db), admin: User = Depends(perm("payments.manage"))
+):
     p = db.get(PaymentRequest, payment_id)
     if not p:
         raise HTTPException(status_code=404, detail="Payment not found")
@@ -431,18 +600,24 @@ def reject(payment_id: int, body: ReasonIn, db: Session = Depends(get_db), admin
         raise HTTPException(status_code=400, detail="Tell the customer why it was rejected.")
     p.status, p.reviewed_by, p.reviewed_at, p.reject_reason = "rejected", admin.id, datetime.utcnow(), reason
     ps.audit(db, admin, "payment.reject", "payment", p.id, reason)
-    ps.notify(db, p.user_id, "Payment not verified", f"We could not verify your receipt: {reason}. You can upload a new one.", "subscription")
+    ps.notify(
+        db,
+        p.user_id,
+        "Payment not verified",
+        f"We could not verify your receipt: {reason}. You can upload a new one.",
+        "subscription",
+    )
     db.commit()
     return _pay_row(db, p)
 
 
 @router.get("/settings/bank")
-def get_bank(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def get_bank(db: Session = Depends(get_db), admin: User = Depends(perm("payments.read"))):
     return ps.get_setting(db, "bank_details", ps.DEFAULT_BANK)
 
 
 @router.put("/settings/bank")
-def put_bank(body: dict, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def put_bank(body: dict, db: Session = Depends(get_db), admin: User = Depends(perm("payments.manage"))):
     current = ps.get_setting(db, "bank_details", ps.DEFAULT_BANK)
     clean = {k: (ps.clean_text(str(body[k]), 400) if k in body else current[k]) for k in ps.DEFAULT_BANK}
     ps.set_setting(db, "bank_details", clean)
@@ -454,16 +629,32 @@ def put_bank(body: dict, db: Session = Depends(get_db), admin: User = Depends(re
 # ------------------------------------------------------------------ support tickets (staff)
 def _staff_ticket(db: Session, t: SupportTicket) -> dict:
     u, a = db.get(User, t.user_id), (db.get(User, t.assigned_to) if t.assigned_to else None)
-    return {**_ticket_card(t), "assigned_to": t.assigned_to, "assignee_name": a.name if a else None,
-            "user": {"id": u.id, "name": u.name, "email": u.email} if u else None}
+    return {
+        **_ticket_card(t),
+        "assigned_to": t.assigned_to,
+        "assignee_name": a.name if a else None,
+        "user": {"id": u.id, "name": u.name, "email": u.email} if u else None,
+    }
 
 
 @router.get("/tickets")
-def staff_tickets(q: str = "", status: Optional[str] = None, priority: Optional[str] = None, category: Optional[str] = None,
-                  assigned: Optional[str] = None, page: int = 1, page_size: int = Query(20, le=100), db: Session = Depends(get_db),
-                  staff_user: User = Depends(require_staff)):
+def staff_tickets(
+    q: str = "",
+    status: Optional[str] = None,
+    priority: Optional[str] = None,
+    category: Optional[str] = None,
+    assigned: Optional[str] = None,
+    page: int = 1,
+    page_size: int = Query(20, le=100),
+    db: Session = Depends(get_db),
+    staff_user: User = Depends(perm("support.read")),
+):
     query = db.query(SupportTicket)
-    for col, val in ((SupportTicket.status, status), (SupportTicket.priority, priority), (SupportTicket.category, category)):
+    for col, val in (
+        (SupportTicket.status, status),
+        (SupportTicket.priority, priority),
+        (SupportTicket.category, category),
+    ):
         if val:
             query = query.filter(col == val)
     if assigned == "me":
@@ -477,7 +668,7 @@ def staff_tickets(q: str = "", status: Optional[str] = None, priority: Optional[
 
 
 @router.get("/tickets/{ticket_id}")
-def staff_ticket(ticket_id: int, db: Session = Depends(get_db), staff_user: User = Depends(require_staff)):
+def staff_ticket(ticket_id: int, db: Session = Depends(get_db), staff_user: User = Depends(perm("support.read"))):
     t = db.get(SupportTicket, ticket_id)
     if not t:
         raise HTTPException(status_code=404, detail="Ticket not found")
@@ -486,9 +677,14 @@ def staff_ticket(ticket_id: int, db: Session = Depends(get_db), staff_user: User
 
 
 @router.post("/tickets/{ticket_id}/messages", status_code=201)
-async def staff_reply(ticket_id: int, body: str = Form(..., max_length=4000), internal: bool = Form(False),
-                      attachment: Optional[UploadFile] = File(None), db: Session = Depends(get_db),
-                      staff_user: User = Depends(require_staff)):
+async def staff_reply(
+    ticket_id: int,
+    body: str = Form(..., max_length=4000),
+    internal: bool = Form(False),
+    attachment: Optional[UploadFile] = File(None),
+    db: Session = Depends(get_db),
+    staff_user: User = Depends(perm("support.reply")),
+):
     """A public reply (the customer sees it and is notified) or an internal note (staff only, never sent to the customer)."""
     t = db.get(SupportTicket, ticket_id)
     if not t:
@@ -499,8 +695,15 @@ async def staff_reply(ticket_id: int, body: str = Form(..., max_length=4000), in
     stored = orig = None
     if attachment is not None and attachment.filename:
         stored, _d, orig = await ps.save_image(attachment, "tickets")
-    m = TicketMessage(ticket_id=t.id, author_id=staff_user.id, author_role="staff", body=body, is_internal=internal,
-                      attachment_file=stored, attachment_name=orig)
+    m = TicketMessage(
+        ticket_id=t.id,
+        author_id=staff_user.id,
+        author_role="staff",
+        body=body,
+        is_internal=internal,
+        attachment_file=stored,
+        attachment_name=orig,
+    )
     db.add(m)
     if not internal:
         t.status = "waiting_user" if t.status in ("open", "in_progress", "waiting_support") else t.status
@@ -519,7 +722,9 @@ class TicketPatch(BaseModel):
 
 
 @router.patch("/tickets/{ticket_id}")
-def patch_ticket(ticket_id: int, body: TicketPatch, db: Session = Depends(get_db), staff_user: User = Depends(require_staff)):
+def patch_ticket(
+    ticket_id: int, body: TicketPatch, db: Session = Depends(get_db), staff_user: User = Depends(perm("support.assign"))
+):
     t = db.get(SupportTicket, ticket_id)
     if not t:
         raise HTTPException(status_code=404, detail="Ticket not found")
@@ -529,7 +734,13 @@ def patch_ticket(ticket_id: int, body: TicketPatch, db: Session = Depends(get_db
         if body.status != t.status:
             t.status = body.status
             if body.status in ("resolved", "closed"):
-                ps.notify(db, t.user_id, "Ticket " + body.status, f"Your ticket '{t.subject}' is {body.status}. You can rate our support.", "support")
+                ps.notify(
+                    db,
+                    t.user_id,
+                    "Ticket " + body.status,
+                    f"Your ticket '{t.subject}' is {body.status}. You can rate our support.",
+                    "support",
+                )
     if body.priority is not None:
         if body.priority not in TICKET_PRIORITIES + ("urgent",):
             raise HTTPException(status_code=400, detail="Unknown priority.")
@@ -538,7 +749,7 @@ def patch_ticket(ticket_id: int, body: TicketPatch, db: Session = Depends(get_db
         t.assigned_to = None
     elif body.assigned_to is not None:
         target = db.get(User, body.assigned_to)
-        if not target or ps.role_of(target) not in ps.STAFF_ROLES:
+        if not target or ps.role_of(target) not in ps.TICKET_ROLES:
             raise HTTPException(status_code=400, detail="Tickets can only be assigned to staff.")
         t.assigned_to = target.id
     t.updated_at = datetime.utcnow()
@@ -564,26 +775,50 @@ class ArticleIn(BaseModel):
 
 
 @router.get("/docs")
-def cms_docs(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def cms_docs(db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     cats = db.query(DocCategory).order_by(DocCategory.sort_order, DocCategory.id).all()
     arts = db.query(DocArticle).order_by(DocArticle.sort_order, DocArticle.id).all()
-    return {"categories": [{"id": c.id, "name": c.name, "slug": c.slug, "sort_order": c.sort_order} for c in cats],
-            "articles": [{"id": a.id, "category_id": a.category_id, "slug": a.slug, "title": a.title, "summary": a.summary, "status": a.status,
-                          "tags": a.tags, "sort_order": a.sort_order, "helpful_yes": a.helpful_yes, "helpful_no": a.helpful_no,
-                          "updated_at": _iso(a.updated_at)} for a in arts]}
+    return {
+        "categories": [{"id": c.id, "name": c.name, "slug": c.slug, "sort_order": c.sort_order} for c in cats],
+        "articles": [
+            {
+                "id": a.id,
+                "category_id": a.category_id,
+                "slug": a.slug,
+                "title": a.title,
+                "summary": a.summary,
+                "status": a.status,
+                "tags": a.tags,
+                "sort_order": a.sort_order,
+                "helpful_yes": a.helpful_yes,
+                "helpful_no": a.helpful_no,
+                "updated_at": _iso(a.updated_at),
+            }
+            for a in arts
+        ],
+    }
 
 
 @router.get("/docs/articles/{article_id}")
-def cms_article(article_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def cms_article(article_id: int, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     a = db.get(DocArticle, article_id)
     if not a:
         raise HTTPException(status_code=404, detail="Article not found")
-    return {"id": a.id, "category_id": a.category_id, "slug": a.slug, "title": a.title, "summary": a.summary, "body_md": a.body_md,
-            "tags": a.tags, "status": a.status, "sort_order": a.sort_order}
+    return {
+        "id": a.id,
+        "category_id": a.category_id,
+        "slug": a.slug,
+        "title": a.title,
+        "summary": a.summary,
+        "body_md": a.body_md,
+        "tags": a.tags,
+        "status": a.status,
+        "sort_order": a.sort_order,
+    }
 
 
 @router.post("/docs/categories", status_code=201)
-def create_category(body: CategoryIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def create_category(body: CategoryIn, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     slug = _slug(body.name)
     if db.query(DocCategory).filter(DocCategory.slug == slug).first():
         raise HTTPException(status_code=409, detail="This category already exists.")
@@ -602,13 +837,20 @@ def _fill_article(a: DocArticle, body: ArticleIn, db: Session) -> None:
     if clash:
         raise HTTPException(status_code=409, detail="Another article already uses this address.")
     a.category_id, a.slug, a.title = body.category_id, slug, ps.clean_text(body.title, 160)
-    a.summary, a.tags, a.status, a.sort_order = ps.clean_text(body.summary, 300), ps.clean_text(body.tags, 200), body.status, body.sort_order
-    a.body_md = re.sub(r"<[^>]*>", "", body.body_md)  # Markdown only: raw HTML is stripped, so a page can never run a script
+    a.summary, a.tags, a.status, a.sort_order = (
+        ps.clean_text(body.summary, 300),
+        ps.clean_text(body.tags, 200),
+        body.status,
+        body.sort_order,
+    )
+    a.body_md = re.sub(
+        r"<[^>]*>", "", body.body_md
+    )  # Markdown only: raw HTML is stripped, so a page can never run a script
     a.updated_at = datetime.utcnow()
 
 
 @router.post("/docs/articles", status_code=201)
-def create_article(body: ArticleIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def create_article(body: ArticleIn, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     a = DocArticle()
     _fill_article(a, body, db)
     db.add(a)
@@ -619,7 +861,9 @@ def create_article(body: ArticleIn, db: Session = Depends(get_db), admin: User =
 
 
 @router.put("/docs/articles/{article_id}")
-def update_article(article_id: int, body: ArticleIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def update_article(
+    article_id: int, body: ArticleIn, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))
+):
     a = db.get(DocArticle, article_id)
     if not a:
         raise HTTPException(status_code=404, detail="Article not found")
@@ -637,14 +881,27 @@ class FaqIn(BaseModel):
 
 
 @router.get("/faqs")
-def cms_faqs(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    return [{"id": f.id, "question": f.question, "answer": f.answer, "sort_order": f.sort_order, "is_published": f.is_published}
-            for f in db.query(Faq).order_by(Faq.sort_order, Faq.id).all()]
+def cms_faqs(db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
+    return [
+        {
+            "id": f.id,
+            "question": f.question,
+            "answer": f.answer,
+            "sort_order": f.sort_order,
+            "is_published": f.is_published,
+        }
+        for f in db.query(Faq).order_by(Faq.sort_order, Faq.id).all()
+    ]
 
 
 @router.post("/faqs", status_code=201)
-def create_faq(body: FaqIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    f = Faq(question=ps.clean_text(body.question, 300), answer=ps.clean_text(body.answer), sort_order=body.sort_order, is_published=body.is_published)
+def create_faq(body: FaqIn, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
+    f = Faq(
+        question=ps.clean_text(body.question, 300),
+        answer=ps.clean_text(body.answer),
+        sort_order=body.sort_order,
+        is_published=body.is_published,
+    )
     db.add(f)
     ps.audit(db, admin, "docs.faq.create", "faq", "", f.question)
     db.commit()
@@ -652,7 +909,7 @@ def create_faq(body: FaqIn, db: Session = Depends(get_db), admin: User = Depends
 
 
 @router.put("/faqs/{faq_id}")
-def update_faq(faq_id: int, body: FaqIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def update_faq(faq_id: int, body: FaqIn, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     f = db.get(Faq, faq_id)
     if not f:
         raise HTTPException(status_code=404, detail="FAQ not found")
@@ -664,7 +921,7 @@ def update_faq(faq_id: int, body: FaqIn, db: Session = Depends(get_db), admin: U
 
 
 @router.delete("/faqs/{faq_id}")
-def delete_faq(faq_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def delete_faq(faq_id: int, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     f = db.get(Faq, faq_id)
     if f:
         ps.audit(db, admin, "docs.faq.delete", "faq", f.id, f.question)
@@ -686,12 +943,22 @@ class AnnouncementIn(BaseModel):
 
 
 def _ann(a: Announcement) -> dict:
-    return {"id": a.id, "title": a.title, "body": a.body, "kind": a.kind, "audience": a.audience, "priority": a.priority,
-            "starts_at": _iso(a.starts_at), "ends_at": _iso(a.ends_at), "is_published": a.is_published, "created_at": _iso(a.created_at)}
+    return {
+        "id": a.id,
+        "title": a.title,
+        "body": a.body,
+        "kind": a.kind,
+        "audience": a.audience,
+        "priority": a.priority,
+        "starts_at": _iso(a.starts_at),
+        "ends_at": _iso(a.ends_at),
+        "is_published": a.is_published,
+        "created_at": _iso(a.created_at),
+    }
 
 
 @router.get("/announcements")
-def list_announcements(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def list_announcements(db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     return [_ann(a) for a in db.query(Announcement).order_by(Announcement.id.desc()).limit(100).all()]
 
 
@@ -713,7 +980,9 @@ def _push(db: Session, a: Announcement) -> None:
 
 
 @router.post("/announcements", status_code=201)
-def create_announcement(body: AnnouncementIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def create_announcement(
+    body: AnnouncementIn, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))
+):
     a = Announcement()
     _fill_ann(a, body)
     a.is_published = body.is_published
@@ -727,7 +996,9 @@ def create_announcement(body: AnnouncementIn, db: Session = Depends(get_db), adm
 
 
 @router.put("/announcements/{ann_id}")
-def update_announcement(ann_id: int, body: AnnouncementIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def update_announcement(
+    ann_id: int, body: AnnouncementIn, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))
+):
     a = db.get(Announcement, ann_id)
     if not a:
         raise HTTPException(status_code=404, detail="Announcement not found")
@@ -742,7 +1013,7 @@ def update_announcement(ann_id: int, body: AnnouncementIn, db: Session = Depends
 
 
 @router.delete("/announcements/{ann_id}")
-def delete_announcement(ann_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def delete_announcement(ann_id: int, db: Session = Depends(get_db), admin: User = Depends(perm("content.manage"))):
     a = db.get(Announcement, ann_id)
     if a:
         ps.audit(db, admin, "announcement.delete", "announcement", a.id, a.title)
@@ -753,7 +1024,7 @@ def delete_announcement(ann_id: int, db: Session = Depends(get_db), admin: User 
 
 # ------------------------------------------------------------------ system and audit
 @router.get("/system")
-def system(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def system(db: Session = Depends(get_db), admin: User = Depends(perm("system.monitor"))):
     try:
         db.execute(text("select 1"))
         database = "ok"
@@ -761,29 +1032,62 @@ def system(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
         database = "unavailable"
     since = datetime.utcnow() - timedelta(minutes=5)
     devices = db.query(Device).filter(Device.revoked_at.is_(None)).all()
-    return {"api": "ok", "database": database, "version": "1.0.0", "checked_at": _iso(datetime.utcnow()),
-            "devices": {"registered": len(devices), "seen_last_5_min": sum(1 for d in devices if d.last_seen and d.last_seen >= since)},
-            "pending_payments": db.query(PaymentRequest).filter(PaymentRequest.status == "pending").count(),
-            "tickets_awaiting_response": db.query(SupportTicket).filter(SupportTicket.status.in_(("open", "waiting_support"))).count(),
-            "note": "WebSocket and background job status are not reported by the server yet."}
+    return {
+        "api": "ok",
+        "database": database,
+        "version": "1.0.0",
+        "checked_at": _iso(datetime.utcnow()),
+        "devices": {
+            "registered": len(devices),
+            "seen_last_5_min": sum(1 for d in devices if d.last_seen and d.last_seen >= since),
+        },
+        "pending_payments": db.query(PaymentRequest).filter(PaymentRequest.status == "pending").count(),
+        "tickets_awaiting_response": db.query(SupportTicket)
+        .filter(SupportTicket.status.in_(("open", "waiting_support")))
+        .count(),
+        "note": "WebSocket and background job status are not reported by the server yet.",
+    }
 
 
 @router.get("/audit")
-def audit_log(action: str = "", page: int = 1, page_size: int = Query(30, le=100), db: Session = Depends(get_db),
-              admin: User = Depends(require_admin)):
+def audit_log(
+    action: str = "",
+    page: int = 1,
+    page_size: int = Query(30, le=100),
+    db: Session = Depends(get_db),
+    admin: User = Depends(perm("audit.read")),
+):
     q = db.query(PortalAuditLog)
     if action.strip():
         q = q.filter(PortalAuditLog.action.ilike(f"%{action.strip()}%"))
     total, rows = page_of(q.order_by(PortalAuditLog.id.desc()), max(page, 1), page_size)
-    return {"total": total, "page": page, "page_size": page_size,
-            "items": [{"id": r.id, "actor": r.actor_email, "action": r.action, "target": f"{r.target_type}:{r.target_id}",
-                       "detail": r.detail, "at": _iso(r.created_at)} for r in rows]}
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [
+            {
+                "id": r.id,
+                "actor": r.actor_email,
+                "action": r.action,
+                "target": f"{r.target_type}:{r.target_id}",
+                "detail": r.detail,
+                "at": _iso(r.created_at),
+            }
+            for r in rows
+        ],
+    }
 
 
 # ------------------------------------------------------------------ feedback from the apps
 @router.get("/feedback")
-def feedback(kind: Optional[str] = None, page: int = 1, page_size: int = Query(20, le=100), db: Session = Depends(get_db),
-             staff_user: User = Depends(require_staff)):
+def feedback(
+    kind: Optional[str] = None,
+    page: int = 1,
+    page_size: int = Query(20, le=100),
+    db: Session = Depends(get_db),
+    staff_user: User = Depends(perm("support.read")),
+):
     """Bug reports, star ratings and messages sent from the mobile / desktop apps and the web portal."""
     q = db.query(UserFeedback)
     if kind:
@@ -791,15 +1095,34 @@ def feedback(kind: Optional[str] = None, page: int = 1, page_size: int = Query(2
     rated = db.query(UserFeedback.rating).filter(UserFeedback.rating.isnot(None)).all()
     ratings = [r[0] for r in rated]
     total, rows = page_of(q.order_by(UserFeedback.id.desc()), max(page, 1), page_size)
-    return {"total": total, "page": page, "page_size": page_size,
-            "average_rating": round(sum(ratings) / len(ratings), 2) if ratings else None, "rating_count": len(ratings),
-            "items": [{"id": r.id, "ref": r.ref, "email": r.email, "kind": r.kind, "message": r.message, "rating": r.rating,
-                       "has_screenshot": bool(r.screenshot), "at": _iso(r.created_at)} for r in rows]}
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "average_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
+        "rating_count": len(ratings),
+        "items": [
+            {
+                "id": r.id,
+                "ref": r.ref,
+                "email": r.email,
+                "kind": r.kind,
+                "message": r.message,
+                "rating": r.rating,
+                "has_screenshot": bool(r.screenshot),
+                "at": _iso(r.created_at),
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.get("/feedback/{feedback_id}/screenshot")
-def feedback_screenshot(feedback_id: int, db: Session = Depends(get_db), staff_user: User = Depends(require_staff)):
+def feedback_screenshot(
+    feedback_id: int, db: Session = Depends(get_db), staff_user: User = Depends(perm("support.read"))
+):
     from app.api import support
+
     r = db.get(UserFeedback, feedback_id)
     if not r or not r.screenshot or r.screenshot != __import__("os").path.basename(r.screenshot):
         raise HTTPException(status_code=404, detail="Not found")

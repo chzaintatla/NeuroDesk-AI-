@@ -1,4 +1,5 @@
 """Help & Support messages: bug reports with a screenshot, feedback with stars, delete-account requests."""
+
 import json
 
 from app.api import support
@@ -12,11 +13,21 @@ def _lines(path):
 
 def test_bug_with_screenshot_and_feedback(client, auth, tmp_path, monkeypatch):
     monkeypatch.setattr(support, "SUPPORT_DIR", tmp_path)
-    r = client.post("/support/messages", data={"kind": "bug", "message": "Scan QR freezes"}, files={"screenshot": ("s.png", PNG, "image/png")}, headers=auth)
+    r = client.post(
+        "/support/messages",
+        data={"kind": "bug", "message": "Scan QR freezes"},
+        files={"screenshot": ("s.png", PNG, "image/png")},
+        headers=auth,
+    )
     assert r.status_code == 201
     ref = r.json()["ref"]
     assert (tmp_path / f"{ref}.png").read_bytes() == PNG
-    assert client.post("/support/messages", data={"kind": "feedback", "message": "", "rating": "5"}, headers=auth).status_code == 201
+    assert (
+        client.post(
+            "/support/messages", data={"kind": "feedback", "message": "", "rating": "5"}, headers=auth
+        ).status_code
+        == 201
+    )
     assert client.post("/support/messages", data={"kind": "delete_account"}, headers=auth).status_code == 201
     rows = _lines(tmp_path)
     assert [r["kind"] for r in rows] == ["bug", "feedback", "delete_account"]
@@ -28,7 +39,15 @@ def test_rejects_bad_input(client, auth, tmp_path, monkeypatch):
     assert client.post("/support/messages", data={"kind": "spam", "message": "x"}, headers=auth).status_code == 400
     assert client.post("/support/messages", data={"kind": "feedback", "rating": "9"}, headers=auth).status_code == 400
     assert client.post("/support/messages", data={"kind": "bug", "message": "  "}, headers=auth).status_code == 400
-    assert client.post("/support/messages", data={"kind": "bug", "message": "x"}, files={"screenshot": ("s.png", b"<html>", "image/png")}, headers=auth).status_code == 415
+    assert (
+        client.post(
+            "/support/messages",
+            data={"kind": "bug", "message": "x"},
+            files={"screenshot": ("s.png", b"<html>", "image/png")},
+            headers=auth,
+        ).status_code
+        == 415
+    )
     assert client.post("/support/messages", data={"kind": "bug", "message": "x"}).status_code == 401
 
 

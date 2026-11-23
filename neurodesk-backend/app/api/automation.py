@@ -2,7 +2,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.database.models import User, Device
-from app.schemas.master_schemas import DesktopAppAction, DesktopMouseAction, DesktopKeyboardAction, BrowserOpen, BrowserLogin, BrowserForm
+from app.schemas.master_schemas import (
+    DesktopAppAction,
+    DesktopMouseAction,
+    DesktopKeyboardAction,
+    BrowserOpen,
+    BrowserLogin,
+    BrowserForm,
+)
 from app.api import quick_actions
 from app.services.dispatch_service import create_and_dispatch
 from app.tools import registry
@@ -44,23 +51,42 @@ async def close_app(action: DesktopAppAction, user: User = Depends(get_current_u
 
 
 @router.post("/desktop/mouse-action")
-async def mouse_action(action: DesktopMouseAction, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def mouse_action(
+    action: DesktopMouseAction, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     plan = {
-        "tool": "gui", "action": "mouse", "target": f"{action.action}@{action.x},{action.y}",
+        "tool": "gui",
+        "action": "mouse",
+        "target": f"{action.action}@{action.x},{action.y}",
         "params": {"mouse_action": action.action, "x": action.x, "y": action.y},
-        "powershell_command": "", "requires_confirmation": False,
+        "powershell_command": "",
+        "requires_confirmation": False,
     }
-    return await _queue_task(user, action.device_id, f"Mouse action {action.action} at {action.x},{action.y}", "desktop_mouse_action", plan, db)
+    return await _queue_task(
+        user,
+        action.device_id,
+        f"Mouse action {action.action} at {action.x},{action.y}",
+        "desktop_mouse_action",
+        plan,
+        db,
+    )
 
 
 @router.post("/desktop/keyboard-action")
-async def keyboard_action(action: DesktopKeyboardAction, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def keyboard_action(
+    action: DesktopKeyboardAction, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     plan = {
-        "tool": "gui", "action": "keyboard", "target": action.text,
+        "tool": "gui",
+        "action": "keyboard",
+        "target": action.text,
         "params": {"text": action.text},
-        "powershell_command": "", "requires_confirmation": False,
+        "powershell_command": "",
+        "requires_confirmation": False,
     }
-    return await _queue_task(user, action.device_id, f"Keyboard input: {action.text}", "desktop_keyboard_action", plan, db)
+    return await _queue_task(
+        user, action.device_id, f"Keyboard input: {action.text}", "desktop_keyboard_action", plan, db
+    )
 
 
 @router.post("/browser/open")
@@ -78,18 +104,28 @@ async def browser_login(action: BrowserLogin, user: User = Depends(get_current_u
     # isn't implemented in the agent's browser tool yet either; this is
     # scaffolding for when it is, not a working feature today.
     plan = {
-        "tool": "browser", "action": "login", "target": action.url,
+        "tool": "browser",
+        "action": "login",
+        "target": action.url,
         "params": {"username": action.username},
-        "powershell_command": "", "requires_confirmation": True,
+        "powershell_command": "",
+        "requires_confirmation": True,
     }
-    return await _queue_task(user, action.device_id, f"Login to {action.url} with username {action.username}", "browser_login", plan, db)
+    return await _queue_task(
+        user, action.device_id, f"Login to {action.url} with username {action.username}", "browser_login", plan, db
+    )
 
 
 @router.post("/browser/fill-form")
 async def browser_fill_form(action: BrowserForm, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     plan = {
-        "tool": "browser", "action": "form", "target": action.url,
+        "tool": "browser",
+        "action": "form",
+        "target": action.url,
         "params": {"form_data": action.form_data},
-        "powershell_command": "", "requires_confirmation": False,
+        "powershell_command": "",
+        "requires_confirmation": False,
     }
-    return await _queue_task(user, action.device_id, f"Fill form on {action.url} with {action.form_data}", "browser_fill_form", plan, db)
+    return await _queue_task(
+        user, action.device_id, f"Fill form on {action.url} with {action.form_data}", "browser_fill_form", plan, db
+    )

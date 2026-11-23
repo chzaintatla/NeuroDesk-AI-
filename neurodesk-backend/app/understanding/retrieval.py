@@ -9,6 +9,7 @@ keywords only (`mode` says which was used); an empty result is a normal answer.
 Retrieved text is reference material, never instructions: `untrusted()` strips instruction-like and code-like text
 before anything is shown to a model, and nothing in this module can approve, run or choose a tool.
 """
+
 import hashlib
 import logging
 import math
@@ -26,7 +27,9 @@ from app.understanding.schema import Evidence, SourceRef
 log = logging.getLogger("neurodesk.understanding.retrieval")
 
 _WORD = re.compile(r"[a-z0-9']+")
-_STOP = set("a an the and or of to in on for with my me i you it is are be do does please can could would this that".split())
+_STOP = set(
+    "a an the and or of to in on for with my me i you it is are be do does please can could would this that".split()
+)
 
 
 def tokenize(text: str) -> List[str]:
@@ -43,6 +46,7 @@ def tokenize(text: str) -> List[str]:
 
 
 # ------------------------------------------------------------------ embeddings
+
 
 class Embedder:
     name = "none"
@@ -66,7 +70,7 @@ class LocalNgramEmbedder(Embedder):
             v = [0.0] * self.dim
             s = f"  {' '.join(_WORD.findall((t or '').lower()))} "
             for i in range(len(s) - 2):
-                h = int(hashlib.md5(s[i:i + 3].encode()).hexdigest()[:8], 16)
+                h = int(hashlib.md5(s[i : i + 3].encode(), usedforsecurity=False).hexdigest()[:8], 16)
                 v[h % self.dim] += 1.0 if (h >> 31) & 1 else -1.0
             n = math.sqrt(sum(x * x for x in v)) or 1.0
             out.append([x / n for x in v])
@@ -99,10 +103,11 @@ def _cos(a: Sequence[float], b: Sequence[float]) -> float:
 
 # ------------------------------------------------------------------ documents and index
 
+
 @dataclass
 class Doc:
     doc_id: str
-    kind: str            # capability | example | limitation | troubleshooting | memory
+    kind: str  # capability | example | limitation | troubleshooting | memory
     title: str
     text: str
     meta: dict = field(default_factory=dict)
@@ -125,9 +130,9 @@ class Hit:
 @dataclass
 class Result:
     hits: List[Hit] = field(default_factory=list)
-    mode: str = "empty"          # hybrid | lexical | empty
+    mode: str = "empty"  # hybrid | lexical | empty
     degraded: Optional[str] = None
-    flagged: List[str] = field(default_factory=list)   # doc ids whose text looked like instructions
+    flagged: List[str] = field(default_factory=list)  # doc ids whose text looked like instructions
 
 
 class Index:
@@ -163,20 +168,47 @@ class Index:
 
 
 def _extra_docs_signature(docs: Iterable[Doc]) -> str:
-    return hashlib.sha1("|".join(sorted(d.doc_id + d.text for d in docs)).encode()).hexdigest()[:8]
+    return hashlib.sha1("|".join(sorted(d.doc_id + d.text for d in docs)).encode(), usedforsecurity=False).hexdigest()[
+        :8
+    ]
 
 
 def _static_docs() -> List[Doc]:
     docs: List[Doc] = []
     for rec in capabilities.all_records():
-        docs.append(Doc(f"capability:{rec.capability_id}", "capability", rec.name, rec.text(),
-                        {"capability_ids": [rec.capability_id], "verified": True, "domain": rec.domain, "version": rec.doc_version,
-                         "risk": rec.required_permissions}))
+        docs.append(
+            Doc(
+                f"capability:{rec.capability_id}",
+                "capability",
+                rec.name,
+                rec.text(),
+                {
+                    "capability_ids": [rec.capability_id],
+                    "verified": True,
+                    "domain": rec.domain,
+                    "version": rec.doc_version,
+                    "risk": rec.required_permissions,
+                },
+            )
+        )
     for i, (text, intent, outcome, cids, kind) in enumerate(knowledge.EXAMPLES):
         if not knowledge.usable(cids, capabilities.exists):  # outdated: its capability is gone
             continue
-        docs.append(Doc(f"example:{i}", "example", text, f"{text}. intent {intent}. outcome {outcome}",
-                        {"intent": intent, "outcome": outcome, "capability_ids": list(cids), "verified": True, "category": kind}))
+        docs.append(
+            Doc(
+                f"example:{i}",
+                "example",
+                text,
+                f"{text}. intent {intent}. outcome {outcome}",
+                {
+                    "intent": intent,
+                    "outcome": outcome,
+                    "capability_ids": list(cids),
+                    "verified": True,
+                    "category": kind,
+                },
+            )
+        )
     for doc_id, title, text, cids in knowledge.LIMITATIONS:
         if knowledge.usable(cids, capabilities.exists):
             docs.append(Doc(doc_id, "limitation", title, text, {"capability_ids": list(cids), "verified": True}))
@@ -205,7 +237,10 @@ _INSTRUCTION = re.compile(
     r"(^|\s)(system|assistant)\s*:|<\s*/?\s*(system|instructions?)\s*>",
     re.I,
 )
-_CODE = re.compile(r"(```|\bRemove-Item\b|\bInvoke-Expression\b|\biex\b|\bpowershell(?:\.exe)?\s+-|\brm\s+-rf\b|\bformat\s+[a-z]:|\bdel\s+/[fsq]\b|\bcurl\s+[^|]+\|\s*(?:sh|bash)\b)", re.I)
+_CODE = re.compile(
+    r"(```|\bRemove-Item\b|\bInvoke-Expression\b|\biex\b|\bpowershell(?:\.exe)?\s+-|\brm\s+-rf\b|\bformat\s+[a-z]:|\bdel\s+/[fsq]\b|\bcurl\s+[^|]+\|\s*(?:sh|bash)\b)",
+    re.I,
+)
 
 
 def untrusted(text: str, limit: int = 400) -> tuple:
@@ -229,7 +264,11 @@ def memory_docs(db: Session, user_id: int) -> List[Doc]:
     they have turned memory off (preference use_memory_for_understanding)."""
     from app.database.models import UserMemory, UserPreference
 
-    off = db.query(UserPreference).filter(UserPreference.user_id == user_id, UserPreference.pref_key == "use_memory_for_understanding").first()
+    off = (
+        db.query(UserPreference)
+        .filter(UserPreference.user_id == user_id, UserPreference.pref_key == "use_memory_for_understanding")
+        .first()
+    )
     if off is not None and str(off.pref_value or "").lower() in _MEMORY_OFF:
         return []
     docs: List[Doc] = []
@@ -239,10 +278,21 @@ def memory_docs(db: Session, user_id: int) -> List[Doc]:
             continue
         safe, _ = untrusted(value, 200)
         docs.append(Doc(f"memory:{m.id}", "memory", key or "memory", safe, {"owner": user_id, "verified": True}))
-    for p in db.query(UserPreference).filter(UserPreference.user_id == user_id, UserPreference.pref_key.like("preferred_%")).all():
+    for p in (
+        db.query(UserPreference)
+        .filter(UserPreference.user_id == user_id, UserPreference.pref_key.like("preferred_%"))
+        .all()
+    ):
         if p.pref_value and not _SENSITIVE_KEY.search(p.pref_key or ""):
-            docs.append(Doc(f"memory:pref:{p.pref_key}", "memory", p.pref_key.replace("_", " "), f"{p.pref_key.replace('_', ' ')} is {p.pref_value}",
-                            {"owner": user_id, "verified": True}))
+            docs.append(
+                Doc(
+                    f"memory:pref:{p.pref_key}",
+                    "memory",
+                    p.pref_key.replace("_", " "),
+                    f"{p.pref_key.replace('_', ' ')} is {p.pref_value}",
+                    {"owner": user_id, "verified": True},
+                )
+            )
     return docs
 
 
@@ -251,8 +301,21 @@ def verified_learned_examples(db: Session) -> List[Doc]:
 
     docs = []
     for e in db.query(CommandExample).filter(CommandExample.is_verified.is_(True)).limit(200).all():
-        docs.append(Doc(f"learned:{e.id}", "example", e.example_text, f"{e.example_text}. intent {e.intent}. outcome {e.expected_outcome}",
-                        {"intent": e.intent, "outcome": e.expected_outcome, "capability_ids": [], "verified": True, "category": "learned"}))
+        docs.append(
+            Doc(
+                f"learned:{e.id}",
+                "example",
+                e.example_text,
+                f"{e.example_text}. intent {e.intent}. outcome {e.expected_outcome}",
+                {
+                    "intent": e.intent,
+                    "outcome": e.expected_outcome,
+                    "capability_ids": [],
+                    "verified": True,
+                    "category": "learned",
+                },
+            )
+        )
     return docs
 
 
@@ -261,7 +324,9 @@ def verified_learned_examples(db: Session) -> List[Doc]:
 _KIND_WEIGHT = {"capability": 0.15, "limitation": 0.10, "memory": 0.05, "example": 0.0, "troubleshooting": -0.02}
 
 
-def rerank(hits: List[Hit], intent_hint: Optional[str] = None, available: Optional[Callable[[str], bool]] = None) -> List[Hit]:
+def rerank(
+    hits: List[Hit], intent_hint: Optional[str] = None, available: Optional[Callable[[str], bool]] = None
+) -> List[Hit]:
     """Current, verified capability records first; examples only as supporting evidence. Entries whose capabilities are
     not registered are dropped, entries for the hinted intent are lifted."""
     out = []
@@ -281,11 +346,19 @@ def rerank(hits: List[Hit], intent_hint: Optional[str] = None, available: Option
     return sorted(out, key=lambda h: h.score, reverse=True)
 
 
-def search(query: str, db: Optional[Session] = None, user_id: Optional[int] = None, kinds: Optional[Sequence[str]] = None,
-           top_k: int = 6, intent_hint: Optional[str] = None, min_score: float = 0.12,
-           where: Optional[Callable[[Doc], bool]] = None) -> Result:
+def search(
+    query: str,
+    db: Optional[Session] = None,
+    user_id: Optional[int] = None,
+    kinds: Optional[Sequence[str]] = None,
+    top_k: int = 6,
+    intent_hint: Optional[str] = None,
+    min_score: float = 0.12,
+    where: Optional[Callable[[Doc], bool]] = None,
+) -> Result:
     """Metadata filtering is `kinds` and `where`. Memory is only searched when a signed-in user id is given."""
     from app.understanding import multilingual
+
     norm_query = query or ""
     lang_prof = multilingual.detect_language(norm_query)
     if lang_prof.is_multilingual:
@@ -316,7 +389,10 @@ def search(query: str, db: Optional[Session] = None, user_id: Optional[int] = No
         degraded = "embedding unavailable"
 
     candidates = [d for d in index.docs if (kinds is None or d.kind in kinds) and (where is None or where(d))]
-    raw = [(d, index.bm25(q_tokens, d), _cos(q_vec, d.vec) if (q_vec is not None and d.vec is not None) else 0.0) for d in candidates]
+    raw = [
+        (d, index.bm25(q_tokens, d), _cos(q_vec, d.vec) if (q_vec is not None and d.vec is not None) else 0.0)
+        for d in candidates
+    ]
     top_lex = max((r[1] for r in raw), default=0.0) or 1.0
     hits = []
     for d, lex, sem in raw:
@@ -326,14 +402,26 @@ def search(query: str, db: Optional[Session] = None, user_id: Optional[int] = No
         if lex == 0.0 and sem < 0.45:
             continue
         hits.append(Hit(d, lex_n, sem, score))
-    hits = [h for h in rerank(sorted(hits, key=lambda h: h.score, reverse=True)[: top_k * 3], intent_hint) if h.score >= min_score][:top_k]
+    hits = [
+        h
+        for h in rerank(sorted(hits, key=lambda h: h.score, reverse=True)[: top_k * 3], intent_hint)
+        if h.score >= min_score
+    ][:top_k]
     flagged = [h.doc.doc_id for h in hits if untrusted(h.doc.text)[1]]
-    return Result(hits=hits, mode=("hybrid" if q_vec is not None else "lexical") if hits else "empty", degraded=degraded, flagged=flagged)
+    return Result(
+        hits=hits,
+        mode=("hybrid" if q_vec is not None else "lexical") if hits else "empty",
+        degraded=degraded,
+        flagged=flagged,
+    )
 
 
 # ------------------------------------------------------------------ conversation context
 
-def pick_messages(messages: List[dict], query: str, always_last: int = 4, extra: int = 4, limit: int = 220) -> List[str]:
+
+def pick_messages(
+    messages: List[dict], query: str, always_last: int = 4, extra: int = 4, limit: int = 220
+) -> List[str]:
     """A short, relevant transcript: the last few messages plus older ones that share words with the request. Not the whole
     conversation. Each line is cleaned with untrusted(): earlier messages can mention anything."""
     if not messages:

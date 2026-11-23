@@ -9,6 +9,7 @@ EmailAccountSelectionService: `select` / `selected` / `clear` keep the choice on
 ("reply to the second one") use the same account until the user switches. Nothing here ever holds cookies,
 tokens or browser storage; there are none to hold.
 """
+
 import re
 from datetime import datetime
 from typing import Optional
@@ -27,10 +28,18 @@ def label(s: BrowserEmailSession) -> str:
 
 def out(s: BrowserEmailSession) -> dict:
     return {
-        "id": s.id, "device_id": s.device_id, "browser": s.browser, "profile_label": s.profile_label,
-        "account_index": s.account_index, "email": s.email if s.verified else None, "verified": bool(s.verified),
-        "tab_title": None, "status": s.status, "last_error": s.last_error,
-        "last_seen_at": s.last_seen_at.isoformat() + "Z" if s.last_seen_at else None, "label": label(s),
+        "id": s.id,
+        "device_id": s.device_id,
+        "browser": s.browser,
+        "profile_label": s.profile_label,
+        "account_index": s.account_index,
+        "email": s.email if s.verified else None,
+        "verified": bool(s.verified),
+        "tab_title": None,
+        "status": s.status,
+        "last_error": s.last_error,
+        "last_seen_at": s.last_seen_at.isoformat() + "Z" if s.last_seen_at else None,
+        "label": label(s),
     }
 
 
@@ -43,12 +52,20 @@ def upsert_discovered(db: Session, user_id: int, device_id: int, profiles: list)
             continue
         for a in (p.get("accounts") or []) if p.get("connected") else []:
             index = int(a.get("account_index") or 0)
-            row = (db.query(BrowserEmailSession)
-                   .filter(BrowserEmailSession.user_id == user_id, BrowserEmailSession.device_id == device_id,
-                           BrowserEmailSession.install_id == install_id, BrowserEmailSession.account_index == index)
-                   .first())
+            row = (
+                db.query(BrowserEmailSession)
+                .filter(
+                    BrowserEmailSession.user_id == user_id,
+                    BrowserEmailSession.device_id == device_id,
+                    BrowserEmailSession.install_id == install_id,
+                    BrowserEmailSession.account_index == index,
+                )
+                .first()
+            )
             if row is None:
-                row = BrowserEmailSession(user_id=user_id, device_id=device_id, install_id=install_id, account_index=index)
+                row = BrowserEmailSession(
+                    user_id=user_id, device_id=device_id, install_id=install_id, account_index=index
+                )
                 db.add(row)
             email = (a.get("email") or "").strip().lower() or None
             verified = bool(a.get("verified")) and bool(email)
@@ -57,7 +74,9 @@ def upsert_discovered(db: Session, user_id: int, device_id: int, profiles: list)
                 row.status = "unavailable"
                 row.last_error = f"{row.email} is no longer open at this position; {email} is."
                 db.flush()
-                row = BrowserEmailSession(user_id=user_id, device_id=device_id, install_id=install_id, account_index=index)
+                row = BrowserEmailSession(
+                    user_id=user_id, device_id=device_id, install_id=install_id, account_index=index
+                )
                 db.add(row)
             row.browser = str(p.get("browser") or "Browser")[:40]
             row.profile_label = str(p.get("profile_label") or "")[:60]
@@ -68,14 +87,25 @@ def upsert_discovered(db: Session, user_id: int, device_id: int, profiles: list)
             row.last_seen_at = now
             db.flush()
             seen.add(row.id)
-    for row in db.query(BrowserEmailSession).filter(BrowserEmailSession.user_id == user_id, BrowserEmailSession.device_id == device_id):
+    for row in db.query(BrowserEmailSession).filter(
+        BrowserEmailSession.user_id == user_id, BrowserEmailSession.device_id == device_id
+    ):
         if row.id not in seen and row.status == "available":
             row.status = "unavailable"
-            row.last_error = "Not open now: the profile is closed, its extension is not connected, or the Gmail tab was closed."
+            row.last_error = (
+                "Not open now: the profile is closed, its extension is not connected, or the Gmail tab was closed."
+            )
     db.commit()
-    return (db.query(BrowserEmailSession)
-            .filter(BrowserEmailSession.user_id == user_id, BrowserEmailSession.device_id == device_id, BrowserEmailSession.status == "available")
-            .order_by(BrowserEmailSession.id).all())
+    return (
+        db.query(BrowserEmailSession)
+        .filter(
+            BrowserEmailSession.user_id == user_id,
+            BrowserEmailSession.device_id == device_id,
+            BrowserEmailSession.status == "available",
+        )
+        .order_by(BrowserEmailSession.id)
+        .all()
+    )
 
 
 def sessions_for(db: Session, user_id: int, available_only: bool = False) -> list:
@@ -88,7 +118,11 @@ def sessions_for(db: Session, user_id: int, available_only: bool = False) -> lis
 def get(db: Session, user_id: int, session_id: Optional[int]) -> Optional[BrowserEmailSession]:
     if not session_id:
         return None
-    return db.query(BrowserEmailSession).filter(BrowserEmailSession.id == session_id, BrowserEmailSession.user_id == user_id).first()
+    return (
+        db.query(BrowserEmailSession)
+        .filter(BrowserEmailSession.id == session_id, BrowserEmailSession.user_id == user_id)
+        .first()
+    )
 
 
 def selected(db: Session, conv: Conversation) -> Optional[BrowserEmailSession]:

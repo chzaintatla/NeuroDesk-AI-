@@ -3,6 +3,7 @@ expiring, attempt-limited, and rate-limited for resend.
 
 Each purpose ("otp" or "reset") has its own set of columns on the user, so a reset code can
 never be used to verify an email, or the other way round."""
+
 import hashlib
 import hmac
 import math

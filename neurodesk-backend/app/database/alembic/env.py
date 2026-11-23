@@ -1,5 +1,6 @@
 """Alembic environment. Migrations run at startup from app.database.migrations.upgrade(), which passes
 the live connection in; `alembic` on the command line is not needed (and no alembic.ini is kept)."""
+
 from alembic import context
 
 from app.database.db import Base, engine

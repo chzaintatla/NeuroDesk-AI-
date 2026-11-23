@@ -1,6 +1,7 @@
 """Applications on the PC: the stored list and its refresh, running apps, opening an app and arranging a window — from
 the Applications screen (REST) and from the chat. The PC is played by the test (it answers each app step with the
 agent's JSON); the agent's own discovery runs on a real PC in neurodesk_agent/tests/test_app_inventory.py."""
+
 import json
 
 import pytest
@@ -20,22 +21,77 @@ def online(monkeypatch, db, user):
 
 
 def app(name, app_id, **kw):
-    return {"app_id": app_id, "name": name, "publisher": kw.get("publisher"), "version": kw.get("version"), "type": kw.get("type", "desktop"),
-            "scope": "machine", "source": "start_menu+registry", "category": kw.get("category", "Other"), "install_location": kw.get("loc"),
-            "launch": None if kw.get("no_launch") else {"kind": "shell_appsfolder", "target": name},
-            "capabilities": {"launch": not kw.get("no_launch"), "windows": True, "automation": False}, "adapter": kw.get("adapter"),
-            "limitations": [], "duplicate_name": kw.get("dup", False)}
+    return {
+        "app_id": app_id,
+        "name": name,
+        "publisher": kw.get("publisher"),
+        "version": kw.get("version"),
+        "type": kw.get("type", "desktop"),
+        "scope": "machine",
+        "source": "start_menu+registry",
+        "category": kw.get("category", "Other"),
+        "install_location": kw.get("loc"),
+        "launch": None if kw.get("no_launch") else {"kind": "shell_appsfolder", "target": name},
+        "capabilities": {"launch": not kw.get("no_launch"), "windows": True, "automation": False},
+        "adapter": kw.get("adapter"),
+        "limitations": [],
+        "duplicate_name": kw.get("dup", False),
+    }
 
 
-APPS = [app("Visual Studio Code", "a" * 16, publisher="Microsoft", version="1.95", category="Development", adapter={"key": "vscode"}),
-        app("Notepad", "b" * 16, type="packaged", category="Productivity"),
-        app("Tool", "c" * 16, version="1.0", loc="C:\\A\\Tool", dup=True), app("Tool", "d" * 16, version="2.0", loc="C:\\B\\Tool", dup=True),
-        app("Driver Pack", "e" * 16, no_launch=True)]
-RUNNING = [{"name": "Visual Studio Code", "app_id": "a" * 16, "exe": "C:\\Code.exe", "installed_match": True, "category": "Development", "active": True,
-            "window_count": 2, "pids": [40], "windows": [{"hwnd": 101, "pid": 40, "title": "main.dart - neurodesk_mobile - Visual Studio Code", "state": "normal", "active": True},
-                                                         {"hwnd": 102, "pid": 40, "title": "browser_chat.py - neurodesk-backend - Visual Studio Code", "state": "maximized", "active": False}]},
-           {"name": "Notepad", "app_id": "b" * 16, "exe": "C:\\Notepad.exe", "installed_match": True, "category": "Productivity", "active": False,
-            "window_count": 1, "pids": [50], "windows": [{"hwnd": 201, "pid": 50, "title": "Untitled - Notepad", "state": "normal", "active": False}]}]
+APPS = [
+    app(
+        "Visual Studio Code",
+        "a" * 16,
+        publisher="Microsoft",
+        version="1.95",
+        category="Development",
+        adapter={"key": "vscode"},
+    ),
+    app("Notepad", "b" * 16, type="packaged", category="Productivity"),
+    app("Tool", "c" * 16, version="1.0", loc="C:\\A\\Tool", dup=True),
+    app("Tool", "d" * 16, version="2.0", loc="C:\\B\\Tool", dup=True),
+    app("Driver Pack", "e" * 16, no_launch=True),
+]
+RUNNING = [
+    {
+        "name": "Visual Studio Code",
+        "app_id": "a" * 16,
+        "exe": "C:\\Code.exe",
+        "installed_match": True,
+        "category": "Development",
+        "active": True,
+        "window_count": 2,
+        "pids": [40],
+        "windows": [
+            {
+                "hwnd": 101,
+                "pid": 40,
+                "title": "main.dart - neurodesk_mobile - Visual Studio Code",
+                "state": "normal",
+                "active": True,
+            },
+            {
+                "hwnd": 102,
+                "pid": 40,
+                "title": "browser_chat.py - neurodesk-backend - Visual Studio Code",
+                "state": "maximized",
+                "active": False,
+            },
+        ],
+    },
+    {
+        "name": "Notepad",
+        "app_id": "b" * 16,
+        "exe": "C:\\Notepad.exe",
+        "installed_match": True,
+        "category": "Productivity",
+        "active": False,
+        "window_count": 1,
+        "pids": [50],
+        "windows": [{"hwnd": 201, "pid": 50, "title": "Untitled - Notepad", "state": "normal", "active": False}],
+    },
+]
 
 
 class PC:
@@ -44,7 +100,11 @@ class PC:
 
     def app_tasks(self):
         self.db.expire_all()
-        return [c for c in self.db.query(Command).order_by(Command.id).all() if '"agent_type": "app_op"' in (c.execution_plan or "")]
+        return [
+            c
+            for c in self.db.query(Command).order_by(Command.id).all()
+            if '"agent_type": "app_op"' in (c.execution_plan or "")
+        ]
 
     def last_plan(self):
         return json.loads(self.app_tasks()[-1].execution_plan)
@@ -52,7 +112,11 @@ class PC:
     def answer(self, result, ok=True, task=None):
         task = task or self.app_tasks()[-1]
         status = "completed" if ok else "failed"
-        r = self.client.put(f"/commands/{task.id}/status", json={"status": status, "output": json.dumps({"ok": ok, **result})}, headers=self.auth)
+        r = self.client.put(
+            f"/commands/{task.id}/status",
+            json={"status": status, "output": json.dumps({"ok": ok, **result})},
+            headers=self.auth,
+        )
         assert r.status_code == 200, r.text
 
     def get(self, path):
@@ -84,7 +148,12 @@ def test_never_discovered_then_refresh_fills_the_list(pc):
     r = pc.get("/applications").json()
     assert r["status"] == "ready" and r["refreshed_at"] and len(r["applications"]) == 5
     code = next(a for a in r["applications"] if a["name"] == "Visual Studio Code")
-    assert code["version"] == "1.95" and code["publisher"] == "Microsoft" and code["launchable"] and code["category"] == "Development"
+    assert (
+        code["version"] == "1.95"
+        and code["publisher"] == "Microsoft"
+        and code["launchable"]
+        and code["category"] == "Development"
+    )
     assert next(a for a in r["applications"] if a["name"] == "Notepad")["version"] is None  # nothing invented
     tools = [a for a in r["applications"] if a["name"] == "Tool"]
     assert len(tools) == 2 and all(t["duplicate_name"] for t in tools)
@@ -119,9 +188,13 @@ def test_other_users_cannot_see_or_control_the_pc(pc, client, db):
     db.add(other)
     db.commit()
     from app.core.security import create_access_token
+
     h = {"Authorization": f"Bearer {create_access_token({'sub': other.email})}"}
     assert client.get(f"/devices/{pc.device.id}/applications", headers=h).status_code in (401, 404)
-    assert client.post(f"/devices/{pc.device.id}/applications/{'a' * 16}/launch", json={}, headers=h).status_code in (401, 404)
+    assert client.post(f"/devices/{pc.device.id}/applications/{'a' * 16}/launch", json={}, headers=h).status_code in (
+        401,
+        404,
+    )
 
 
 def test_launch_only_listed_apps_with_a_launch_target(pc):
@@ -130,8 +203,14 @@ def test_launch_only_listed_apps_with_a_launch_target(pc):
     assert pc.post(f"/applications/{'e' * 16}/launch").json()["detail"]["code"] == "no_launch_target"
     r = pc.post(f"/applications/{'b' * 16}/launch").json()
     p = pc.last_plan()
-    assert p["op"] == "launch" and p["args"] == {"app_id": "b" * 16, "new_instance": False} and "path" not in json.dumps(p["args"])
-    pc.answer({"verified": True, "app": {"app_id": "b" * 16, "name": "Notepad"}, "window": {"title": "Untitled - Notepad"}})
+    assert (
+        p["op"] == "launch"
+        and p["args"] == {"app_id": "b" * 16, "new_instance": False}
+        and "path" not in json.dumps(p["args"])
+    )
+    pc.answer(
+        {"verified": True, "app": {"app_id": "b" * 16, "name": "Notepad"}, "window": {"title": "Untitled - Notepad"}}
+    )
     assert pc.get(f"/applications/{'b' * 16}").json()["last_launched_at"]
 
 
@@ -151,13 +230,17 @@ def test_running_and_window_actions_validated(pc):
 
 def test_old_name_only_snapshot_never_replaces_the_rich_list(pc):
     pc.load()
-    r = pc.client.put(f"/devices/{pc.device.id}/inventory", json={"os_name": "Windows", "installed_applications": ["Name   Id   Version", "-----"],
-                                                                  "terminals": []}, headers=pc.auth)
+    r = pc.client.put(
+        f"/devices/{pc.device.id}/inventory",
+        json={"os_name": "Windows", "installed_applications": ["Name   Id   Version", "-----"], "terminals": []},
+        headers=pc.auth,
+    )
     assert r.status_code == 200
     assert len(pc.get("/applications").json()["applications"]) == 5
 
 
 # ---------------------------------------------------------------- from the chat
+
 
 class Chat(PC):
     def __init__(self, *a):
@@ -165,7 +248,11 @@ class Chat(PC):
         self.conv = self.client.post("/conversations", json={}, headers=self.auth).json()["id"]
 
     def say(self, text):
-        r = self.client.post(f"/conversations/{self.conv}/messages", json={"content": text, "device_id": self.device.id}, headers=self.auth)
+        r = self.client.post(
+            f"/conversations/{self.conv}/messages",
+            json={"content": text, "device_id": self.device.id},
+            headers=self.auth,
+        )
         assert r.status_code == 200, r.text
 
     def last(self):
@@ -184,14 +271,21 @@ def test_chat_open_app_and_verified_result(chat):
     chat.say("open notepad")
     p = chat.last_plan()
     assert p["op"] == "launch" and p["args"]["app_id"] == "b" * 16
-    chat.answer({"verified": True, "app": {"app_id": "b" * 16, "name": "Notepad"}, "window": {"title": "Untitled - Notepad"}})
-    assert "Opened Notepad — window \"Untitled - Notepad\" (checked)" in chat.last()["content"]
+    chat.answer(
+        {"verified": True, "app": {"app_id": "b" * 16, "name": "Notepad"}, "window": {"title": "Untitled - Notepad"}}
+    )
+    assert 'Opened Notepad — window "Untitled - Notepad" (checked)' in chat.last()["content"]
 
 
 def test_chat_open_unverified_is_not_called_success(chat):
     chat.say("open vs code")
-    chat.answer({"verified": False, "app": {"app_id": "a" * 16, "name": "Visual Studio Code"},
-                 "message": "Asked Windows to open Visual Studio Code, but no window of it appeared within 15 seconds"})
+    chat.answer(
+        {
+            "verified": False,
+            "app": {"app_id": "a" * 16, "name": "Visual Studio Code"},
+            "message": "Asked Windows to open Visual Studio Code, but no window of it appeared within 15 seconds",
+        }
+    )
     assert "no window of it appeared" in chat.last()["content"] and "(checked)" not in chat.last()["content"]
 
 
@@ -211,7 +305,7 @@ def test_chat_window_action_resolves_against_open_windows(chat):
     p = chat.last_plan()
     assert p["op"] == "window" and p["args"] == {"hwnd": 201, "pid": 50, "action": "minimize"}
     chat.answer({"verified": True, "window": {"title": "Untitled - Notepad", "state": "minimized"}})
-    assert "\"Untitled - Notepad\" is now minimized (checked)" in chat.last()["content"]
+    assert '"Untitled - Notepad" is now minimized (checked)' in chat.last()["content"]
 
 
 def test_chat_several_windows_are_offered_not_guessed(chat):
@@ -219,9 +313,17 @@ def test_chat_several_windows_are_offered_not_guessed(chat):
     chat.answer({"running": RUNNING})
     assert "has 2 windows open" in chat.last()["content"]
     chat.say("2")
-    assert chat.last_plan()["args"] == {"hwnd": 102, "pid": 40, "action": "close"} and chat.last_plan()["action"] == "close"
-    chat.answer({"verified": False, "window": {"title": "browser_chat.py", "state": "normal"},
-                 "message": "The window is still open — it may be asking to save."})
+    assert (
+        chat.last_plan()["args"] == {"hwnd": 102, "pid": 40, "action": "close"}
+        and chat.last_plan()["action"] == "close"
+    )
+    chat.answer(
+        {
+            "verified": False,
+            "window": {"title": "browser_chat.py", "state": "normal"},
+            "message": "The window is still open — it may be asking to save.",
+        }
+    )
     assert "asking to save" in chat.last()["content"]
 
 
@@ -255,6 +357,7 @@ def test_pc_connecting_refreshes_a_missing_or_stale_list(pc, db, monkeypatch):
     from datetime import datetime, timedelta
     from app.database.models import SystemInventory
     from app.services import app_inventory_service as svc
+
     monkeypatch.setattr(svc, "AUTO_REFRESH", True)
     user = db.query(User).filter(User.id == pc.device.user_id).first()
     n = len(pc.app_tasks())

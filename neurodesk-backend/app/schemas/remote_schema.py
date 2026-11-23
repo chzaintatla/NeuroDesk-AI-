@@ -2,6 +2,7 @@
 
 The PC's agent checks every event again (agent/remote/security.py): input can reach it on the encrypted data channel, which
 this server never sees."""
+
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, model_validator
@@ -57,6 +58,7 @@ class AttachResponse(BaseModel):
     requester: str
     expires_in: int
     phone_id: str = ""
+    auto_approve: bool = False
 
 
 class TaskActivity(BaseModel):
@@ -83,6 +85,7 @@ class OkResponse(BaseModel):
 
 
 # ---------------------------------------------------------------- socket events from the phone
+
 
 class _Event(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -156,7 +159,7 @@ class Keys(_Event):
 
 
 class WindowId(_Event):
-    window_id: StrictInt = Field(gt=0, lt=2 ** 63)
+    window_id: StrictInt = Field(gt=0, lt=2**63)
 
 
 class WindowAction(WindowId):
@@ -186,7 +189,7 @@ class AppOpen(_Event):
 
 
 class AppClose(_Event):
-    window_id: Optional[StrictInt] = Field(None, gt=0, lt=2 ** 63)
+    window_id: Optional[StrictInt] = Field(None, gt=0, lt=2**63)
     name: Optional[str] = Field(None, min_length=1, max_length=120)
 
     @model_validator(mode="after")
@@ -197,8 +200,22 @@ class AppClose(_Event):
 
 
 class Browser(_Event):
-    action: Literal["navigate", "search", "back", "forward", "refresh", "new_tab", "close_tab", "reopen_tab", "next_tab",
-                    "previous_tab", "new_window", "address_bar", "find", "downloads"]
+    action: Literal[
+        "navigate",
+        "search",
+        "back",
+        "forward",
+        "refresh",
+        "new_tab",
+        "close_tab",
+        "reopen_tab",
+        "next_tab",
+        "previous_tab",
+        "new_window",
+        "address_bar",
+        "find",
+        "downloads",
+    ]
     value: Optional[str] = Field(None, max_length=2000)
 
 
@@ -224,7 +241,7 @@ class ConnectionState(_Event):
 
 
 class Ping(_Event):
-    t: Optional[Number] = Field(None, ge=0, le=2 ** 53)
+    t: Optional[Number] = Field(None, ge=0, le=2**53)
 
 
 class Nothing(_Event):
@@ -232,9 +249,9 @@ class Nothing(_Event):
 
 
 class Screenshot(_Event):
-    width: Optional[StrictInt] = Field(None, ge=240, le=2560)    # a smaller picture for a slow network
+    width: Optional[StrictInt] = Field(None, ge=240, le=2560)  # a smaller picture for a slow network
     quality: Optional[StrictInt] = Field(None, ge=20, le=90)
-    frame: Optional[StrictBool] = None                           # one picture of the low-bandwidth view
+    frame: Optional[StrictBool] = None  # one picture of the low-bandwidth view
 
 
 class Offer(_Event):
@@ -249,15 +266,39 @@ class Candidate(_Event):
 
 
 EVENTS = {
-    "mouse_move": Move, "mouse_click": Click, "mouse_double_click": DoubleClick, "mouse_right_click": Point,
-    "mouse_down": Click, "mouse_up": Click, "mouse_drag": Drag, "mouse_scroll": Scroll,
-    "keyboard_type": Text, "keyboard_press": Key, "keyboard_shortcut": Keys, "key_down": Key, "key_up": Key,
-    "window_list": Nothing, "window_switch": WindowId, "window_action": WindowAction,
-    "app_list": Nothing, "app_open": AppOpen, "app_close": AppClose, "browser_action": Browser,
-    "monitor_select": Monitor, "quality_change": Quality, "screenshot_request": Screenshot,
-    "control_mode_change": Mode, "agent_pause": Nothing, "agent_resume": Nothing, "agent_stop": Nothing,
-    "confirm_action": Confirm, "connection_status": ConnectionState, "ping": Ping,
-    "offer": Offer, "candidate": Candidate, "session_end": Nothing,
+    "mouse_move": Move,
+    "mouse_click": Click,
+    "mouse_double_click": DoubleClick,
+    "mouse_right_click": Point,
+    "mouse_down": Click,
+    "mouse_up": Click,
+    "mouse_drag": Drag,
+    "mouse_scroll": Scroll,
+    "keyboard_type": Text,
+    "keyboard_press": Key,
+    "keyboard_shortcut": Keys,
+    "key_down": Key,
+    "key_up": Key,
+    "window_list": Nothing,
+    "window_switch": WindowId,
+    "window_action": WindowAction,
+    "app_list": Nothing,
+    "app_open": AppOpen,
+    "app_close": AppClose,
+    "browser_action": Browser,
+    "monitor_select": Monitor,
+    "quality_change": Quality,
+    "screenshot_request": Screenshot,
+    "control_mode_change": Mode,
+    "agent_pause": Nothing,
+    "agent_resume": Nothing,
+    "agent_stop": Nothing,
+    "confirm_action": Confirm,
+    "connection_status": ConnectionState,
+    "ping": Ping,
+    "offer": Offer,
+    "candidate": Candidate,
+    "session_end": Nothing,
 }
 
 

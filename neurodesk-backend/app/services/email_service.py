@@ -1,6 +1,7 @@
 """Outbound email (Gmail SMTP). Credentials come from environment variables —
 EMAIL_HOST / EMAIL_PORT / EMAIL_USERNAME / EMAIL_PASSWORD / EMAIL_FROM — and are
 never hardcoded. Gmail needs an App Password, not the account password."""
+
 import json
 import logging
 import smtplib
@@ -28,8 +29,15 @@ def _brevo_key() -> str:
     return (settings.BREVO_API_KEY or "").strip().strip("\"'").strip()
 
 
-def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: str,
-                    sender_name: str = "NeuroDesk Ai", reply_to: str = "") -> bool:
+def _send_via_brevo(
+    to_email: str,
+    subject: str,
+    text: str,
+    html: str,
+    sender: str,
+    sender_name: str = "NeuroDesk Ai",
+    reply_to: str = "",
+) -> bool:
     """Brevo transactional email over HTTPS (port 443), so it works where SMTP is blocked."""
     payload = {
         "sender": {"name": sender_name, "email": sender},
@@ -55,13 +63,17 @@ def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: s
         body = exc.read()[:400]
         log.error("Brevo rejected the email to %s: HTTP %s %s", to_email, exc.code, body)
         if exc.code == 401 and b"unrecognised IP" in body:
-            log.error("Brevo 401 hint: the key is fine, but Brevo is blocking this server's IP. In Brevo open "
-                      "Security > Authorised IPs and DEACTIVATE blocking (Render's IPs change, so they can't be listed).")
+            log.error(
+                "Brevo 401 hint: the key is fine, but Brevo is blocking this server's IP. In Brevo open "
+                "Security > Authorised IPs and DEACTIVATE blocking (Render's IPs change, so they can't be listed)."
+            )
         elif exc.code == 401:
             key = _brevo_key()
-            hint = ("This looks like an SMTP key (xsmtpsib-...). Create an API key instead: Brevo > SMTP & API > API Keys."
-                    if key.startswith("xsmtpsib-") else
-                    "The key is not valid. Create a new API key in Brevo (SMTP & API > API Keys, starts with xkeysib-) and update BREVO_API_KEY.")
+            hint = (
+                "This looks like an SMTP key (xsmtpsib-...). Create an API key instead: Brevo > SMTP & API > API Keys."
+                if key.startswith("xsmtpsib-")
+                else "The key is not valid. Create a new API key in Brevo (SMTP & API > API Keys, starts with xkeysib-) and update BREVO_API_KEY."
+            )
             log.error("Brevo 401 hint: %s (key starts with %r, length %d)", hint, key[:9], len(key))
     except Exception as exc:
         log.error("Brevo request failed for %s: %s: %s", to_email, type(exc).__name__, exc)
@@ -73,7 +85,9 @@ def send_verification_email(to_email: str, otp: str, purpose: str = "verify") ->
     Run it in a background task: a slow or blocked mail server must not delay the API reply."""
     user, password, sender = _credentials()
     if not settings.BREVO_API_KEY and (not user or not password):
-        log.error("Email not configured (set BREVO_API_KEY, or EMAIL_USERNAME + EMAIL_PASSWORD); OTP not sent to %s", to_email)
+        log.error(
+            "Email not configured (set BREVO_API_KEY, or EMAIL_USERNAME + EMAIL_PASSWORD); OTP not sent to %s", to_email
+        )
         return False
 
     minutes = settings.OTP_EXPIRE_MINUTES
@@ -106,8 +120,9 @@ def send_verification_email(to_email: str, otp: str, purpose: str = "verify") ->
 
     try:
         if settings.EMAIL_PORT == 465:
-            with smtplib.SMTP_SSL(settings.EMAIL_HOST, 465, timeout=_TIMEOUT_SECONDS,
-                                  context=ssl.create_default_context()) as server:
+            with smtplib.SMTP_SSL(
+                settings.EMAIL_HOST, 465, timeout=_TIMEOUT_SECONDS, context=ssl.create_default_context()
+            ) as server:
                 server.login(user, password)
                 server.send_message(msg)
         else:
@@ -125,15 +140,20 @@ def send_user_email(to_email: str, subject: str, body: str, from_name: str, repl
     """Sends a message a signed-in user wrote, from NeuroDesk's sending address. It shows as
     "<name> via NeuroDesk" and replies go to the user's own address. Returns True if accepted."""
     import html as _html
+
     user, password, sender = _credentials()
     footer = f"Sent with NeuroDesk Ai on behalf of {from_name} ({reply_to}). Reply to this email to answer them."
     text = f"{body}\n\n--\n{footer}"
     html_body = "<br>".join(_html.escape(body).splitlines())
-    html_doc = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#111827">{html_body}</div>'
-                f'<p style="color:#9ca3af;font-size:12px;margin-top:24px">{_html.escape(footer)}</p>')
+    html_doc = (
+        f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#111827">{html_body}</div>'
+        f'<p style="color:#9ca3af;font-size:12px;margin-top:24px">{_html.escape(footer)}</p>'
+    )
     name = f"{from_name} via NeuroDesk"[:70]
     if settings.BREVO_API_KEY:
-        return _send_via_brevo(to_email, subject or "(no subject)", text, html_doc, sender or user or "", name, reply_to)
+        return _send_via_brevo(
+            to_email, subject or "(no subject)", text, html_doc, sender or user or "", name, reply_to
+        )
     if not user or not password:
         log.error("Email not configured; user message to %s not sent", to_email)
         return False
@@ -146,7 +166,9 @@ def send_user_email(to_email: str, subject: str, body: str, from_name: str, repl
     msg.attach(MIMEText(html_doc, "html"))
     try:
         if settings.EMAIL_PORT == 465:
-            with smtplib.SMTP_SSL(settings.EMAIL_HOST, 465, timeout=_TIMEOUT_SECONDS, context=ssl.create_default_context()) as server:
+            with smtplib.SMTP_SSL(
+                settings.EMAIL_HOST, 465, timeout=_TIMEOUT_SECONDS, context=ssl.create_default_context()
+            ) as server:
                 server.login(user, password)
                 server.send_message(msg)
         else:

@@ -3,41 +3,45 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
-from app.database.models import User, Device, SystemInventory, InstalledApplication, Command
+from app.database.models import User, Device, SystemInventory, InstalledApplication
 from app.schemas.device_schema import DeviceCreate, DeviceUpdate, DeviceOut
 from app.schemas.system_inventory_schema import SystemInventoryIn, SystemInventoryOut
 from app.security import permission_service
 from app.services import device_state_service, presence_service, remote_session_service
-from app.services.dispatch_service import finish_in_conversation, stop_device
-from app.services.event_service import emit_event
+from app.services.dispatch_service import stop_device
 from app.websocket.manager import manager
 from app.websocket.protocol import build_message
 
-router = APIRouter(
-    prefix="/devices",
-    tags=["Devices"]
-)
+router = APIRouter(prefix="/devices", tags=["Devices"])
+
 
 @router.post("/register", response_model=DeviceOut)
-def register_device(device_in: DeviceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def register_device(
+    device_in: DeviceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
     from app.services import portal_service  # a subscriber cannot register more PCs than the plan they bought allows
+
     if portal_service.device_limit_reached(db, current_user):
-        raise HTTPException(status_code=403, detail="Your plan's device limit is reached. Remove a device or upgrade your plan.")
+        raise HTTPException(
+            status_code=403, detail="Your plan's device limit is reached. Remove a device or upgrade your plan."
+        )
     new_device = Device(
         user_id=current_user.id,
         device_name=device_in.device_name,
         os=device_in.os,
         status="online",
-        last_seen=datetime.utcnow()
+        last_seen=datetime.utcnow(),
     )
     db.add(new_device)
     db.commit()
     db.refresh(new_device)
     return new_device
 
+
 @router.get("/", response_model=list[DeviceOut])
 def get_devices(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return presence_service.refresh(db, db.query(Device).filter(Device.user_id == current_user.id).all())
+
 
 @router.get("/{id}", response_model=DeviceOut)
 def get_device(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -47,8 +51,11 @@ def get_device(id: int, db: Session = Depends(get_db), current_user: User = Depe
     presence_service.refresh(db, [device])
     return device
 
+
 @router.put("/{id}", response_model=DeviceOut)
-def update_device_status(id: int, device_update: DeviceUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def update_device_status(
+    id: int, device_update: DeviceUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
     device = db.query(Device).filter(Device.id == id, Device.user_id == current_user.id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
@@ -57,6 +64,7 @@ def update_device_status(id: int, device_update: DeviceUpdate, db: Session = Dep
     db.commit()
     db.refresh(device)
     return device
+
 
 @router.delete("/{id}")
 async def delete_device(id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -67,6 +75,7 @@ async def delete_device(id: int, db: Session = Depends(get_db), current_user: Us
     db.delete(device)
     db.commit()
     return {"message": "Device deleted"}
+
 
 @router.get("/status/all")
 def get_devices_status(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -81,13 +90,17 @@ async def emergency_stop(id: int, db: Session = Depends(get_db), current_user: U
     anything still in its queue. Available from both mobile and desktop, per
     the plan — this is the one button that has to work even if everything
     else about the permission/planning pipeline is misbehaving."""
-    device = _get_owned_device(id, db, current_user)
+    _get_owned_device(id, db, current_user)
 
     cancelled_ids = await stop_device(db, id)
 
     permission_service.log_audit(
-        db, current_user.id, "emergency_stop", result="allowed",
-        device_id=id, detail=f"cancelled_commands={cancelled_ids}",
+        db,
+        current_user.id,
+        "emergency_stop",
+        result="allowed",
+        device_id=id,
+        detail=f"cancelled_commands={cancelled_ids}",
     )
 
     return {"status": "stopped", "cancelled_command_ids": cancelled_ids}
@@ -142,7 +155,11 @@ def submit_inventory(
 
     # The app list itself comes from the agent's app discovery (POST /devices/{id}/applications/discover), with
     # versions, publishers and how to open each app; this older snapshot only has names, so it never replaces it.
-    if not db.query(InstalledApplication).filter(InstalledApplication.device_id == id, InstalledApplication.app_id.isnot(None)).first():
+    if (
+        not db.query(InstalledApplication)
+        .filter(InstalledApplication.device_id == id, InstalledApplication.app_id.isnot(None))
+        .first()
+    ):
         db.query(InstalledApplication).filter(InstalledApplication.device_id == id).delete()
         for name in inventory.installed_applications[:500]:
             db.add(InstalledApplication(device_id=id, name=name))
@@ -177,7 +194,18 @@ def _inventory_to_out(row: SystemInventory, apps: list) -> SystemInventoryOut:
     )
 
 
-_STATE_KEYS = {"claude_workspace", "active_application", "open_applications", "workspace", "active_window", "open_file", "terminal", "last_folder", "last_file", "last_url"}
+_STATE_KEYS = {
+    "claude_workspace",
+    "active_application",
+    "open_applications",
+    "workspace",
+    "active_window",
+    "open_file",
+    "terminal",
+    "last_folder",
+    "last_file",
+    "last_url",
+}
 
 
 @router.get("/{id}/state")
@@ -188,7 +216,9 @@ def get_device_state(id: int, db: Session = Depends(get_db), current_user: User 
 
 
 @router.put("/{id}/state")
-async def put_device_state(id: int, patch: dict, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def put_device_state(
+    id: int, patch: dict, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
     """The agent (or an app) reports the PC's state. Only known keys are kept; null removes one."""
     _get_owned_device(id, db, current_user)
     clean = {k: v for k, v in (patch or {}).items() if k in _STATE_KEYS}
@@ -222,5 +252,7 @@ async def revoke_device(id: int, db: Session = Depends(get_db), current_user: Us
     await remote_session_service.end_for_device(id, "revoked", "This PC's pairing was revoked.")
     cancelled = await stop_device(db, id)
     await manager.close_kind(id, "desktop", "unknown")
-    permission_service.log_audit(db, current_user.id, "device_revoked", result="allowed", device_id=id, detail=f"cancelled_commands={cancelled}")
+    permission_service.log_audit(
+        db, current_user.id, "device_revoked", result="allowed", device_id=id, detail=f"cancelled_commands={cancelled}"
+    )
     return {"status": "revoked", "device_id": id}

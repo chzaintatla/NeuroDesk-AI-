@@ -1,13 +1,16 @@
 """Keeps secrets out of the server logs. The WebSocket URL carries the sign-in token as ?token=… (browsers and
 the apps cannot send headers on a WebSocket), and Uvicorn logs every path; tokens, passwords, codes and API keys
 in any log line are replaced with "[redacted]"."""
+
 import logging
 import re
 
 _PATTERNS = [
     re.compile(r"(?i)((?:access_|device_|refresh_)?token=)[^&\s\"']+"),
     re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"),
-    re.compile(r"(?i)(\"?(?:password|new_password|otp|code|api[_-]?key|secret|refresh_token|access_token)\"?\s*[:=]\s*\"?)[^\"',\s}]+"),
+    re.compile(
+        r"(?i)(\"?(?:password|new_password|otp|code|api[_-]?key|secret|refresh_token|access_token)\"?\s*[:=]\s*\"?)[^\"',\s}]+"
+    ),
     re.compile(r"(eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.)[A-Za-z0-9_\-]+"),  # any JWT
 ]
 

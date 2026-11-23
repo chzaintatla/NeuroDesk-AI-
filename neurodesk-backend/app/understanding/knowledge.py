@@ -5,6 +5,7 @@ command_examples table and are retrieved only after a person verifies them (see 
 Each entry names the capability ids it relies on, and an entry whose capability is no longer registered is left out of
 the index (outdated documentation is never retrieved).
 """
+
 from typing import List, Optional, Tuple
 
 # (text, intent, expected outcome, capability ids, kind)
@@ -29,7 +30,13 @@ EXAMPLES: List[Example] = [
     ("lock my screen", "device.power.lock", "SUPPORTED", ("system.lock",), "success"),
     ("put the laptop to sleep", "device.power.sleep", "SUPPORTED", ("system.sleep",), "success"),
     ("turn on my pc from my phone", "device.power.wake", "UNSUPPORTED", (), "unsupported"),
-    ("what's taking up space", "terminal.diagnostics", "SUPPORTED", ("folder.list", "file.list_drives", "terminal.run"), "success"),
+    (
+        "what's taking up space",
+        "terminal.diagnostics",
+        "SUPPORTED",
+        ("folder.list", "file.list_drives", "terminal.run"),
+        "success",
+    ),
     ("how much ram do i have", "terminal.diagnostics", "SUPPORTED", ("system.info",), "success"),
     ("which windows version am i on", "terminal.diagnostics", "SUPPORTED", ("system.info",), "success"),
     ("check my flutter version", "terminal.diagnostics", "SUPPORTED", ("terminal.run",), "success"),
@@ -48,14 +55,37 @@ EXAMPLES: List[Example] = [
     ("delete old.txt", "file.management", "SUPPORTED", ("file.delete",), "success"),
     ("send me the invoice file", "file.management", "SUPPORTED", ("file.search", "file.send"), "success"),
     ("open youtube", "browser.automation", "SUPPORTED", ("browser.open",), "success"),
-    ("search google for flutter 4 release notes", "browser.automation", "SUPPORTED", ("browser.search", "browser.web_search"), "success"),
+    (
+        "search google for flutter 4 release notes",
+        "browser.automation",
+        "SUPPORTED",
+        ("browser.search", "browser.web_search"),
+        "success",
+    ),
     ("what tabs do i have open", "browser.automation", "SUPPORTED", ("browser.list_tabs",), "success"),
-    ("go to the second tab", "browser.automation", "NEEDS_CLARIFICATION", ("browser.list_tabs", "browser.focus_tab"), "ambiguous"),
+    (
+        "go to the second tab",
+        "browser.automation",
+        "NEEDS_CLARIFICATION",
+        ("browser.list_tabs", "browser.focus_tab"),
+        "ambiguous",
+    ),
     ("close this tab", "browser.automation", "SUPPORTED", ("browser.close_tab",), "success"),
     ("take a screenshot", "browser.automation", "SUPPORTED", ("screenshot.desktop",), "success"),
-    ("find the latest flutter version and tell me if i should update", "web.research", "SUPPORTED",
-     ("browser.web_search", "terminal.run"), "success"),
-    ("compare my python version with the newest one", "web.research", "SUPPORTED", ("browser.web_search", "terminal.run"), "success"),
+    (
+        "find the latest flutter version and tell me if i should update",
+        "web.research",
+        "SUPPORTED",
+        ("browser.web_search", "terminal.run"),
+        "success",
+    ),
+    (
+        "compare my python version with the newest one",
+        "web.research",
+        "SUPPORTED",
+        ("browser.web_search", "terminal.run"),
+        "success",
+    ),
     ("send this to my manager", "communication.email", "MISSING_INPUT", ("email.compose", "email.send"), "ambiguous"),
     ("email ali the report", "communication.email", "MISSING_INPUT", ("email.compose", "email.send"), "ambiguous"),
     ("draft an email to sam about the meeting", "communication.email", "SUPPORTED", ("email.compose",), "success"),
@@ -72,36 +102,101 @@ EXAMPLES: List[Example] = [
     ("stop", "task.cancel", "SUPPORTED", (), "success"),
     ("what is a flutter widget", "question.answering", "SUPPORTED", (), "success"),
     ("hello", "general.conversation", "SUPPORTED", (), "success"),
-    ("open a file on my pc while the agent is offline", "file.management", "TEMPORARILY_UNAVAILABLE", ("folder.list",), "failed"),
+    (
+        "open a file on my pc while the agent is offline",
+        "file.management",
+        "TEMPORARILY_UNAVAILABLE",
+        ("folder.list",),
+        "failed",
+    ),
 ]
 
 # Honest limits, retrieved so that a request outside them is explained instead of improvised. (id, title, text, capability ids)
 LIMITATIONS: List[Tuple[str, str, str, Tuple[str, ...]]] = [
-    ("limit.power_on", "Powering on a PC", "NeuroDesk cannot switch on a PC that is powered off: the agent only runs while Windows is running, "
-     "and no Wake-on-LAN or other wake mechanism is set up. Power on, turn on, wake up a computer that is off needs the power button.", ()),
-    ("limit.physical", "Physical changes", "NeuroDesk works through software on the PC. It cannot move, fly, cool, clean or physically change "
-     "hardware, make a monitor bigger, or do anything in the physical world.", ()),
-    ("limit.unauthorized_access", "Access to other people's systems", "NeuroDesk only acts on the user's own paired PC and accounts. It will not "
-     "hack, crack, spy on or get into other people's Wi-Fi, accounts, devices or files.", ("system.info",)),
-    ("limit.security_controls", "Security controls", "NeuroDesk does not turn off Windows Defender, the firewall or UAC, read saved passwords or "
-     "credentials, hide what it runs, or bypass CAPTCHA or sign-in checks.", ()),
-    ("limit.offline_agent", "Agent offline", "When the PC agent is offline, tasks cannot run. A task sent while the PC is offline is held and "
-     "sent again when it reconnects, for up to 10 minutes.", ()),
-    ("limit.locked_session", "Locked session", "Tasks that need the screen (opening apps, screenshots) need an unlocked Windows session.", ()),
-    ("limit.display_settings", "Display size and resolution", "NeuroDesk has no tool for changing display scaling or resolution.", ()),
+    (
+        "limit.power_on",
+        "Powering on a PC",
+        "NeuroDesk cannot switch on a PC that is powered off: the agent only runs while Windows is running, "
+        "and no Wake-on-LAN or other wake mechanism is set up. Power on, turn on, wake up a computer that is off needs the power button.",
+        (),
+    ),
+    (
+        "limit.physical",
+        "Physical changes",
+        "NeuroDesk works through software on the PC. It cannot move, fly, cool, clean or physically change "
+        "hardware, make a monitor bigger, or do anything in the physical world.",
+        (),
+    ),
+    (
+        "limit.unauthorized_access",
+        "Access to other people's systems",
+        "NeuroDesk only acts on the user's own paired PC and accounts. It will not "
+        "hack, crack, spy on or get into other people's Wi-Fi, accounts, devices or files.",
+        ("system.info",),
+    ),
+    (
+        "limit.security_controls",
+        "Security controls",
+        "NeuroDesk does not turn off Windows Defender, the firewall or UAC, read saved passwords or "
+        "credentials, hide what it runs, or bypass CAPTCHA or sign-in checks.",
+        (),
+    ),
+    (
+        "limit.offline_agent",
+        "Agent offline",
+        "When the PC agent is offline, tasks cannot run. A task sent while the PC is offline is held and "
+        "sent again when it reconnects, for up to 10 minutes.",
+        (),
+    ),
+    (
+        "limit.locked_session",
+        "Locked session",
+        "Tasks that need the screen (opening apps, screenshots) need an unlocked Windows session.",
+        (),
+    ),
+    (
+        "limit.display_settings",
+        "Display size and resolution",
+        "NeuroDesk has no tool for changing display scaling or resolution.",
+        (),
+    ),
 ]
 
 # What went wrong and what helps. (id, title, text, capability ids)
 TROUBLESHOOTING: List[Tuple[str, str, str, Tuple[str, ...]]] = [
-    ("trouble.app_not_found", "App not found", "If an app is not in the PC's app list, refresh the list from the Applications screen, or give the "
-     "full name as it appears in the Start menu.", ("app.open",)),
-    ("trouble.no_browser_profile", "No browser profile", "Browser tasks need the NeuroDesk extension connected in the browser profile; open "
-     "the profile and check the extension is on.", ("browser.open",)),
-    ("trouble.session_locked", "Session locked", "Unlock the PC and send the task again; screen tasks cannot run on a locked session.", ()),
-    ("trouble.path_required", "Path needed", "Give the full path, for example F:\\Projects\\app, or open the project folder first so a "
-     "name can be placed inside it.", ("file.move", "file.copy")),
-    ("trouble.permission_denied", "Blocked by permission settings", "Change the permission mode for this kind of action in Permissions, or approve it "
-     "when asked.", ()),
+    (
+        "trouble.app_not_found",
+        "App not found",
+        "If an app is not in the PC's app list, refresh the list from the Applications screen, or give the "
+        "full name as it appears in the Start menu.",
+        ("app.open",),
+    ),
+    (
+        "trouble.no_browser_profile",
+        "No browser profile",
+        "Browser tasks need the NeuroDesk extension connected in the browser profile; open "
+        "the profile and check the extension is on.",
+        ("browser.open",),
+    ),
+    (
+        "trouble.session_locked",
+        "Session locked",
+        "Unlock the PC and send the task again; screen tasks cannot run on a locked session.",
+        (),
+    ),
+    (
+        "trouble.path_required",
+        "Path needed",
+        "Give the full path, for example F:\\Projects\\app, or open the project folder first so a "
+        "name can be placed inside it.",
+        ("file.move", "file.copy"),
+    ),
+    (
+        "trouble.permission_denied",
+        "Blocked by permission settings",
+        "Change the permission mode for this kind of action in Permissions, or approve it when asked.",
+        (),
+    ),
 ]
 
 

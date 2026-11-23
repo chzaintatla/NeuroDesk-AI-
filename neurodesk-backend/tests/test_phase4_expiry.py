@@ -1,4 +1,5 @@
 """Phase 4: unanswered approvals expire (and their task is cancelled, never run late); stuck tasks time out."""
+
 import asyncio
 from datetime import datetime, timedelta
 
@@ -10,8 +11,14 @@ def _ask(db, user, device, minutes_left):
     cmd = Command(user_id=user.id, device_id=device.id, command="delete old files", status="awaiting_permission")
     db.add(cmd)
     db.commit()
-    req = PermissionRequest(user_id=user.id, command_id=cmd.id, category="files", risk_level="high", status="pending",
-                            expires_at=datetime.utcnow() + timedelta(minutes=minutes_left))
+    req = PermissionRequest(
+        user_id=user.id,
+        command_id=cmd.id,
+        category="files",
+        risk_level="high",
+        status="pending",
+        expires_at=datetime.utcnow() + timedelta(minutes=minutes_left),
+    )
     db.add(req)
     db.commit()
     return cmd, req
@@ -46,7 +53,13 @@ def test_sweep_expires_request_and_cancels_task(db, user, device):
 
 
 def test_sweep_times_out_stuck_task(db, user, device):
-    old = Command(user_id=user.id, device_id=device.id, command="x", status="running", created_at=datetime.utcnow() - timedelta(hours=3))
+    old = Command(
+        user_id=user.id,
+        device_id=device.id,
+        command="x",
+        status="running",
+        created_at=datetime.utcnow() - timedelta(hours=3),
+    )
     new = Command(user_id=user.id, device_id=device.id, command="y", status="running")
     db.add_all([old, new])
     db.commit()

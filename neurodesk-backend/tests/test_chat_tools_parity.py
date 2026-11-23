@@ -1,5 +1,6 @@
 """Chat vs Tools: why "capture the image and send in chat (in Camera)" ended in "I couldn't turn that into something your PC can run",
 and the guarantees that replaced that catch-all. The model and the PC are mocked."""
+
 import json
 
 import pytest
@@ -19,7 +20,11 @@ class Chat:
         self.conv = client.post("/conversations", json={}, headers=auth).json()["id"]
 
     def say(self, text):
-        r = self.client.post(f"/conversations/{self.conv}/messages", json={"content": text, "device_id": self.device.id}, headers=self.auth)
+        r = self.client.post(
+            f"/conversations/{self.conv}/messages",
+            json={"content": text, "device_id": self.device.id},
+            headers=self.auth,
+        )
         assert r.status_code == 200, r.text
         return r.json()
 
@@ -44,10 +49,13 @@ def chat(client, auth, db, device, monkeypatch):
 
 
 def model_says(monkeypatch, reply):
-    monkeypatch.setattr(ai_service, "llm_json", lambda *a, **k: reply if isinstance(reply, (str, type(None))) else json.dumps(reply))
+    monkeypatch.setattr(
+        ai_service, "llm_json", lambda *a, **k: reply if isinstance(reply, (str, type(None))) else json.dumps(reply)
+    )
 
 
 # ------------------------------------------------------------------ the root cause, stage by stage
+
 
 def test_camera_is_refused_honestly_not_with_the_catch_all(chat, monkeypatch):
     """No PC camera tool exists. Whatever the model does, the user must be told that, not 'try another way'."""
@@ -77,10 +85,13 @@ def test_ai_unavailable_is_reported_as_such(chat, monkeypatch):
     assert "understanding" in text.lower() or "assistant" in text.lower() or "AI" in text
 
 
-@pytest.mark.parametrize("reply", [
-    '```json\n{"type": "tool_calls", "calls": [{"tool": "app.open", "arguments": {"name": "Chrome"}}]}\n```',
-    'Sure! Here is the plan:\n{"type": "tool_calls", "calls": [{"tool": "app.open", "arguments": {"name": "Chrome"}}]}',
-])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '```json\n{"type": "tool_calls", "calls": [{"tool": "app.open", "arguments": {"name": "Chrome"}}]}\n```',
+        'Sure! Here is the plan:\n{"type": "tool_calls", "calls": [{"tool": "app.open", "arguments": {"name": "Chrome"}}]}',
+    ],
+)
 def test_markdown_wrapped_json_is_accepted(reply):
     assert tool_planner.parse_reply(reply)["calls"][0]["tool"] == "app.open"
 
@@ -93,6 +104,7 @@ def test_parse_reply_rejects_garbage():
 
 # ------------------------------------------------------------------ Chat and Tools build the same task
 
+
 def test_chat_and_tools_resolve_to_the_same_registry_tool():
     label_chat, plan_chat = registry.build("app.open", {"name": "Chrome"}, {})
     label_tools, plan_tools = registry.build("app.open", {"name": "Chrome"}, {})
@@ -100,8 +112,15 @@ def test_chat_and_tools_resolve_to_the_same_registry_tool():
 
 
 def test_planner_output_is_validated_against_the_registry():
-    out = tool_planner.normalise({"type": "tool_calls", "calls": [
-        {"tool": "app.open", "arguments": {"name": "Chrome"}}, {"tool": "rm.everything", "arguments": {}}]})
+    out = tool_planner.normalise(
+        {
+            "type": "tool_calls",
+            "calls": [
+                {"tool": "app.open", "arguments": {"name": "Chrome"}},
+                {"tool": "rm.everything", "arguments": {}},
+            ],
+        }
+    )
     assert [c["tool"] for c in out["calls"]] == ["app.open"]  # unregistered tools are never passed on
 
 
@@ -113,7 +132,10 @@ def test_missing_argument_is_a_validation_error():
 
 def test_fenced_valid_reply_runs_through_chat(chat, monkeypatch):
     """A Markdown-fenced model reply used to be non-JSON -> 'not understood'; now it plans and is dispatched like a Tools task."""
-    model_says(monkeypatch, "```json\n" + json.dumps({"type": "tool_calls", "calls": [{"tool": "system.info", "arguments": {}}]}) + "\n```")
+    model_says(
+        monkeypatch,
+        "```json\n" + json.dumps({"type": "tool_calls", "calls": [{"tool": "system.info", "arguments": {}}]}) + "\n```",
+    )
     chat.say("give me the full rundown on this machine")
     cmd, text = chat.result()
     assert "couldn't turn that" not in (text or "")

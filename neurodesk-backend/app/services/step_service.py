@@ -1,4 +1,5 @@
 """Task steps: the step-by-step record of a task (task_steps), written as each step is sent and finishes."""
+
 import json
 from datetime import datetime
 from typing import Optional
@@ -77,9 +78,19 @@ def steps_of(db: Session, command_id: int) -> list:
         except Exception:
             return None
 
-    return [{
-        "id": r.id, "task_id": r.task_id, "command_id": r.command_id, "step_number": r.step_number,
-        "action": r.action, "tool_name": r.tool_name, "status": r.status,
-        "input_data": js(r.input_data), "output_data": js(r.output_data),
-        "started_at": iso(r.started_at), "completed_at": iso(r.completed_at),
-    } for r in rows]
+    return [
+        {
+            "id": r.id,
+            "task_id": r.task_id,
+            "command_id": r.command_id,
+            "step_number": r.step_number,
+            "action": r.action,
+            "tool_name": r.tool_name,
+            "status": r.status,
+            "input_data": js(r.input_data),
+            "output_data": js(r.output_data),
+            "started_at": iso(r.started_at),
+            "completed_at": iso(r.completed_at),
+        }
+        for r in rows
+    ]

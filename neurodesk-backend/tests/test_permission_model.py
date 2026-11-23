@@ -2,6 +2,7 @@
 
 New columns/tables/indexes exist on a fresh database; migration 0008 upgrades an older database without losing
 requests (they are backfilled); and the database itself allows only one final decision per request."""
+
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -13,10 +14,23 @@ from app.database.migrations import _DIR
 from app.database.models import Command, PermissionAuditEvent, PermissionDecision, PermissionRequest
 
 NEW_COLUMNS = {
-    "task_id", "conversation_id", "initiating_device_id", "initiating_platform", "initiating_surface",
-    "initiating_route", "execution_device_id", "execution_requirement", "preferred_ui_route", "fallback_ui_route",
-    "requested_action", "request_summary", "request_details", "responded_by_device_id", "approved_action_hash",
-    "task_version", "routing_status",
+    "task_id",
+    "conversation_id",
+    "initiating_device_id",
+    "initiating_platform",
+    "initiating_surface",
+    "initiating_route",
+    "execution_device_id",
+    "execution_requirement",
+    "preferred_ui_route",
+    "fallback_ui_route",
+    "requested_action",
+    "request_summary",
+    "request_details",
+    "responded_by_device_id",
+    "approved_action_hash",
+    "task_version",
+    "routing_status",
 }
 
 
@@ -67,7 +81,9 @@ def test_audit_events_are_stored(db, user):
     req = PermissionRequest(user_id=user.id, command_id=cmd.id, category="files", risk_level="safe")
     db.add(req)
     db.commit()
-    db.add(PermissionAuditEvent(permission_request_id=req.id, user_id=user.id, event_type="created", to_status="pending"))
+    db.add(
+        PermissionAuditEvent(permission_request_id=req.id, user_id=user.id, event_type="created", to_status="pending")
+    )
     db.commit()
     assert db.query(PermissionAuditEvent).filter_by(permission_request_id=req.id).one().event_type == "created"
 
@@ -78,12 +94,19 @@ def test_migration_0008_upgrades_an_older_database(tmp_path):
     old = create_engine(url)
     with old.begin() as c:
         c.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
-        c.execute(text(
-            "CREATE TABLE permission_requests (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), command_id INTEGER, "
-            "category VARCHAR, risk_level VARCHAR, reason TEXT, status VARCHAR, created_at DATETIME, resolved_at DATETIME, expires_at DATETIME)"))
+        c.execute(
+            text(
+                "CREATE TABLE permission_requests (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), command_id INTEGER, "
+                "category VARCHAR, risk_level VARCHAR, reason TEXT, status VARCHAR, created_at DATETIME, resolved_at DATETIME, expires_at DATETIME)"
+            )
+        )
         c.execute(text("INSERT INTO users (id) VALUES (1)"))
-        c.execute(text("INSERT INTO permission_requests (id, user_id, command_id, category, risk_level, status) "
-                       "VALUES (7, 1, 42, 'files', 'dangerous', 'pending')"))
+        c.execute(
+            text(
+                "INSERT INTO permission_requests (id, user_id, command_id, category, risk_level, status) "
+                "VALUES (7, 1, 42, 'files', 'dangerous', 'pending')"
+            )
+        )
         c.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"))
         c.execute(text("INSERT INTO alembic_version VALUES ('0007')"))
 
@@ -97,7 +120,9 @@ def test_migration_0008_upgrades_an_older_database(tmp_path):
     assert NEW_COLUMNS <= {c["name"] for c in insp.get_columns("permission_requests")}
     assert {"permission_decisions", "permission_audit_events"} <= set(insp.get_table_names())
     with old.connect() as c:
-        row = c.execute(text("SELECT task_id, task_version, routing_status, status FROM permission_requests WHERE id = 7")).one()
+        row = c.execute(
+            text("SELECT task_id, task_version, routing_status, status FROM permission_requests WHERE id = 7")
+        ).one()
         assert tuple(row) == (42, 1, "unrouted", "pending")  # backfilled; the request itself is untouched
 
     with old.begin() as connection:  # and it can be undone

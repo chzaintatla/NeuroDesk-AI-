@@ -1,5 +1,6 @@
 """The command risk rules (app/security/command_risk.py) for the desktop Terminal screen, so commands typed there are
 judged exactly like commands sent from the chat."""
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
@@ -26,11 +27,18 @@ def risk(body: RiskIn, user: User = Depends(get_current_user)):
 def audit(body: RiskIn, user: User = Depends(get_current_user)):
     """A command run from the desktop Terminal screen, recorded in the audit log (the command text, not its output)."""
     from app.database.database import SessionLocal
+
     db = SessionLocal()
     try:
         r = analyze(body.command)
-        permission_service.log_audit(db, user.id, "terminal_screen_command", result="allowed", device_id=body.device_id,
-                                     detail=f"risk={r.level}; {body.command[:500]}")
+        permission_service.log_audit(
+            db,
+            user.id,
+            "terminal_screen_command",
+            result="allowed",
+            device_id=body.device_id,
+            detail=f"risk={r.level}; {body.command[:500]}",
+        )
     finally:
         db.close()
     return {"ok": True}

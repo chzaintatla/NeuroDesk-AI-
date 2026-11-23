@@ -6,6 +6,7 @@ anything the agent reports (`device.state`).
 The planner is given a short summary of this, so "open the project" or "close it" can be understood
 from what happened a moment ago.
 """
+
 import json
 import re
 from datetime import datetime
@@ -148,9 +149,16 @@ def format_state(state: dict) -> str:
     if state.get("last_browser"):
         prof = state.get("last_browser_profile")
         bits.append(f"browser in use: {state['last_browser']}" + (f" (profile {prof})" if prof else ""))
-    for key, label in (("claude_workspace", "Claude Code folder"), ("workspace", "workspace"), ("active_window", "active window"), ("open_file", "open file"),
-                       ("last_folder", "last folder opened"), ("last_file", "last file sent"),
-                       ("last_url", "last site opened"), ("last_search", "last search")):
+    for key, label in (
+        ("claude_workspace", "Claude Code folder"),
+        ("workspace", "workspace"),
+        ("active_window", "active window"),
+        ("open_file", "open file"),
+        ("last_folder", "last folder opened"),
+        ("last_file", "last file sent"),
+        ("last_url", "last site opened"),
+        ("last_search", "last search"),
+    ):
         if state.get(key):
             bits.append(f"{label}: {state[key]}")
     term = state.get("terminal")

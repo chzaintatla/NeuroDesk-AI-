@@ -1,13 +1,15 @@
 from pydantic import BaseModel
-from typing import Optional
 from datetime import datetime
+
 
 class DeviceCreate(BaseModel):
     device_name: str
     os: str
 
+
 class DeviceUpdate(BaseModel):
     status: str
+
 
 class DeviceOut(BaseModel):
     id: int

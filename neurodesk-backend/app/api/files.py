@@ -4,6 +4,7 @@ Upload: the PC's agent (signed in as the user) streams the file here with a size
 and size, which the agent compares with its own before the chat shows the file as sent. Download: only the owner,
 by an unguessable id (never a PC path). Files are deleted after ATTACHMENT_RETENTION_DAYS.
 """
+
 import hashlib
 import os
 import re
@@ -73,10 +74,23 @@ async def upload_file(
             digest.update(chunk)
             f.write(chunk)
 
-    command = db.query(Command).filter(Command.id == command_id, Command.user_id == current_user.id).first() if command_id else None
-    db.add(Attachment(id=file_id, user_id=current_user.id, command_id=command.id if command else None,
-                      conversation_id=command.conversation_id if command else None, name=name, size=size,
-                      sha256=digest.hexdigest(), stored_name=stored))
+    command = (
+        db.query(Command).filter(Command.id == command_id, Command.user_id == current_user.id).first()
+        if command_id
+        else None
+    )
+    db.add(
+        Attachment(
+            id=file_id,
+            user_id=current_user.id,
+            command_id=command.id if command else None,
+            conversation_id=command.conversation_id if command else None,
+            name=name,
+            size=size,
+            sha256=digest.hexdigest(),
+            stored_name=stored,
+        )
+    )
     db.commit()
     return {"file_id": file_id, "name": name, "size": size, "sha256": digest.hexdigest()}
 
@@ -84,9 +98,15 @@ async def upload_file(
 @router.get("/{file_id}/info")
 def file_info(file_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     a = _owned(db, file_id, current_user)
-    return {"file_id": a.id, "name": a.name, "size": a.size, "sha256": a.sha256, "conversation_id": a.conversation_id,
-            "available": os.path.exists(os.path.join(FILES_DIR, a.stored_name)),
-            "created_at": a.created_at.isoformat() + "Z" if a.created_at else None}
+    return {
+        "file_id": a.id,
+        "name": a.name,
+        "size": a.size,
+        "sha256": a.sha256,
+        "conversation_id": a.conversation_id,
+        "available": os.path.exists(os.path.join(FILES_DIR, a.stored_name)),
+        "created_at": a.created_at.isoformat() + "Z" if a.created_at else None,
+    }
 
 
 def _owned(db: Session, file_id: str, user: User) -> Attachment:
@@ -146,12 +166,21 @@ async def file_op(body: FileOpIn, current_user: User = Depends(get_current_user)
     target = str(args.get("path") or args.get("source") or args.get("root") or args.get("parent") or "This PC")
     name = target.rstrip("\\").rsplit("\\", 1)[-1] or target
     labels = {
-        "list_drives": "Show the PC's drives", "list_directory": f"Open {name}", "details": f"Details of {name}",
-        "search": f"Search {name}", "search_folders": f"Find folders in {name}", "verify_zip": f"Check {name}",
-        "open": f"Open {name} on the PC", "create_folder": f"Create the folder {args.get('name', '')}",
-        "copy": f"Copy {name} to {args.get('destination', '')}", "move": f"Move {name} to {args.get('destination', '')}",
-        "rename": f"Rename {name} to {args.get('name', '')}", "delete": f"Delete {name} (to the Recycle Bin)",
-        "zip": f"Zip {name}", "extract": f"Extract {name}", "send": f"Send {name} to the chat",
+        "list_drives": "Show the PC's drives",
+        "list_directory": f"Open {name}",
+        "details": f"Details of {name}",
+        "search": f"Search {name}",
+        "search_folders": f"Find folders in {name}",
+        "verify_zip": f"Check {name}",
+        "open": f"Open {name} on the PC",
+        "create_folder": f"Create the folder {args.get('name', '')}",
+        "copy": f"Copy {name} to {args.get('destination', '')}",
+        "move": f"Move {name} to {args.get('destination', '')}",
+        "rename": f"Rename {name} to {args.get('name', '')}",
+        "delete": f"Delete {name} (to the Recycle Bin)",
+        "zip": f"Zip {name}",
+        "extract": f"Extract {name}",
+        "send": f"Send {name} to the chat",
     }
     if read_only:
         conv = None
@@ -160,7 +189,18 @@ async def file_op(body: FileOpIn, current_user: User = Depends(get_current_user)
     if conv is not None:
         user_msg = cs.add_message(db, conv, "user", labels[body.op], meta={"source": "file_manager"})
         await cs.push_message(db, current_user.id, user_msg)
-    command = await file_chat.dispatch(db, current_user, device.id, conv, body.op, args, labels[body.op],
-                                       {"kind": "send" if body.op == "send" else ("view" if body.op == "list_directory" else "change"),
-                                        "item": {"name": name, "path": target, "kind": "unknown"}}, "file_manager")
+    command = await file_chat.dispatch(
+        db,
+        current_user,
+        device.id,
+        conv,
+        body.op,
+        args,
+        labels[body.op],
+        {
+            "kind": "send" if body.op == "send" else ("view" if body.op == "list_directory" else "change"),
+            "item": {"name": name, "path": target, "kind": "unknown"},
+        },
+        "file_manager",
+    )
     return {"command_id": command.id, "status": command.status, "conversation_id": conv.id if conv else None}

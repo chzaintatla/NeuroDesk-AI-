@@ -4,6 +4,7 @@ Signed-in users only, on the server's own model, with a per-user hourly limit, s
 AI quota from outside the app. With a conversation id, both sides are saved in that conversation like
 any other message.
 """
+
 import logging
 import time
 from collections import defaultdict, deque
@@ -28,7 +29,7 @@ _recent: dict = defaultdict(deque)  # user id -> times of their recent requests
 SYSTEM = (
     "You are NeuroDesk Ai, a helpful assistant inside an app that controls the user's Windows PC from their phone. "
     "In this mode you only talk: you cannot run anything on the PC, so never say you did. If the user wants something "
-    "done on the PC, tell them to switch the chat to \"Run commands on my PC\". Keep answers short and clear."
+    'done on the PC, tell them to switch the chat to "Run commands on my PC". Keep answers short and clear.'
 )
 
 
@@ -43,7 +44,9 @@ def _rate_limit(user_id: int) -> None:
     while q and now - q[0] > 3600:
         q.popleft()
     if len(q) >= PER_HOUR:
-        raise HTTPException(status_code=429, detail=f"You can send up to {PER_HOUR} chat messages an hour. Try again a little later.")
+        raise HTTPException(
+            status_code=429, detail=f"You can send up to {PER_HOUR} chat messages an hour. Try again a little later."
+        )
     q.append(now)
 
 
@@ -78,13 +81,21 @@ async def chat(request: ChatRequest, user: User = Depends(get_current_user), db:
         # the last few things said in this chat, so a follow-up question makes sense
         rows = (
             db.query(conversation_service.Message)
-            .filter(conversation_service.Message.conversation_id == conv.id, conversation_service.Message.message_type.in_(["text", "result"]))
+            .filter(
+                conversation_service.Message.conversation_id == conv.id,
+                conversation_service.Message.message_type.in_(["text", "result"]),
+            )
             .order_by(conversation_service.Message.id.desc())
             .limit(8)
             .all()
         )
-        history = [{"role": "user" if m.role == "user" else "assistant", "content": (m.content or "")[:1500]} for m in reversed(rows)]
-        msg = conversation_service.add_message(db, conv, "user", request.input, meta={"source": "mobile", "mode": "chat"})
+        history = [
+            {"role": "user" if m.role == "user" else "assistant", "content": (m.content or "")[:1500]}
+            for m in reversed(rows)
+        ]
+        msg = conversation_service.add_message(
+            db, conv, "user", request.input, meta={"source": "mobile", "mode": "chat"}
+        )
         if conversation_service.set_provisional_title(conv, request.input):
             db.commit()
         await conversation_service.push_message(db, user.id, msg)

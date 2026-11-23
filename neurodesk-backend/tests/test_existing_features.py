@@ -1,5 +1,6 @@
 """Verification of features that already existed before the tool-registry / selection work:
 conversations, follow-up context, direct tools, permissions, offline queue, emergency stop, WebSocket auth."""
+
 import json
 
 from app.database.models import Command, Message
@@ -19,6 +20,7 @@ def _say(client, auth, conv, device, text):
 
 
 # ------------------------------------------------------------------ conversations
+
 
 def test_conversation_crud_and_search(client, auth, device):
     conv = _new_conv(client, auth)
@@ -47,6 +49,7 @@ def _items(body):
 def test_other_users_cannot_read_conversation(client, auth, device, db):
     from app.core.security import create_access_token, hash_password
     from app.database.models import User
+
     conv = _new_conv(client, auth)
     other = User(name="o", email="other_conv@example.com", password=hash_password("x"), is_verified=1)
     db.add(other)
@@ -57,6 +60,7 @@ def test_other_users_cannot_read_conversation(client, auth, device, db):
 
 # ------------------------------------------------------------------ messages + tasks in one conversation
 
+
 def test_follow_ups_stay_in_one_conversation(client, auth, device, db):
     conv = _new_conv(client, auth)
     first = _say(client, auth, conv, device, "Open VS Code")
@@ -66,7 +70,9 @@ def test_follow_ups_stay_in_one_conversation(client, auth, device, db):
     cmds = db.query(Command).filter(Command.conversation_id == conv).order_by(Command.id).all()
     assert [c.id for c in cmds] == [first["command"]["id"], second["command"]["id"]]
     plan = json.loads(cmds[1].execution_plan)
-    assert r"F:\\Fyp\\neurodesk_mobile\\assets\\images" in json.dumps(plan) or r"neurodesk_mobile\assets\images" in plan.get("powershell_command", "")
+    assert r"F:\\Fyp\\neurodesk_mobile\\assets\\images" in json.dumps(
+        plan
+    ) or r"neurodesk_mobile\assets\images" in plan.get("powershell_command", "")
 
     msgs = client.get(f"/conversations/{conv}/messages", headers=auth).json()
     texts = [m["content"] for m in _items(msgs)]
@@ -79,7 +85,9 @@ def test_result_reaches_chat_and_updates_state(client, auth, device, db):
     cid = out["command"]["id"]
     db.query(Command).filter(Command.id == cid).update({"status": "running"})
     db.commit()
-    r = client.put(f"/commands/{cid}/status", json={"status": "completed", "output": "Opened Visual Studio Code."}, headers=auth)
+    r = client.put(
+        f"/commands/{cid}/status", json={"status": "completed", "output": "Opened Visual Studio Code."}, headers=auth
+    )
     assert r.status_code == 200
     db.expire_all()
     assert db.query(Command).get(cid).status == "completed"
@@ -97,12 +105,15 @@ def test_screenshot_request_is_direct(client, auth, device):
 
 # ------------------------------------------------------------------ permissions
 
+
 def test_critical_always_asks_even_with_always_allow(db, user):
     permission_service.set_mode(db, user.id, "system", "always_allow")
     cmd = Command(user_id=user.id, command="shut down", status="pending")
     db.add(cmd)
     db.commit()
-    verdict = permission_service.evaluate(db, user.id, {"tool": "system", "action": "shutdown", "requires_confirmation": True}, cmd)
+    verdict = permission_service.evaluate(
+        db, user.id, {"tool": "system", "action": "shutdown", "requires_confirmation": True}, cmd
+    )
     assert verdict["decision"] == "ask" and verdict["risk"] == "critical"
 
 
@@ -115,6 +126,7 @@ def test_deny_policy_blocks(db, user):
 
 
 # ------------------------------------------------------------------ stop / queue / websocket
+
 
 def test_stop_from_chat_cancels_running(client, auth, device, db):
     conv = _new_conv(client, auth)
@@ -143,6 +155,7 @@ def test_offline_task_is_queued_and_redelivered(client, auth, device, token, db)
 def test_websocket_rejects_bad_token(client, device):
     import pytest
     from starlette.websockets import WebSocketDisconnect
+
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/ws/{device.id}?token=nope") as ws:
             ws.receive_json()

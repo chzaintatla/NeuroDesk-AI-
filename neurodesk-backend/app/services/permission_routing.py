@@ -14,6 +14,7 @@ Order of preference for showing a request (never "approve automatically", never 
      approvals list) and a notification is recorded
   3. another of the user's own devices, only if the user switched on `permission_notify_other_devices`
 """
+
 import json
 import re
 from contextvars import ContextVar
@@ -44,6 +45,7 @@ _current: ContextVar[Optional[dict]] = ContextVar("neurodesk_task_origin", defau
 
 # ------------------------------------------------------------------ the origin of a task
 
+
 def sanitize_origin(raw: Optional[dict]) -> dict:
     """Only known values survive. Anything else is dropped, so a client cannot invent a route or surface."""
     raw = raw or {}
@@ -67,10 +69,14 @@ def origin_from_headers(headers: dict) -> Optional[dict]:
     """X-ND-Platform / X-ND-Surface / X-ND-Route / X-ND-Device, sent by the apps with every request."""
     if not any(k.startswith("x-nd-") for k in headers):
         return None
-    return sanitize_origin({
-        "platform": headers.get("x-nd-platform"), "surface": headers.get("x-nd-surface"),
-        "route": headers.get("x-nd-route"), "device_id": headers.get("x-nd-device"),
-    })
+    return sanitize_origin(
+        {
+            "platform": headers.get("x-nd-platform"),
+            "surface": headers.get("x-nd-surface"),
+            "route": headers.get("x-nd-route"),
+            "device_id": headers.get("x-nd-device"),
+        }
+    )
 
 
 class OriginMiddleware:
@@ -82,7 +88,11 @@ class OriginMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", []) if k[:5].lower() == b"x-nd-"}
+        headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1")
+            for k, v in scope.get("headers", [])
+            if k[:5].lower() == b"x-nd-"
+        }
         origin = origin_from_headers(headers)
         token = _current.set(origin) if origin else None
         try:
@@ -123,7 +133,10 @@ def resolve_origin(db: Session, user_id: int, *, source: str, conversation_id: O
     platform = base["platform"] or (source if source in PLATFORMS else None)
     # the device the app says it is on must be one of this user's; anything else is ignored
     device_id = base["device_id"]
-    if device_id is not None and not db.query(Device.id).filter(Device.id == device_id, Device.user_id == user_id).first():
+    if (
+        device_id is not None
+        and not db.query(Device.id).filter(Device.id == device_id, Device.user_id == user_id).first()
+    ):
         device_id = None
     return {
         "platform": platform,
@@ -135,6 +148,7 @@ def resolve_origin(db: Session, user_id: int, *, source: str, conversation_id: O
 
 
 # ------------------------------------------------------------------ deciding the route
+
 
 def _execution_requirement(plan: dict, risk: str) -> str:
     if plan.get("op") == "elevated" or plan.get("elevated") or plan.get("run_as_admin"):
@@ -162,6 +176,7 @@ def resolve_route(origin: dict, plan: dict, risk: str) -> dict:
 
 # ------------------------------------------------------------------ what the request says (no secrets)
 
+
 def _scrub(text: str) -> str:
     return _SECRET.sub(lambda m: f"{m.group(1)}{m.group(2)}••••", text or "")
 
@@ -180,10 +195,16 @@ def summarize(command_text: str, plan: dict) -> str:
 
 
 def details_of(plan: dict, category: str) -> dict:
-    return {k: v for k, v in {
-        "tool": plan.get("tool"), "action": plan.get("action"), "category": category,
-        "target": _safe_target(str(plan.get("target") or "")) or None,
-    }.items() if v}
+    return {
+        k: v
+        for k, v in {
+            "tool": plan.get("tool"),
+            "action": plan.get("action"),
+            "category": category,
+            "target": _safe_target(str(plan.get("target") or "")) or None,
+        }.items()
+        if v
+    }
 
 
 def prepare(db: Session, req: PermissionRequest, command: Command, plan: dict, origin: dict, verdict: dict) -> dict:
@@ -199,22 +220,31 @@ def prepare(db: Session, req: PermissionRequest, command: Command, plan: dict, o
     req.execution_requirement = route["execution_requirement"]
     req.preferred_ui_route = route["ui_route"]
     req.fallback_ui_route = route["fallback_ui_route"]
-    req.requested_action = str(plan.get("registry_tool") or f"{plan.get('tool', 'task')}.{plan.get('action', 'run')}")[:80]
+    req.requested_action = str(plan.get("registry_tool") or f"{plan.get('tool', 'task')}.{plan.get('action', 'run')}")[
+        :80
+    ]
     req.request_summary = summarize(command.command, plan)
     req.request_details = json.dumps(details_of(plan, verdict.get("category", "")))
     req.task_version = 1
     req.routing_status = "unrouted"
     approval_validator.pin_action(req, plan)  # the exact action being asked about
     db.commit()
-    permission_audit.record(db, req, "created", to_status=req.status,
-                            detail=f"{req.requested_action}; {route['execution_requirement']}; route {route['ui_route']}")
+    permission_audit.record(
+        db,
+        req,
+        "created",
+        to_status=req.status,
+        detail=f"{req.requested_action}; {route['execution_requirement']}; route {route['ui_route']}",
+    )
     return route
 
 
 # ------------------------------------------------------------------ delivering it
 
+
 def request_out(req: PermissionRequest) -> dict:
     """What an app is told about a request: enough to show and answer it, nothing secret."""
+
     def iso(d):
         return d.isoformat() + "Z" if d else None
 
@@ -223,15 +253,28 @@ def request_out(req: PermissionRequest) -> dict:
     except Exception:
         details = {}
     return {
-        "request_id": req.id, "id": req.id, "task_id": req.task_id or req.command_id, "command_id": req.command_id,
-        "conversation_id": req.conversation_id, "category": req.category, "risk_level": req.risk_level,
-        "status": req.status, "requested_action": req.requested_action, "summary": req.request_summary,
-        "details": details, "execution_requirement": req.execution_requirement,
-        "initiating_platform": req.initiating_platform, "initiating_surface": req.initiating_surface,
-        "initiating_route": req.initiating_route, "execution_device_id": req.execution_device_id,
-        "ui_route": req.preferred_ui_route, "fallback_ui_route": req.fallback_ui_route,
-        "routing_status": req.routing_status, "task_version": req.task_version,
-        "created_at": iso(req.created_at), "expires_at": iso(req.expires_at),
+        "request_id": req.id,
+        "id": req.id,
+        "task_id": req.task_id or req.command_id,
+        "command_id": req.command_id,
+        "conversation_id": req.conversation_id,
+        "category": req.category,
+        "risk_level": req.risk_level,
+        "status": req.status,
+        "requested_action": req.requested_action,
+        "summary": req.request_summary,
+        "details": details,
+        "execution_requirement": req.execution_requirement,
+        "initiating_platform": req.initiating_platform,
+        "initiating_surface": req.initiating_surface,
+        "initiating_route": req.initiating_route,
+        "execution_device_id": req.execution_device_id,
+        "ui_route": req.preferred_ui_route,
+        "fallback_ui_route": req.fallback_ui_route,
+        "routing_status": req.routing_status,
+        "task_version": req.task_version,
+        "created_at": iso(req.created_at),
+        "expires_at": iso(req.expires_at),
     }
 
 
@@ -245,6 +288,7 @@ def _connected(device_id: Optional[int], platform: Optional[str]) -> list:
 
 async def _send(conns: list, device_id: int, message: dict) -> int:
     import json as _json
+
     text = _json.dumps(message)
     sent = 0
     for c in list(conns):
@@ -256,25 +300,34 @@ async def _send(conns: list, device_id: int, message: dict) -> int:
     return sent
 
 
-def _set_routing(db: Session, req: PermissionRequest, status: str, event: str, detail: str = "", device_id: Optional[int] = None) -> None:
+def _set_routing(
+    db: Session, req: PermissionRequest, status: str, event: str, detail: str = "", device_id: Optional[int] = None
+) -> None:
     previous = req.routing_status
     req.routing_status = status
     db.commit()
     permission_audit.record(db, req, event, from_status=previous, to_status=status, device_id=device_id, detail=detail)
 
 
-async def deliver_request(db: Session, req: PermissionRequest, command: Command, plan: dict, route: dict, extra: dict) -> str:
+async def deliver_request(
+    db: Session, req: PermissionRequest, command: Command, plan: dict, route: dict, extra: dict
+) -> str:
     """Sends the request to the app the task was started in. Returns the routing status:
     "delivered" | "pending_center" (that app is not connected: it stays pending in the database) | "rerouted"."""
     # command_text is what the apps show: the scrubbed summary. The task's script/plan is never sent for review.
-    payload = {**{k: v for k, v in extra.items() if k not in ("execution_plan", "command_text")},
-               **request_out(req), "command_text": req.request_summary or "this action"}
+    payload = {
+        **{k: v for k, v in extra.items() if k not in ("execution_plan", "command_text")},
+        **request_out(req),
+        "command_text": req.request_summary or "this action",
+    }
     message = build_message("permission.request", payload, task_id=str(command.id))
     device_id = command.device_id
     targets = _connected(device_id, req.initiating_platform)
     if targets:
         if await _send(targets, device_id, message):
-            _set_routing(db, req, "delivered", "delivered", f"to {req.initiating_platform or 'any'} app(s) on the PC's channel")
+            _set_routing(
+                db, req, "delivered", "delivered", f"to {req.initiating_platform or 'any'} app(s) on the PC's channel"
+            )
             await permission_events.publish(req, "delivered", target_platform=req.initiating_platform)
             return "delivered"
 
@@ -284,13 +337,36 @@ async def deliver_request(db: Session, req: PermissionRequest, command: Command,
     if allowed and req.initiating_platform in PLATFORMS:
         elsewhere = _connected(device_id, other)
         if elsewhere and await _send(elsewhere, device_id, message):
-            await _send(elsewhere, device_id, build_message("permission.routing_fallback", {
-                "request_id": req.id, "task_id": req.task_id, "conversation_id": req.conversation_id,
-                "target_platform": other, "original_ui_route": req.preferred_ui_route}, task_id=str(command.id)))
-            _set_routing(db, req, "rerouted", "fallback_rerouted", f"{req.initiating_platform} not connected; sent to {other} (user allowed it)")
+            await _send(
+                elsewhere,
+                device_id,
+                build_message(
+                    "permission.routing_fallback",
+                    {
+                        "request_id": req.id,
+                        "task_id": req.task_id,
+                        "conversation_id": req.conversation_id,
+                        "target_platform": other,
+                        "original_ui_route": req.preferred_ui_route,
+                    },
+                    task_id=str(command.id),
+                ),
+            )
+            _set_routing(
+                db,
+                req,
+                "rerouted",
+                "fallback_rerouted",
+                f"{req.initiating_platform} not connected; sent to {other} (user allowed it)",
+            )
             return "rerouted"
-    _set_routing(db, req, "pending_center", "fallback_pending_center",
-                 f"{req.initiating_platform or 'any'} app not connected; kept in its pending approvals")
+    _set_routing(
+        db,
+        req,
+        "pending_center",
+        "fallback_pending_center",
+        f"{req.initiating_platform or 'any'} app not connected; kept in its pending approvals",
+    )
     return "pending_center"
 
 
@@ -300,12 +376,23 @@ def find_duplicate(db: Session, req: PermissionRequest) -> Optional[PermissionRe
     if not req.approved_action_hash:
         return None
     q = db.query(PermissionRequest).filter(
-        PermissionRequest.id != req.id, PermissionRequest.user_id == req.user_id, PermissionRequest.status == "pending",
-        PermissionRequest.approved_action_hash == req.approved_action_hash, PermissionRequest.execution_device_id == req.execution_device_id,
+        PermissionRequest.id != req.id,
+        PermissionRequest.user_id == req.user_id,
+        PermissionRequest.status == "pending",
+        PermissionRequest.approved_action_hash == req.approved_action_hash,
+        PermissionRequest.execution_device_id == req.execution_device_id,
         PermissionRequest.category == req.category,
     )
-    q = q.filter(PermissionRequest.conversation_id.is_(None) if req.conversation_id is None else PermissionRequest.conversation_id == req.conversation_id)
-    q = q.filter(PermissionRequest.initiating_platform.is_(None) if req.initiating_platform is None else PermissionRequest.initiating_platform == req.initiating_platform)
+    q = q.filter(
+        PermissionRequest.conversation_id.is_(None)
+        if req.conversation_id is None
+        else PermissionRequest.conversation_id == req.conversation_id
+    )
+    q = q.filter(
+        PermissionRequest.initiating_platform.is_(None)
+        if req.initiating_platform is None
+        else PermissionRequest.initiating_platform == req.initiating_platform
+    )
     now = datetime.utcnow()
     for r in q.order_by(PermissionRequest.id).all():
         if r.expires_at is None or r.expires_at > now:
@@ -313,7 +400,9 @@ def find_duplicate(db: Session, req: PermissionRequest) -> Optional[PermissionRe
     return None
 
 
-def record_delivery_status(db: Session, request_id: int, status: str, device_id: Optional[int] = None) -> Optional[PermissionRequest]:
+def record_delivery_status(
+    db: Session, request_id: int, status: str, device_id: Optional[int] = None
+) -> Optional[PermissionRequest]:
     """A client says it received or displayed the request. Only moves forward, only while pending, and never
     counts as an approval."""
     order = {"unrouted": 0, "pending_center": 1, "rerouted": 1, "delivered": 2, "displayed": 3}
@@ -339,18 +428,28 @@ async def resolve_fallback(db: Session, request_id: int) -> str:
         plan = json.loads(command.execution_plan or "{}")
     except Exception:
         plan = {}
-    route = {"ui_route": req.preferred_ui_route, "fallback_ui_route": req.fallback_ui_route,
-             "execution_requirement": req.execution_requirement}
+    route = {
+        "ui_route": req.preferred_ui_route,
+        "fallback_ui_route": req.fallback_ui_route,
+        "execution_requirement": req.execution_requirement,
+    }
     return await deliver_request(db, req, command, plan, route, {})
 
 
-def get_pending_requests(db: Session, user_id: int, device_id: Optional[int] = None, platform: Optional[str] = None,
-                         conversation_id: Optional[int] = None) -> list:
+def get_pending_requests(
+    db: Session,
+    user_id: int,
+    device_id: Optional[int] = None,
+    platform: Optional[str] = None,
+    conversation_id: Optional[int] = None,
+) -> list:
     """Open requests from the database (the source of truth, not the WebSocket), newest first. With a platform,
     only the ones that app started (plus those whose origin is unknown); with a device, that PC's."""
     q = db.query(PermissionRequest).filter(PermissionRequest.user_id == user_id, PermissionRequest.status == "pending")
     if device_id is not None:
-        q = q.filter((PermissionRequest.execution_device_id == device_id) | (PermissionRequest.initiating_device_id == device_id))
+        q = q.filter(
+            (PermissionRequest.execution_device_id == device_id) | (PermissionRequest.initiating_device_id == device_id)
+        )
     if conversation_id is not None:
         q = q.filter(PermissionRequest.conversation_id == conversation_id)
     now = datetime.utcnow()
@@ -370,8 +469,12 @@ async def redeliver_open(db: Session, device_id: int, client_kind: str, websocke
     GET /permissions/pending.) The same request is never duplicated on screen: apps match on request_id."""
     platform = "mobile" if client_kind == "mobile" else "desktop"
     now = datetime.utcnow()
-    rows = (db.query(PermissionRequest).filter(PermissionRequest.execution_device_id == device_id, PermissionRequest.status == "pending")
-            .order_by(PermissionRequest.id).all())
+    rows = (
+        db.query(PermissionRequest)
+        .filter(PermissionRequest.execution_device_id == device_id, PermissionRequest.status == "pending")
+        .order_by(PermissionRequest.id)
+        .all()
+    )
     sent = 0
     for r in rows:
         if r.expires_at is not None and r.expires_at <= now:
@@ -381,7 +484,9 @@ async def redeliver_open(db: Session, device_id: int, client_kind: str, websocke
             continue  # another app's question stays with that app unless the user allowed otherwise
         payload = {**request_out(r), "command_text": r.request_summary or "this action", "resent": True}
         try:
-            await websocket.send_text(json.dumps(build_message("permission.request", payload, task_id=str(r.command_id))))
+            await websocket.send_text(
+                json.dumps(build_message("permission.request", payload, task_id=str(r.command_id)))
+            )
             sent += 1
         except Exception:
             break

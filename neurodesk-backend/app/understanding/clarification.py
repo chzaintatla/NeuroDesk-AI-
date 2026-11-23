@@ -5,6 +5,7 @@ A question is a Command in status "clarification_needed" (so the chat history, t
 the request. It survives reconnects and app restarts, expires, and belongs to one user. An answer never grants
 permission: it only completes the request, which then goes through the normal handlers and the Permission Engine.
 """
+
 import json
 import logging
 import re
@@ -22,15 +23,32 @@ from app.websocket.protocol import build_message
 
 log = logging.getLogger("neurodesk.understanding.clarification")
 
-YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|y|sure|ok|okay|confirm(?:ed)?|go\s+ahead|do\s+it|correct|right|exactly|that(?:'s|\s+is)\s+(?:right|correct)|yes\s+please|please\s+do)\b[\s.!]*(?:please)?[\s.!]*$", re.I)
-NO = re.compile(r"^\s*(?:no|nope|nah|cancel|stop|never\s*mind|don'?t|do\s+not|not\s+that|forget\s+it|abort)\b[\s.!]*$", re.I)
-_ORDINAL = {"first": 0, "1": 0, "one": 0, "second": 1, "2": 1, "two": 1, "third": 2, "3": 2, "three": 2, "fourth": 3, "4": 3}
+YES = re.compile(
+    r"^\s*(?:yes|yeah|yep|yup|y|sure|ok|okay|confirm(?:ed)?|go\s+ahead|do\s+it|correct|right|exactly|that(?:'s|\s+is)\s+(?:right|correct)|yes\s+please|please\s+do)\b[\s.!]*(?:please)?[\s.!]*$",
+    re.I,
+)
+NO = re.compile(
+    r"^\s*(?:no|nope|nah|cancel|stop|never\s*mind|don'?t|do\s+not|not\s+that|forget\s+it|abort)\b[\s.!]*$", re.I
+)
+_ORDINAL = {
+    "first": 0,
+    "1": 0,
+    "one": 0,
+    "second": 1,
+    "2": 1,
+    "two": 1,
+    "third": 2,
+    "3": 2,
+    "three": 2,
+    "fourth": 3,
+    "4": 3,
+}
 
 
 @dataclass
 class Answer:
-    kind: str                       # resolved | cancelled | not_an_answer
-    text: Optional[str] = None      # the completed request, for the normal handlers
+    kind: str  # resolved | cancelled | not_an_answer
+    text: Optional[str] = None  # the completed request, for the normal handlers
     chose: Optional[str] = None
 
 
@@ -40,8 +58,16 @@ def pending(db: Session, user_id: int, conversation_id: Optional[int]) -> Option
         return None
     now = datetime.utcnow()
     row = None
-    for r in (db.query(ClarificationState).filter(ClarificationState.user_id == user_id, ClarificationState.conversation_id == conversation_id,
-                                                  ClarificationState.status == "pending").order_by(ClarificationState.id.desc()).all()):
+    for r in (
+        db.query(ClarificationState)
+        .filter(
+            ClarificationState.user_id == user_id,
+            ClarificationState.conversation_id == conversation_id,
+            ClarificationState.status == "pending",
+        )
+        .order_by(ClarificationState.id.desc())
+        .all()
+    ):
         if r.expires_at and r.expires_at < now:
             r.status = "expired"
             _close_command(db, r.task_id, "cancelled")
@@ -98,30 +124,60 @@ def interpret(state: ClarificationState, text: str) -> Answer:
     return Answer("not_an_answer")
 
 
-async def ask(db: Session, user: User, device_id: Optional[int], conv, original_text: str, question: str, options: List[dict],
-              missing: List[str], partial: dict) -> Command:
+async def ask(
+    db: Session,
+    user: User,
+    device_id: Optional[int],
+    conv,
+    original_text: str,
+    question: str,
+    options: List[dict],
+    missing: List[str],
+    partial: dict,
+) -> Command:
     """Records and sends the question. `options` are [{"label", "text"}]: `text` is the request that choice means (None = stop)."""
     labels = [o["label"] for o in options]
-    cmd = Command(user_id=user.id, device_id=device_id, command=original_text[:2000], status="clarification_needed",
-                  conversation_id=conv.id if conv else None,
-                  execution_plan=json.dumps({"type": "understanding_clarification", "intent": "clarify", "options": labels}))
+    cmd = Command(
+        user_id=user.id,
+        device_id=device_id,
+        command=original_text[:2000],
+        status="clarification_needed",
+        conversation_id=conv.id if conv else None,
+        execution_plan=json.dumps({"type": "understanding_clarification", "intent": "clarify", "options": labels}),
+    )
     db.add(cmd)
     db.commit()
     db.refresh(cmd)
     state = ClarificationState(
-        user_id=user.id, conversation_id=conv.id if conv else None, task_id=cmd.id, pending_question=question[:500],
-        missing_fields=json.dumps(missing), partial_intent=json.dumps({**partial, "options": options, "original": original_text[:500]}),
-        status="pending", expires_at=datetime.utcnow() + timedelta(minutes=settings.UNDERSTANDING_CLARIFY_TTL_MINUTES),
+        user_id=user.id,
+        conversation_id=conv.id if conv else None,
+        task_id=cmd.id,
+        pending_question=question[:500],
+        missing_fields=json.dumps(missing),
+        partial_intent=json.dumps({**partial, "options": options, "original": original_text[:500]}),
+        status="pending",
+        expires_at=datetime.utcnow() + timedelta(minutes=settings.UNDERSTANDING_CLARIFY_TTL_MINUTES),
     )
     db.add(state)
     db.commit()
     if conv:
-        msg = conversation_service.add_message(db, conv, "assistant", question, "text", cmd.id, {"options": labels, "clarification": True})
+        msg = conversation_service.add_message(
+            db, conv, "assistant", question, "text", cmd.id, {"options": labels, "clarification": True}
+        )
         await conversation_service.push_message(db, user.id, msg, cmd.status)
     await emit_event(db, cmd, "waiting_clarification", question[:200])
     from app.services import orchestrator
-    await orchestrator._to_user(db, user.id, device_id, build_message(
-        "clarification", {"command_id": cmd.id, "intent": "understanding.clarify", "question": question, "options": labels}, task_id=str(cmd.id)))
+
+    await orchestrator._to_user(
+        db,
+        user.id,
+        device_id,
+        build_message(
+            "clarification",
+            {"command_id": cmd.id, "intent": "understanding.clarify", "question": question, "options": labels},
+            task_id=str(cmd.id),
+        ),
+    )
     return cmd
 
 

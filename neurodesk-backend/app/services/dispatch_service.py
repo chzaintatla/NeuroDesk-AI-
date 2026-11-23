@@ -10,13 +10,14 @@ calls it hands over an already-authenticated user and a plan dict, and gets
 back a Command that has been through Permission -> Risk -> dispatch exactly
 once, the same way every time.
 """
+
 import json
 import logging
 import re
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
-from app.database.models import Command, TaskExecution, Notification, User
+from app.database.models import Command, TaskExecution, User
 from app.services.notify_service import notify
 from app.services import conversation_service, device_state_service
 from app.services.event_service import emit_event, record_event
@@ -54,6 +55,7 @@ async def send_task(command: Command, plan: dict, db: Session = None) -> bool:
         execution_guard.authorize(db, command, plan)
     else:
         from app.database.db import SessionLocal
+
         guard_db = SessionLocal()
         try:
             execution_guard.authorize(guard_db, command, plan)
@@ -63,8 +65,11 @@ async def send_task(command: Command, plan: dict, db: Session = None) -> bool:
     if online and db is not None and presence_service.is_locked(db, command.device_id):
         # the lock screen is up: hold the task (still "pending") and send it when the PC reports it unlocked
         await manager.send_to_device(
-            build_message("task.result", {"command_id": command.id, "status": "queued", "output": presence_service.LOCKED_NOTICE},
-                          task_id=str(command.id)),
+            build_message(
+                "task.result",
+                {"command_id": command.id, "status": "queued", "output": presence_service.LOCKED_NOTICE},
+                task_id=str(command.id),
+            ),
             command.device_id,
         )
         await emit_event(db, command, "waiting_unlock", "Your PC is locked: waiting until you unlock it")
@@ -76,8 +81,11 @@ async def send_task(command: Command, plan: dict, db: Session = None) -> bool:
         db.commit()
     if not online:
         await manager.send_to_device(
-            build_message("task.result", {"command_id": command.id, "status": "queued", "output": QUEUED_NOTICE},
-                          task_id=str(command.id)),
+            build_message(
+                "task.result",
+                {"command_id": command.id, "status": "queued", "output": QUEUED_NOTICE},
+                task_id=str(command.id),
+            ),
             command.device_id,
         )
     if db is not None:
@@ -107,7 +115,9 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
             execution = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
             if execution:
                 execution.status = "failed"
-                execution.result = "Your PC was offline or locked for too long, so this task did not run. Please send it again."
+                execution.result = (
+                    "Your PC was offline or locked for too long, so this task did not run. Please send it again."
+                )
                 execution.ended_at = now
             continue
         try:
@@ -115,6 +125,7 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
         except Exception:
             plan = {}
         from app.services import execution_guard
+
         blocked = execution_guard.check(db, command, plan)
         if blocked == "APPROVAL_EXPIRED":
             # approved, but the PC was away so long that the approval no longer counts: say so, never run it late
@@ -123,7 +134,9 @@ async def redeliver_pending(db: Session, device_id: int, websocket) -> int:
             execution = db.query(TaskExecution).filter(TaskExecution.command_id == command.id).first()
             if execution:
                 execution.status = "failed"
-                execution.result = "You approved this, but your PC was away for too long, so it did not run. Please send it again."
+                execution.result = (
+                    "You approved this, but your PC was away for too long, so it did not run. Please send it again."
+                )
                 execution.ended_at = now
             continue
         if blocked:  # e.g. still waiting for approval: it is sent when (and only if) the user approves it
@@ -153,8 +166,15 @@ async def _ask_audience(message: dict, device_id: int, source: str):
         await manager.send_to_device(message, device_id)
 
 
-async def create_and_dispatch(db: Session, user: User, device_id: int, command_text: str, plan: dict, source: str = "",
-                              conversation_id: int = None) -> Command:
+async def create_and_dispatch(
+    db: Session,
+    user: User,
+    device_id: int,
+    command_text: str,
+    plan: dict,
+    source: str = "",
+    conversation_id: int = None,
+) -> Command:
     """Creates the Command row, runs it through the Permission Engine, and
     either dispatches it, holds it awaiting the user's decision, or denies it
     — mirroring exactly what app/api/commands.py's send_command does for
@@ -222,14 +242,26 @@ async def create_and_dispatch(db: Session, user: User, device_id: int, command_t
             await _collapse_duplicate(db, command, request, earlier)
             return command
         if selection_service.get_pref(db, user.id, "permission_notifications") != "off":  # the user can turn these off
-            await notify(db, user.id, "Approval needed", f"“{request.request_summary or 'A task'}” is waiting for your permission.",
-                         kind="permission", device_id=device_id, command_id=command.id)
+            await notify(
+                db,
+                user.id,
+                "Approval needed",
+                f"“{request.request_summary or 'A task'}” is waiting for your permission.",
+                kind="permission",
+                device_id=device_id,
+                command_id=command.id,
+            )
         # show the approval where the task was started (and keep it pending if that app is not connected)
         await permission_routing.deliver_request(db, request, command, plan, route, {})
     else:
         permission_service.log_audit(
-            db, user.id, "command_dispatched", result="allowed",
-            category=verdict["category"], command_id=command.id, device_id=device_id,
+            db,
+            user.id,
+            "command_dispatched",
+            result="allowed",
+            category=verdict["category"],
+            command_id=command.id,
+            device_id=device_id,
         )
         await emit_event(db, command, "permission_granted", "Allowed by your settings")
         try:
@@ -258,23 +290,38 @@ async def _collapse_duplicate(db: Session, command: Command, request, earlier) -
         first_plan = json.loads(first.execution_plan or "{}") if first else {}
     except Exception:
         first_plan = {}
-    await finish_in_conversation(db, command, "cancelled",
-                                 "That is already waiting for your approval, so I did not ask twice. Answer the request that is open; it is shown again.")
+    await finish_in_conversation(
+        db,
+        command,
+        "cancelled",
+        "That is already waiting for your approval, so I did not ask twice. Answer the request that is open; it is shown again.",
+    )
     if first is not None:
         await permission_routing.deliver_request(db, earlier, first, first_plan, {}, {"reminder": True})
 
 
 async def finish_in_conversation(db: Session, command: Command, status: str, output: str) -> None:
     """A task ended: put the outcome in its chat, update what we know about the PC, and tell the apps."""
-    from app.services import approval_validator, browser_chat, dev_chat, email_chat, file_chat, orchestrator, step_service  # here: orchestrator imports this module
+    from app.services import (
+        approval_validator,
+        browser_chat,
+        dev_chat,
+        email_chat,
+        file_chat,
+        orchestrator,
+        step_service,
+    )  # here: orchestrator imports this module
 
     if status in ("cancelled", "failed", "interrupted"):
-        for closed in approval_validator.close_open_requests(db, command.id, "cancelled", f"task {status}"):  # never approves; just closes
+        for closed in approval_validator.close_open_requests(
+            db, command.id, "cancelled", f"task {status}"
+        ):  # never approves; just closes
             await permission_events.publish(closed, "cancelled", reason=f"task {status}")
 
     try:
         from app.services import app_inventory_service
         from app.services import terminal_chat
+
         if await terminal_chat.on_result(db, command, status, output):
             return  # a terminal / software / service step: output, reports and confirmations in the chat
         if await app_inventory_service.on_result(db, command, status, output):
@@ -299,11 +346,15 @@ async def finish_in_conversation(db: Session, command: Command, status: str, out
         log.exception("device state update failed")
         state = None
     # the outcome first, then whatever follows from it (next step, screenshot), so the chat reads in order
-    msg = conversation_service.add_result_message(db, command, status, output, orchestrator.tool_result(command, status, output))
+    msg = conversation_service.add_result_message(
+        db, command, status, output, orchestrator.tool_result(command, status, output)
+    )
     if msg is not None:
         await conversation_service.push_message(db, command.user_id, msg, status)
     if state:
-        await manager.send_to_device(build_message("device.state", {"device_id": command.device_id, "state": state}), command.device_id)
+        await manager.send_to_device(
+            build_message("device.state", {"device_id": command.device_id, "state": state}), command.device_id
+        )
     if msg is None and command.conversation_id and status in ("completed", "failed"):
         return  # already reported once (the PC can send the same result twice)
     if status == "completed":
@@ -329,15 +380,19 @@ async def chain_next(db: Session, command: Command, output: str) -> None:
     if not m:
         return
     from app.services.orchestrator import _already_chained
+
     if _already_chained(db, command.id):
         return  # already sent (the PC reported the result twice)
     from app.api import quick_actions  # here, not at the top: quick_actions imports this module
+
     label, next_plan = quick_actions._ACTIONS["file_send"][4]({"path": m.group(1).strip()})
     next_plan["chained_from"] = command.id
     next_plan["chained_from_allowed"] = True  # part of a task the user already allowed
     user = db.query(User).filter(User.id == command.user_id).first()
     if user:
-        await create_and_dispatch(db, user, command.device_id, label, next_plan, source="mobile", conversation_id=command.conversation_id)
+        await create_and_dispatch(
+            db, user, command.device_id, label, next_plan, source="mobile", conversation_id=command.conversation_id
+        )
 
 
 ACTIVE = ("pending", "awaiting_permission", "running", "queued", "confirm_required", WAITING, "clarification_needed")
@@ -366,7 +421,9 @@ async def cancel_active(db: Session, device_id: int) -> list:
 async def stop_device(db: Session, device_id: int) -> list:
     """Emergency stop: cancel everything queued or running on this PC and tell its agent to stop."""
     ids = await cancel_active(db, device_id)
-    await manager.send_to_device(build_message("agent.stop", {"reason": "user_requested", "cancelled_command_ids": ids}), device_id)
+    await manager.send_to_device(
+        build_message("agent.stop", {"reason": "user_requested", "cancelled_command_ids": ids}), device_id
+    )
     return ids
 
 
@@ -380,9 +437,12 @@ async def mark_interrupted(db: Session, device_id: int) -> list:
         command.status = "interrupted"
         db.commit()
         await emit_event(db, command, "interrupted", "The PC disconnected while this was running")
-        card = (db.query(conversation_service.Message)
-                .filter(conversation_service.Message.command_id == command.id)
-                .order_by(conversation_service.Message.id.asc()).first())
+        card = (
+            db.query(conversation_service.Message)
+            .filter(conversation_service.Message.command_id == command.id)
+            .order_by(conversation_service.Message.id.asc())
+            .first()
+        )
         if card is not None:
             await conversation_service.push_message(db, command.user_id, card, "interrupted")
     return [c.id for c in running]

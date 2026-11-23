@@ -1,5 +1,6 @@
 """File management from the chat and the visual file manager. The PC is played by the test (it answers each
 dispatched step with the agent's JSON)."""
+
 import io
 import json
 
@@ -20,13 +21,20 @@ class Chat:
         self.conv = client.post("/conversations", json={}, headers=auth).json()["id"]
 
     def say(self, text):
-        r = self.client.post(f"/conversations/{self.conv}/messages", json={"content": text, "device_id": self.device.id}, headers=self.auth)
+        r = self.client.post(
+            f"/conversations/{self.conv}/messages",
+            json={"content": text, "device_id": self.device.id},
+            headers=self.auth,
+        )
         assert r.status_code == 200, r.text
 
     def tasks(self):
         self.db.expire_all()
-        return [c for c in self.db.query(Command).filter(Command.conversation_id == self.conv).order_by(Command.id).all()
-                if '"agent_type": "file_op"' in (c.execution_plan or "")]
+        return [
+            c
+            for c in self.db.query(Command).filter(Command.conversation_id == self.conv).order_by(Command.id).all()
+            if '"agent_type": "file_op"' in (c.execution_plan or "")
+        ]
 
     def task(self):
         return self.tasks()[-1]
@@ -36,7 +44,11 @@ class Chat:
 
     def pc(self, result, status="completed", task=None):
         task = task or self.task()
-        r = self.client.put(f"/commands/{task.id}/status", json={"status": status, "output": json.dumps({"ok": True, **result} if status == "completed" else result)}, headers=self.auth)
+        r = self.client.put(
+            f"/commands/{task.id}/status",
+            json={"status": status, "output": json.dumps({"ok": True, **result} if status == "completed" else result)},
+            headers=self.auth,
+        )
         assert r.status_code == 200, r.text
 
     def last(self):
@@ -49,15 +61,57 @@ def chat(client, auth, db, device):
     return Chat(client, auth, db, device)
 
 
-DRIVES = {"drives": [{"letter": "C:", "path": "C:\\", "label": "Windows", "available": True, "total": 500 * 2 ** 30, "free": 100 * 2 ** 30},
-                     {"letter": "D:", "path": "D:\\", "label": "Data", "available": True, "total": 1000 * 2 ** 30, "free": 600 * 2 ** 30}],
-          "places": [{"name": "Documents", "path": "C:\\Users\\me\\Documents"}]}
-D_ROOT = {"path": "D:\\", "parent": None, "total": 3, "items": [
-    {"name": "Projects", "path": "D:\\Projects", "kind": "folder"}, {"name": "Backup", "path": "D:\\Backup", "kind": "folder"},
-    {"name": "notes.txt", "path": "D:\\notes.txt", "kind": "file", "size": 10}]}
-RESUMES = {"root": "D:\\", "complete": True, "results": [
-    {"name": "Resume 2026.pdf", "path": "D:\\Docs\\Resume 2026.pdf", "kind": "file", "size": 2048, "modified": "2026-10-10T09:00:00"},
-    {"name": "Resume old.pdf", "path": "D:\\Old\\Resume old.pdf", "kind": "file", "size": 1024, "modified": "2025-01-01T09:00:00"}]}
+DRIVES = {
+    "drives": [
+        {
+            "letter": "C:",
+            "path": "C:\\",
+            "label": "Windows",
+            "available": True,
+            "total": 500 * 2**30,
+            "free": 100 * 2**30,
+        },
+        {
+            "letter": "D:",
+            "path": "D:\\",
+            "label": "Data",
+            "available": True,
+            "total": 1000 * 2**30,
+            "free": 600 * 2**30,
+        },
+    ],
+    "places": [{"name": "Documents", "path": "C:\\Users\\me\\Documents"}],
+}
+D_ROOT = {
+    "path": "D:\\",
+    "parent": None,
+    "total": 3,
+    "items": [
+        {"name": "Projects", "path": "D:\\Projects", "kind": "folder"},
+        {"name": "Backup", "path": "D:\\Backup", "kind": "folder"},
+        {"name": "notes.txt", "path": "D:\\notes.txt", "kind": "file", "size": 10},
+    ],
+}
+RESUMES = {
+    "root": "D:\\",
+    "complete": True,
+    "results": [
+        {
+            "name": "Resume 2026.pdf",
+            "path": "D:\\Docs\\Resume 2026.pdf",
+            "kind": "file",
+            "size": 2048,
+            "modified": "2026-10-10T09:00:00",
+        },
+        {
+            "name": "Resume old.pdf",
+            "path": "D:\\Old\\Resume old.pdf",
+            "kind": "file",
+            "size": 1024,
+            "modified": "2025-01-01T09:00:00",
+        },
+    ],
+}
 
 
 def test_workflow_3_natural_language_continuity(chat):
@@ -73,7 +127,9 @@ def test_workflow_3_natural_language_continuity(chat):
 
     chat.say("find my resume")
     p = chat.plan()
-    assert p["op"] == "search" and p["args"]["root"] == "D:\\" and p["args"]["name"] == "resume"  # searches the open drive
+    assert (
+        p["op"] == "search" and p["args"]["root"] == "D:\\" and p["args"]["name"] == "resume"
+    )  # searches the open drive
     chat.pc(RESUMES)
 
     chat.say("send the second one")
@@ -119,8 +175,19 @@ def test_send_folder_explicitly_zips(chat):
     chat.pc(D_ROOT)
     chat.say("send the Projects folder as a zip")
     assert chat.plan()["op"] == "send" and chat.plan()["args"]["path"] == "D:\\Projects"
-    chat.pc({"file_id": "11111111-2222-3333-4444-555555555555", "name": "Projects.zip", "size": 9000,
-             "zip": {"source": "D:\\Projects", "files": 12, "skipped_count": 1, "skipped": [{"path": "D:\\Projects\\locked.db", "reason": "in use"}]}})
+    chat.pc(
+        {
+            "file_id": "11111111-2222-3333-4444-555555555555",
+            "name": "Projects.zip",
+            "size": 9000,
+            "zip": {
+                "source": "D:\\Projects",
+                "files": 12,
+                "skipped_count": 1,
+                "skipped": [{"path": "D:\\Projects\\locked.db", "reason": "in use"}],
+            },
+        }
+    )
     text = chat.last()["content"]
     assert "12 files" in text and "original folder was not changed" in text and "locked.db" in text
 
@@ -170,7 +237,10 @@ def test_create_copy_rename(chat):
     assert chat.plan()["op"] == "create_folder" and chat.plan()["args"] == {"parent": "D:\\", "name": "Invoices"}
     chat.say("select notes.txt")
     chat.say("copy this file to Backup")
-    assert chat.plan()["op"] == "copy" and chat.plan()["args"] == {"source": "D:\\notes.txt", "destination": "D:\\Backup"}
+    assert chat.plan()["op"] == "copy" and chat.plan()["args"] == {
+        "source": "D:\\notes.txt",
+        "destination": "D:\\Backup",
+    }
     chat.say("rename it to todo.txt")
     assert chat.plan()["op"] == "rename" and chat.plan()["args"]["name"] == "todo.txt"
 
@@ -190,23 +260,37 @@ def test_delete_needs_confirmation(chat):
 
 def test_failure_from_pc_is_reported(chat):
     chat.say("open D drive")
-    chat.pc({"ok": False, "code": "unavailable", "error": "D:\\ could not be read (The device is not ready)."}, status="failed")
+    chat.pc(
+        {"ok": False, "code": "unavailable", "error": "D:\\ could not be read (The device is not ready)."},
+        status="failed",
+    )
     assert "not ready" in chat.last()["content"]
 
 
 def test_visual_manager_browse_is_not_in_chat_but_send_is(client, auth, db, device):
-    r = client.post("/files/op", json={"device_id": device.id, "op": "list_directory", "args": {"path": "D:\\"}}, headers=auth).json()
+    r = client.post(
+        "/files/op", json={"device_id": device.id, "op": "list_directory", "args": {"path": "D:\\"}}, headers=auth
+    ).json()
     assert r["conversation_id"] is None
-    r = client.post("/files/op", json={"device_id": device.id, "op": "send", "args": {"path": "D:\\notes.txt"}}, headers=auth).json()
+    r = client.post(
+        "/files/op", json={"device_id": device.id, "op": "send", "args": {"path": "D:\\notes.txt"}}, headers=auth
+    ).json()
     assert r["conversation_id"] is not None
     msgs = client.get(f"/conversations/{r['conversation_id']}/messages", headers=auth).json()["messages"]
     assert msgs[0]["content"] == "Send notes.txt to the chat"
-    assert client.post("/files/op", json={"device_id": device.id, "op": "format", "args": {}}, headers=auth).status_code == 400
+    assert (
+        client.post("/files/op", json={"device_id": device.id, "op": "format", "args": {}}, headers=auth).status_code
+        == 400
+    )
 
 
 def test_visual_manager_keeps_current_chat(client, auth, device):
     conv = client.post("/conversations", json={}, headers=auth).json()["id"]
-    r = client.post("/files/op", json={"device_id": device.id, "op": "zip", "args": {"path": "D:\\Projects"}, "conversation_id": conv}, headers=auth).json()
+    r = client.post(
+        "/files/op",
+        json={"device_id": device.id, "op": "zip", "args": {"path": "D:\\Projects"}, "conversation_id": conv},
+        headers=auth,
+    ).json()
     assert r["conversation_id"] == conv
 
 
@@ -214,22 +298,34 @@ def test_visual_manager_refuses_other_users_device(client, auth, db, device):
     from app.core.security import create_access_token, hash_password
     from app.database.models import User
     import uuid
+
     u = User(name="X", email=f"x_{uuid.uuid4().hex[:6]}@e.com", password=hash_password("Password@123"), is_verified=1)
     db.add(u)
     db.commit()
     other = {"Authorization": f"Bearer {create_access_token({'sub': u.email})}"}
-    assert client.post("/files/op", json={"device_id": device.id, "op": "list_drives"}, headers=other).status_code == 404
+    assert (
+        client.post("/files/op", json={"device_id": device.id, "op": "list_drives"}, headers=other).status_code == 404
+    )
 
 
 def test_delete_follows_permission_engine(client, auth, db, user, device):
     permission_service.set_mode(db, user.id, "files", "ask_every_time")
-    r = client.post("/files/op", json={"device_id": device.id, "op": "delete", "args": {"path": "D:\\notes.txt"}}, headers=auth).json()
+    r = client.post(
+        "/files/op", json={"device_id": device.id, "op": "delete", "args": {"path": "D:\\notes.txt"}}, headers=auth
+    ).json()
     assert r["status"] == "awaiting_permission"
 
 
 def test_attachment_survives_and_belongs_to_the_chat(client, auth, db, device):
-    r = client.post("/files/op", json={"device_id": device.id, "op": "send", "args": {"path": "D:\\notes.txt"}}, headers=auth).json()
-    up = client.post("/files/upload", data={"command_id": str(r["command_id"])}, files={"file": ("notes.txt", io.BytesIO(b"hello"), "text/plain")}, headers=auth).json()
+    r = client.post(
+        "/files/op", json={"device_id": device.id, "op": "send", "args": {"path": "D:\\notes.txt"}}, headers=auth
+    ).json()
+    up = client.post(
+        "/files/upload",
+        data={"command_id": str(r["command_id"])},
+        files={"file": ("notes.txt", io.BytesIO(b"hello"), "text/plain")},
+        headers=auth,
+    ).json()
     assert up["sha256"] == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824" and up["size"] == 5
     a = db.query(Attachment).get(up["file_id"])
     assert a.conversation_id == r["conversation_id"] and a.command_id == r["command_id"]
@@ -239,8 +335,14 @@ def test_attachment_survives_and_belongs_to_the_chat(client, auth, db, device):
 
 def test_registry_file_tools_use_the_file_service():
     from app.tools import registry
+
     label, plan = registry.build("file.search", {"query": "cv", "ext": "pdf", "folder": "documents"}, {"state": {}})
-    assert plan["agent_type"] == "file_op" and plan["op"] == "search" and plan["args"]["root"] == "~\Documents" and plan["args"]["ext"] == "pdf"
+    assert (
+        plan["agent_type"] == "file_op"
+        and plan["op"] == "search"
+        and plan["args"]["root"] == "~\Documents"
+        and plan["args"]["ext"] == "pdf"
+    )
     _, plan = registry.build("folder.zip", {"path": "D:\Old"}, {"state": {}})
     assert plan["op"] == "zip" and plan["args"]["destination"] == "D:\\"
     _, plan = registry.build("folder.list", {}, {"state": {}})
@@ -256,7 +358,14 @@ def test_registry_file_tools_use_the_file_service():
 
 
 def test_file_manager_by_name_shows_the_pcs_storage_not_an_app(chat):
-    for words in ("open file manager", "open the file explorer", "Open File Manager please", "show my files", "open local storage", "file manager kholo"):
+    for words in (
+        "open file manager",
+        "open the file explorer",
+        "Open File Manager please",
+        "show my files",
+        "open local storage",
+        "file manager kholo",
+    ):
         chat.say(words)
         assert chat.plan()["op"] == "list_drives" and chat.plan()["tool"] == "file", words
     chat.pc(DRIVES)
@@ -265,18 +374,39 @@ def test_file_manager_by_name_shows_the_pcs_storage_not_an_app(chat):
 
 def test_a_usual_folder_opens_in_the_file_view_even_with_a_browser_in_use(chat, db):
     from app.database.models import Conversation
+
     conv = db.query(Conversation).filter(Conversation.id == chat.conv).first()
-    conv.browser_install_id, conv.browser_device_id, conv.browser_label = "inst-1", chat.device.id, "Chrome · Work (me@company.com)"
+    conv.browser_install_id, conv.browser_device_id, conv.browser_label = (
+        "inst-1",
+        chat.device.id,
+        "Chrome · Work (me@company.com)",
+    )
     db.commit()  # a browser profile is already in use in this chat: "downloads" used to go to the browser
-    for words, path in (("open downloads in C drive", "~\\Downloads"), ("open C drive downloads", "~\\Downloads"), ("open the downloads folder", "~\\Downloads"),
-                        ("show documents", "~\\Documents"), ("open downloads in file manager", "~\\Downloads"), ("open downloads on F drive", "F:\\Downloads")):
+    for words, path in (
+        ("open downloads in C drive", "~\\Downloads"),
+        ("open C drive downloads", "~\\Downloads"),
+        ("open the downloads folder", "~\\Downloads"),
+        ("show documents", "~\\Documents"),
+        ("open downloads in file manager", "~\\Downloads"),
+        ("open downloads on F drive", "F:\\Downloads"),
+    ):
         chat.say(words)
-        assert chat.plan()["op"] == "list_directory" and chat.plan()["args"]["path"] == path and chat.plan()["tool"] == "file", words
+        assert (
+            chat.plan()["op"] == "list_directory"
+            and chat.plan()["args"]["path"] == path
+            and chat.plan()["tool"] == "file"
+        ), words
 
 
 def test_browser_words_keep_downloads_in_the_browser(chat):
     from app.services import file_chat
-    assert file_chat.handle_manager.__name__  # the guard is in the function: a browser is named, so it does not take the request
+
+    assert (
+        file_chat.handle_manager.__name__
+    )  # the guard is in the function: a browser is named, so it does not take the request
     import asyncio
+
     assert asyncio.run(file_chat.handle_manager(None, None, 1, "open downloads in chrome", object(), "mobile")) is None
-    assert asyncio.run(file_chat.handle_manager(None, None, 1, "open the browser downloads", object(), "mobile")) is None
+    assert (
+        asyncio.run(file_chat.handle_manager(None, None, 1, "open the browser downloads", object(), "mobile")) is None
+    )

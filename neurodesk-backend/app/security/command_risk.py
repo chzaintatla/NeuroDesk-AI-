@@ -11,6 +11,7 @@ blocked   never run: turning off security protections, reading stored credential
 
 low runs under the normal permission rules; medium needs the user's terminal permission; high and critical are
 always confirmed in the chat with the reason shown, even when terminal commands are set to "always allow"."""
+
 import re
 from dataclasses import dataclass, field
 from typing import List
@@ -21,35 +22,68 @@ LEVELS = ("low", "medium", "high", "critical", "blocked")
 
 _CRITICAL = [
     (r"\bformat(\.com)?\s+[a-z]:", "formats a drive"),
-    (r"\b(diskpart|Clear-Disk|Initialize-Disk|Remove-Partition|New-Partition|Format-Volume)\b", "changes disks or partitions"),
+    (
+        r"\b(diskpart|Clear-Disk|Initialize-Disk|Remove-Partition|New-Partition|Format-Volume)\b",
+        "changes disks or partitions",
+    ),
     (r"\bbcdedit\b|\bbootrec\b|\bbcdboot\b", "changes how Windows starts"),
     (r"\bcipher\s+/w\b|\bsdelete\b", "wipes free space or files"),
-    (r"\b(Remove-Item|rm|del|erase|rd|rmdir)\b[^|;&]*\s([a-z]:\\?\s*$|[a-z]:\\(windows|program files|users)\b|[\"']?[a-z]:\\\*)", "deletes a drive or a system folder"),
+    (
+        r"\b(Remove-Item|rm|del|erase|rd|rmdir)\b[^|;&]*\s([a-z]:\\?\s*$|[a-z]:\\(windows|program files|users)\b|[\"']?[a-z]:\\\*)",
+        "deletes a drive or a system folder",
+    ),
     (r"\b(shutdown|Stop-Computer|Restart-Computer)\b", "shuts down or restarts the PC"),
     (r"\bvssadmin\s+delete\b|\bwbadmin\s+delete\b", "deletes backups or restore points"),
     (r"\bDrop\s+(Database|Table)\b", "destroys a database"),
 ]
 _HIGH = [
-    (r"\b(Stop|Start|Restart|Set|New|Remove)-Service\b|\bsc(\.exe)?\s+(stop|start|config|delete|create)\b|\bnet\s+(stop|start)\b", "changes a Windows service"),
-    (r"\breg(\.exe)?\s+(add|delete|import|load|restore)\b|\b(Set|New|Remove)-ItemProperty\b.*\bHK(LM|CU|EY)|\bHKLM:", "edits the registry"),
-    (r"\bnetsh\b|\b(New|Set|Remove)-NetFirewall|\b(Set|New|Remove)-Net(IPAddress|Adapter|Route)|\broute\s+(add|delete)\b", "changes network or firewall settings"),
-    (r"\bnet\s+(user|localgroup)\b|\b(New|Remove|Set|Add)-Local(User|GroupMember|Group)\b", "changes user accounts or groups"),
+    (
+        r"\b(Stop|Start|Restart|Set|New|Remove)-Service\b|\bsc(\.exe)?\s+(stop|start|config|delete|create)\b|\bnet\s+(stop|start)\b",
+        "changes a Windows service",
+    ),
+    (
+        r"\breg(\.exe)?\s+(add|delete|import|load|restore)\b|\b(Set|New|Remove)-ItemProperty\b.*\bHK(LM|CU|EY)|\bHKLM:",
+        "edits the registry",
+    ),
+    (
+        r"\bnetsh\b|\b(New|Set|Remove)-NetFirewall|\b(Set|New|Remove)-Net(IPAddress|Adapter|Route)|\broute\s+(add|delete)\b",
+        "changes network or firewall settings",
+    ),
+    (
+        r"\bnet\s+(user|localgroup)\b|\b(New|Remove|Set|Add)-Local(User|GroupMember|Group)\b",
+        "changes user accounts or groups",
+    ),
     (r"\b(icacls|takeown|cacls)\b|\bSet-Acl\b", "changes file permissions or ownership"),
     (r"\bschtasks\b|\bRegister-ScheduledTask\b|\bUnregister-ScheduledTask\b", "changes scheduled tasks"),
-    (r"\bwinget\s+(install|uninstall|upgrade)\b|\bchoco\s+(install|uninstall|upgrade)\b|\bscoop\s+(install|uninstall)\b|\bmsiexec\b|\bAdd-AppxPackage\b|\bRemove-AppxPackage\b", "installs or removes software"),
+    (
+        r"\bwinget\s+(install|uninstall|upgrade)\b|\bchoco\s+(install|uninstall|upgrade)\b|\bscoop\s+(install|uninstall)\b|\bmsiexec\b|\bAdd-AppxPackage\b|\bRemove-AppxPackage\b",
+        "installs or removes software",
+    ),
     (r"\b(Stop-Process|taskkill|kill)\b", "ends processes"),
     (r"\b(Remove-Item|rm|del|erase|rd|rmdir)\b.*(-Recurse|-r\b|/s\b)", "deletes folders and everything in them"),
-    (r"(iwr|Invoke-WebRequest|irm|Invoke-RestMethod|curl|wget)\b[^|]*\|\s*(iex|Invoke-Expression|powershell|cmd|sh|bash)\b", "runs a script straight from the internet"),
-    (r"\bSet-ExecutionPolicy\b|\bsetx\b.*\s/m\b|\[Environment\]::SetEnvironmentVariable\([^)]*Machine", "changes system-wide settings"),
+    (
+        r"(iwr|Invoke-WebRequest|irm|Invoke-RestMethod|curl|wget)\b[^|]*\|\s*(iex|Invoke-Expression|powershell|cmd|sh|bash)\b",
+        "runs a script straight from the internet",
+    ),
+    (
+        r"\bSet-ExecutionPolicy\b|\bsetx\b.*\s/m\b|\[Environment\]::SetEnvironmentVariable\([^)]*Machine",
+        "changes system-wide settings",
+    ),
     (r"\b(bcdedit|Enable-WindowsOptionalFeature|Disable-WindowsOptionalFeature|dism)\b", "changes Windows features"),
     (r"\bgit\s+(push\s+.*--force|reset\s+--hard|clean\s+-[a-z]*f)", "rewrites or discards git history / files"),
 ]
 _MEDIUM = [
     (r"\b(pip|pip3|py\s+-m\s+pip|python\s+-m\s+pip)\s+(install|uninstall)\b", "installs Python packages"),
     (r"\b(npm|pnpm|yarn)\s+(install|i|add|remove|ci|update)\b", "installs Node packages"),
-    (r"\b(flutter|dart)\s+(pub\s+(get|upgrade|add|remove)|create|build|clean|run|test)\b", "runs Flutter / Dart tooling"),
+    (
+        r"\b(flutter|dart)\s+(pub\s+(get|upgrade|add|remove)|create|build|clean|run|test)\b",
+        "runs Flutter / Dart tooling",
+    ),
     (r"\b(python|py|node|dotnet|java|gradlew?|mvn|cargo|go)\b\s+\S", "runs a program or script"),
-    (r"\b(New-Item|mkdir|md|Copy-Item|copy|xcopy|robocopy|Move-Item|move|ren|Rename-Item|Set-Content|Add-Content|Out-File|Compress-Archive|Expand-Archive)\b|>>?\s*\S", "creates or changes files"),
+    (
+        r"\b(New-Item|mkdir|md|Copy-Item|copy|xcopy|robocopy|Move-Item|move|ren|Rename-Item|Set-Content|Add-Content|Out-File|Compress-Archive|Expand-Archive)\b|>>?\s*\S",
+        "creates or changes files",
+    ),
     (r"\b(Remove-Item|rm|del|erase)\b", "deletes files"),
     (r"\bgit\s+(commit|pull|push|checkout|switch|merge|rebase|stash|add|init|clone)\b", "changes a git repository"),
     (r"\b(Start-Process|start)\b", "starts a program"),
@@ -63,7 +97,8 @@ _LOW = re.compile(
     r"tasklist|netstat|ping|tracert|nslookup|wmic|tree|findstr|sort|set|path|\$PSVersionTable|\$env:\w+|"
     r"git\s+(status|log|diff|branch|remote|show|config\s+--get)|flutter\s+(doctor|devices|--version)|dart\s+--version|"
     r"(pip|pip3)\s+(list|show|freeze)|npm\s+(ls|list|view|-v)|node\s+-v|python\s+-V|winget\s+(list|search|show)|sc\s+query|net\s+start\s*$)\b)",
-    re.I)
+    re.I,
+)
 
 
 @dataclass
@@ -88,13 +123,33 @@ def _parts(command: str) -> list:
 
 def analyze(command: str) -> Risk:
     text = command or ""
-    if _FORBIDDEN.search(text) or re.search(r"Set-MpPreference|DisableRealtimeMonitoring|Add-MpPreference|netsh\s+advfirewall\s+set\s+\S+\s+state\s+off|"
-                                            r"Uninstall-WindowsFeature\s+Windows-Defender|sc\s+(stop|config)\s+windefend", text, re.I):
+    if _FORBIDDEN.search(text) or re.search(
+        r"Set-MpPreference|DisableRealtimeMonitoring|Add-MpPreference|netsh\s+advfirewall\s+set\s+\S+\s+state\s+off|"
+        r"Uninstall-WindowsFeature\s+Windows-Defender|sc\s+(stop|config)\s+windefend",
+        text,
+        re.I,
+    ):
         return Risk("blocked", ["would weaken the PC's security, touch saved credentials, or hide what NeuroDesk does"])
     for level, rules in (("critical", _CRITICAL), ("high", _HIGH)):
         reasons = [why for rx, why in rules if re.search(rx, text, re.I)]
         if reasons:
-            return Risk(level, reasons, needs_admin=level == "critical" or any(w in " ".join(reasons) for w in ("service", "registry", "network", "accounts", "permissions", "Windows features", "system-wide")))
+            return Risk(
+                level,
+                reasons,
+                needs_admin=level == "critical"
+                or any(
+                    w in " ".join(reasons)
+                    for w in (
+                        "service",
+                        "registry",
+                        "network",
+                        "accounts",
+                        "permissions",
+                        "Windows features",
+                        "system-wide",
+                    )
+                ),
+            )
     parts = _parts(text)
     if parts and all(_LOW.match(p) for p in parts) and not re.search(r"(?<![-=])>", text):  # a redirect writes a file
         return Risk("low", ["reads information only"])

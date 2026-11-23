@@ -1,4 +1,5 @@
 """Profile picture: upload (JPEG/PNG only, size-limited), a reference on the user, replace, remove."""
+
 import os
 
 from app.api import avatar

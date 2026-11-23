@@ -13,6 +13,7 @@ is:
   "payload": { ... type-specific fields ... }
 }
 """
+
 import uuid
 from datetime import datetime
 from typing import Optional
@@ -67,8 +68,13 @@ _EVENT_NAMES = {
     "clarification": "task.awaiting_input",
     "heartbeat": "connection.status",
 }
-_TASK_END = {"completed": "task.completed", "failed": "task.failed", "cancelled": "task.cancelled",
-             "denied": "task.cancelled", "interrupted": "task.failed"}
+_TASK_END = {
+    "completed": "task.completed",
+    "failed": "task.failed",
+    "cancelled": "task.cancelled",
+    "denied": "task.cancelled",
+    "interrupted": "task.failed",
+}
 
 
 def event_name(msg_type: str, payload: dict) -> str:

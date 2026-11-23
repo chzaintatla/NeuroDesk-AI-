@@ -6,6 +6,7 @@ from the registry's own parameter descriptions. OpenAI function names cannot con
 or unsafe request) - they are how the model asks or declines. Arguments are validated here against the schema before
 registry.build() validates the values again; nothing the model returns is ever run as code.
 """
+
 import re
 from typing import Dict, List, Optional, Tuple
 
@@ -41,24 +42,60 @@ def _prop(desc: str) -> dict:
 def _function(t: "registry.Tool") -> dict:
     props = {k: _prop(v) for k, v in t.params.items() if v}
     props.update({k: {"type": "string"} for k in t.params if k not in props})
-    return {"type": "function", "function": {
-        "name": to_function_name(t.name),
-        "description": f"{t.description} (risk: {t.risk})"[:900],
-        "parameters": {"type": "object", "properties": props, "required": t.required(), "additionalProperties": False}}}
+    return {
+        "type": "function",
+        "function": {
+            "name": to_function_name(t.name),
+            "description": f"{t.description} (risk: {t.risk})"[:900],
+            "parameters": {
+                "type": "object",
+                "properties": props,
+                "required": t.required(),
+                "additionalProperties": False,
+            },
+        },
+    }
 
 
 def meta_functions() -> List[dict]:
     return [
-        {"type": "function", "function": {
-            "name": "ask_user", "description": "Ask ONE short clarifying question when the request is ambiguous and no interpretation is clearly most likely.",
-            "parameters": {"type": "object", "properties": {"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}},
-                           "required": ["question"], "additionalProperties": False}}},
-        {"type": "function", "function": {
-            "name": "cannot_do", "description": "Decline: the request is impossible with the available tools (kind=unsupported) or is to harm/spy on others' systems "
-            "or switch off this PC's protections (kind=unsafe).",
-            "parameters": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["unsupported", "unsafe"]}, "reason": {"type": "string"},
-                                                            "alternative_tool": {"type": "string", "description": "a registry tool name that offers a real alternative, or empty"}},
-                           "required": ["kind", "reason"], "additionalProperties": False}}},
+        {
+            "type": "function",
+            "function": {
+                "name": "ask_user",
+                "description": "Ask ONE short clarifying question when the request is ambiguous and no interpretation is clearly most likely.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "question": {"type": "string"},
+                        "options": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["question"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "cannot_do",
+                "description": "Decline: the request is impossible with the available tools (kind=unsupported) or is to harm/spy on others' systems "
+                "or switch off this PC's protections (kind=unsafe).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["unsupported", "unsafe"]},
+                        "reason": {"type": "string"},
+                        "alternative_tool": {
+                            "type": "string",
+                            "description": "a registry tool name that offers a real alternative, or empty",
+                        },
+                    },
+                    "required": ["kind", "reason"],
+                    "additionalProperties": False,
+                },
+            },
+        },
     ]
 
 

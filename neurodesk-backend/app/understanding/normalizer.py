@@ -5,36 +5,183 @@ keeps the original message. It never turns a vague phrase into a risky command s
 guess ("died my pc") is flagged `needs_confirmation`, and a correction is never an authorisation to run anything.
 Paths, addresses, quoted text and anything with digits or symbols are left alone.
 """
+
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher, get_close_matches
 from typing import Iterable, List, Optional
 
 # Command words (verbs) and the apps / sites people ask for by name.
-VERBS = ("open", "launch", "start", "close", "quit", "exit", "run", "install", "uninstall", "delete", "remove", "move", "copy",
-         "rename", "search", "find", "show", "list", "send", "download", "restart", "reboot", "shutdown", "lock", "sleep",
-         "minimize", "maximize", "screenshot", "zip", "extract", "play", "pause", "mute", "stop", "cancel", "browse", "visit")
-APPS = ("chrome", "edge", "firefox", "brave", "vscode", "notepad", "word", "excel", "powerpoint", "outlook", "spotify", "discord",
-        "slack", "teams", "zoom", "telegram", "whatsapp", "steam", "calculator", "explorer", "terminal", "powershell",
-        "gmail", "youtube", "google", "github", "facebook", "twitter", "linkedin", "netflix", "claude")
-_LAUNCH_VERBS = {"open", "launch", "start", "close", "quit", "exit", "run", "minimize", "maximize", "uninstall", "install", "visit", "browse"}
+VERBS = (
+    "open",
+    "launch",
+    "start",
+    "close",
+    "quit",
+    "exit",
+    "run",
+    "install",
+    "uninstall",
+    "delete",
+    "remove",
+    "move",
+    "copy",
+    "rename",
+    "search",
+    "find",
+    "show",
+    "list",
+    "send",
+    "download",
+    "restart",
+    "reboot",
+    "shutdown",
+    "lock",
+    "sleep",
+    "minimize",
+    "maximize",
+    "screenshot",
+    "zip",
+    "extract",
+    "play",
+    "pause",
+    "mute",
+    "stop",
+    "cancel",
+    "browse",
+    "visit",
+)
+APPS = (
+    "chrome",
+    "edge",
+    "firefox",
+    "brave",
+    "vscode",
+    "notepad",
+    "word",
+    "excel",
+    "powerpoint",
+    "outlook",
+    "spotify",
+    "discord",
+    "slack",
+    "teams",
+    "zoom",
+    "telegram",
+    "whatsapp",
+    "steam",
+    "calculator",
+    "explorer",
+    "terminal",
+    "powershell",
+    "gmail",
+    "youtube",
+    "google",
+    "github",
+    "facebook",
+    "twitter",
+    "linkedin",
+    "netflix",
+    "claude",
+)
+_LAUNCH_VERBS = {
+    "open",
+    "launch",
+    "start",
+    "close",
+    "quit",
+    "exit",
+    "run",
+    "minimize",
+    "maximize",
+    "uninstall",
+    "install",
+    "visit",
+    "browse",
+}
 
 # Misspellings people really make, and what they stand for.
 TYPOS = {
-    "opne": "open", "opn": "open", "oepn": "open", "lauch": "launch", "luanch": "launch", "lanch": "launch",
-    "strat": "start", "satrt": "start", "clse": "close", "closee": "close", "colse": "close", "claose": "close",
-    "chorme": "chrome", "chrom": "chrome", "crome": "chrome", "chrmoe": "chrome", "chrme": "chrome", "chome": "chrome", "choem": "chrome",
-    "firfox": "firefox", "firefx": "firefox", "frefox": "firefox", "vscod": "vscode", "vscoode": "vscode", "notpad": "notepad",
-    "shtudown": "shutdown", "shutdwon": "shutdown", "shutdow": "shutdown", "shtdown": "shutdown",
-    "restrat": "restart", "resatrt": "restart", "restat": "restart", "rebbot": "reboot",
-    "scrnshot": "screenshot", "screnshot": "screenshot", "screeshot": "screenshot", "screenshoot": "screenshot",
-    "downlaod": "download", "dwnload": "download", "donwload": "download", "fodler": "folder", "foldr": "folder", "flie": "file", "fiel": "file",
-    "serach": "search", "seach": "search", "sreach": "search", "searh": "search", "gogle": "google", "googel": "google", "gmial": "gmail",
-    "gmali": "gmail", "yotube": "youtube", "youtub": "youtube", "youtbe": "youtube", "instal": "install", "isntall": "install",
-    "delte": "delete", "deleet": "delete", "dleete": "delete", "mvoe": "move", "cpoy": "copy", "renmae": "rename", "minmize": "minimize",
-    "maximise": "maximize", "minimise": "minimize", "wnidow": "window", "windwo": "window", "browsr": "browser", "brwoser": "browser",
-    "pls": "please", "plz": "please", "plss": "please", "ur": "your", "cmputer": "computer", "compter": "computer",
-    "computr": "computer", "laptpo": "laptop", "tabb": "tab", "taab": "tab",
+    "opne": "open",
+    "opn": "open",
+    "oepn": "open",
+    "lauch": "launch",
+    "luanch": "launch",
+    "lanch": "launch",
+    "strat": "start",
+    "satrt": "start",
+    "clse": "close",
+    "closee": "close",
+    "colse": "close",
+    "claose": "close",
+    "chorme": "chrome",
+    "chrom": "chrome",
+    "crome": "chrome",
+    "chrmoe": "chrome",
+    "chrme": "chrome",
+    "chome": "chrome",
+    "choem": "chrome",
+    "firfox": "firefox",
+    "firefx": "firefox",
+    "frefox": "firefox",
+    "vscod": "vscode",
+    "vscoode": "vscode",
+    "notpad": "notepad",
+    "shtudown": "shutdown",
+    "shutdwon": "shutdown",
+    "shutdow": "shutdown",
+    "shtdown": "shutdown",
+    "restrat": "restart",
+    "resatrt": "restart",
+    "restat": "restart",
+    "rebbot": "reboot",
+    "scrnshot": "screenshot",
+    "screnshot": "screenshot",
+    "screeshot": "screenshot",
+    "screenshoot": "screenshot",
+    "downlaod": "download",
+    "dwnload": "download",
+    "donwload": "download",
+    "fodler": "folder",
+    "foldr": "folder",
+    "flie": "file",
+    "fiel": "file",
+    "serach": "search",
+    "seach": "search",
+    "sreach": "search",
+    "searh": "search",
+    "gogle": "google",
+    "googel": "google",
+    "gmial": "gmail",
+    "gmali": "gmail",
+    "yotube": "youtube",
+    "youtub": "youtube",
+    "youtbe": "youtube",
+    "instal": "install",
+    "isntall": "install",
+    "delte": "delete",
+    "deleet": "delete",
+    "dleete": "delete",
+    "mvoe": "move",
+    "cpoy": "copy",
+    "renmae": "rename",
+    "minmize": "minimize",
+    "maximise": "maximize",
+    "minimise": "minimize",
+    "wnidow": "window",
+    "windwo": "window",
+    "browsr": "browser",
+    "brwoser": "browser",
+    "pls": "please",
+    "plz": "please",
+    "plss": "please",
+    "ur": "your",
+    "cmputer": "computer",
+    "compter": "computer",
+    "computr": "computer",
+    "laptpo": "laptop",
+    "tabb": "tab",
+    "taab": "tab",
 }
 
 # Speech-to-text slips and spoken forms.
@@ -54,11 +201,17 @@ VOICE = [
 
 # Slang that is only a guess at an intent: the correction must be confirmed, never assumed.
 GUESSES = [
-    (re.compile(r"\b(?:die|died|dies|dead|kill|killed)\b(?:\s+(?:my|the|this))?\s+(?:pc|computer|laptop|machine)\b", re.I), "shut down my PC"),
+    (
+        re.compile(
+            r"\b(?:die|died|dies|dead|kill|killed)\b(?:\s+(?:my|the|this))?\s+(?:pc|computer|laptop|machine)\b", re.I
+        ),
+        "shut down my PC",
+    ),
 ]
 
 # Ordinary words that must never be "corrected" into a command word.
-COMMON = set("""
+COMMON = set(
+    """
 a about after all also an and any are as at back be been before but by can could do does done down for from get give go going good
 had has have he her here him his how i if in into is it its just know like look make me more most my new no not now of off on one only
 or other our out over please really see she so some than that the their them then there these they this to too under up us use very
@@ -71,16 +224,34 @@ number office part past path pick plan point post power print quick read ready r
 save say screen send set share side sign site size sort space speed state step store
 sure system take talk team tell test thing think today tool top try turn type update user video view voice wait wake watch
 week while window work world write year yesterday tomorrow morning night
-""".split())
+""".split()
+)
 
-_POLITE_LEAD = {"please", "pls", "plz", "can", "could", "would", "will", "you", "hey", "hi", "ok", "okay", "kindly", "just", "now", "neurodesk"}
+_POLITE_LEAD = {
+    "please",
+    "pls",
+    "plz",
+    "can",
+    "could",
+    "would",
+    "will",
+    "you",
+    "hey",
+    "hi",
+    "ok",
+    "okay",
+    "kindly",
+    "just",
+    "now",
+    "neurodesk",
+}
 _PROTECTED = re.compile(r"[\\/:@.\d_#=&?%]|^https?|^www")
 _QUOTED = re.compile(r"(\"[^\"]*\"|'[^']*')")
 
 
 @dataclass
 class Change:
-    kind: str       # typo | fuzzy | voice | repeat | guess
+    kind: str  # typo | fuzzy | voice | repeat | guess
     src: str
     dst: str
     confidence: float
@@ -130,13 +301,17 @@ def _fix_tokens(text: str, extra: set) -> tuple:
         if i % 2 == 1:  # quoted text is the user's own words
             continue
         tokens = re.split(r"(\s+)", part)
-        prev_word, word_index, lead = "", -1, 0   # `lead`: leading politeness words, so "please opne chrome" still has its verb in slot 1
+        prev_word, word_index, lead = (
+            "",
+            -1,
+            0,
+        )  # `lead`: leading politeness words, so "please opne chrome" still has its verb in slot 1
         for j, tok in enumerate(tokens):
             if not tok.strip():
                 continue
             word_index += 1
             core = tok.strip(".,!?;:")
-            tail = tok[len(core):] if tok.startswith(core) else ""
+            tail = tok[len(core) :] if tok.startswith(core) else ""
             if not core or _PROTECTED.search(core):
                 prev_word = core.lower()
                 continue
@@ -195,4 +370,11 @@ def normalize(text: str, known_names: Iterable[str] = ()) -> Normalized:
             break
 
     conf = min([c.confidence for c in changes], default=1.0)
-    return Normalized(original=original, text=cleaned, changes=changes, confidence=conf, needs_confirmation=needs, confirm_phrase=phrase)
+    return Normalized(
+        original=original,
+        text=cleaned,
+        changes=changes,
+        confidence=conf,
+        needs_confirmation=needs,
+        confirm_phrase=phrase,
+    )

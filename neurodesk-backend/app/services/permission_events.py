@@ -15,6 +15,7 @@ to the sockets of the PC the user already authenticated for.
   permission.invalidated       the task changed after it was shown; a new request replaces it
   permission.routing_fallback  the app that started the task was not connected
 """
+
 from typing import Optional
 
 from app.database.models import PermissionRequest
@@ -45,4 +46,7 @@ async def publish(req: PermissionRequest, event: str, device_id: Optional[int] =
     target = device_id if device_id is not None else req.execution_device_id
     if target is None:
         return
-    await manager.send_to_device(build_message(f"permission.{event}", payload_of(req, **extra), task_id=str(req.task_id or req.command_id)), target)
+    await manager.send_to_device(
+        build_message(f"permission.{event}", payload_of(req, **extra), task_id=str(req.task_id or req.command_id)),
+        target,
+    )

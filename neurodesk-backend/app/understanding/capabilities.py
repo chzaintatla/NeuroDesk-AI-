@@ -2,6 +2,7 @@
 cannot drift from the code. Every record carries a version (a hash of the registry entry); a record whose capability
 left the registry is never trusted, and the DB copy (capability_documents) is refreshed from here.
 """
+
 import hashlib
 import json
 from datetime import datetime
@@ -13,12 +14,24 @@ from sqlalchemy.orm import Session
 from app.tools import registry
 
 _DOMAINS = (
-    ("app.", "application_control"), ("window.", "application_control"), ("vscode.", "application_control"), ("claude.", "application_control"),
-    ("browser.", "browser_automation"), ("email.", "communication"),
-    ("file.", "file_management"), ("folder.", "file_management"), ("archive.", "file_management"),
-    ("terminal.", "terminal"), ("project.", "terminal"), ("software.", "terminal"), ("windows_service.", "terminal"),
-    ("system.get_installed", "terminal"), ("system.", "device_management"),
-    ("screenshot.", "screen"), ("clipboard.", "screen"), ("media.", "media"),
+    ("app.", "application_control"),
+    ("window.", "application_control"),
+    ("vscode.", "application_control"),
+    ("claude.", "application_control"),
+    ("browser.", "browser_automation"),
+    ("email.", "communication"),
+    ("file.", "file_management"),
+    ("folder.", "file_management"),
+    ("archive.", "file_management"),
+    ("terminal.", "terminal"),
+    ("project.", "terminal"),
+    ("software.", "terminal"),
+    ("windows_service.", "terminal"),
+    ("system.get_installed", "terminal"),
+    ("system.", "device_management"),
+    ("screenshot.", "screen"),
+    ("clipboard.", "screen"),
+    ("media.", "media"),
 )
 
 _ENVIRONMENT = {"browser_automation": "browser_extension", "communication": "browser_extension"}
@@ -26,7 +39,8 @@ _ENVIRONMENT = {"browser_automation": "browser_extension", "communication": "bro
 # What cannot be promised, per tool or per domain. Honest limits are retrieved too, so an answer never overreaches.
 _LIMITS = {
     "file.delete": ["Moves to the Recycle Bin; never deletes drive roots or Windows / Program Files folders."],
-    "file.move": ["Never overwrites an existing file."], "file.copy": ["Never overwrites an existing file."],
+    "file.move": ["Never overwrites an existing file."],
+    "file.copy": ["Never overwrites an existing file."],
     "file.search": ["Searches names only, never file contents."],
     "system.shutdown": ["Needs an online PC; the PC cannot be switched on again by NeuroDesk (no Wake-on-LAN)."],
     "system.restart": ["Unsaved work in open apps can be lost."],
@@ -97,15 +111,33 @@ def _record(tool: registry.Tool) -> CapabilityRecord:
         pre.append("The user approves the exact action first")
     elif tool.risk == "sensitive":
         pre.append("Allowed by the user's permission settings for this kind of action")
-    availability = ["Windows PC with the agent connected"] + (["Browser extension connected"] if env == "browser_extension" else [])
-    digest = hashlib.sha1(json.dumps([tool.name, tool.description, sorted(tool.params.items()), tool.risk]).encode()).hexdigest()[:10]
-    keywords = sorted(set(tool.name.replace(".", " ").replace("_", " ").split()) | {w.lower() for e in tool.examples for w in e.split()})
+    availability = ["Windows PC with the agent connected"] + (
+        ["Browser extension connected"] if env == "browser_extension" else []
+    )
+    digest = hashlib.sha1(
+        json.dumps([tool.name, tool.description, sorted(tool.params.items()), tool.risk]).encode(),
+        usedforsecurity=False,
+    ).hexdigest()[:10]
+    keywords = sorted(
+        set(tool.name.replace(".", " ").replace("_", " ").split())
+        | {w.lower() for e in tool.examples for w in e.split()}
+    )
     return CapabilityRecord(
-        capability_id=tool.name, name=tool.name.replace(".", " ").replace("_", " "), description=tool.description,
-        operation=tool.name.split(".", 1)[-1], domain=domain, required_inputs=tool.required(), input_schema=schema,
-        preconditions=pre, required_permissions=tool.risk, execution_environment=env, availability_requirements=availability,
-        known_limitations=_LIMITS.get(tool.name, []) + _DOMAIN_LIMITS.get(domain, []), verification_method=_VERIFY.get(domain, ""),
-        doc_version=digest, keywords=keywords,
+        capability_id=tool.name,
+        name=tool.name.replace(".", " ").replace("_", " "),
+        description=tool.description,
+        operation=tool.name.split(".", 1)[-1],
+        domain=domain,
+        required_inputs=tool.required(),
+        input_schema=schema,
+        preconditions=pre,
+        required_permissions=tool.risk,
+        execution_environment=env,
+        availability_requirements=availability,
+        known_limitations=_LIMITS.get(tool.name, []) + _DOMAIN_LIMITS.get(domain, []),
+        verification_method=_VERIFY.get(domain, ""),
+        doc_version=digest,
+        keywords=keywords,
     )
 
 
@@ -119,7 +151,9 @@ def get_record(capability_id: str) -> Optional[CapabilityRecord]:
 
 
 def registry_version() -> str:
-    return hashlib.sha1("".join(sorted(r.doc_version for r in all_records())).encode()).hexdigest()[:10]
+    return hashlib.sha1(
+        "".join(sorted(r.doc_version for r in all_records())).encode(), usedforsecurity=False
+    ).hexdigest()[:10]
 
 
 def exists(capability_id: str) -> bool:
@@ -145,8 +179,17 @@ def sync_to_db(db: Session) -> dict:
     for cid, rec in records.items():
         row = rows.get(cid)
         if row is None:
-            db.add(CapabilityDocument(capability_id=cid, title=rec.name, content=rec.text(), meta=rec.model_dump_json(),
-                                      version=rec.doc_version, is_active=True, updated_at=now))
+            db.add(
+                CapabilityDocument(
+                    capability_id=cid,
+                    title=rec.name,
+                    content=rec.text(),
+                    meta=rec.model_dump_json(),
+                    version=rec.doc_version,
+                    is_active=True,
+                    updated_at=now,
+                )
+            )
             added += 1
         elif row.version != rec.doc_version or not row.is_active:
             row.title, row.content, row.meta = rec.name, rec.text(), rec.model_dump_json()

@@ -6,6 +6,7 @@ user asks for something similar, their own successful plans are shown to the
 model as examples and their failures as things to avoid. Habits are counted
 automatically so frequently-used commands carry more weight.
 """
+
 import json
 import re
 from datetime import datetime
@@ -18,14 +19,34 @@ from app.database.models import Command, CommandHistory, Habit, UserMemory
 SUCCESS_STATUSES = ("completed", "done", "success")
 FAILURE_STATUSES = ("failed", "error")
 
-_HISTORY_SCAN_LIMIT = 200   # recent commands considered when looking for similar ones
+_HISTORY_SCAN_LIMIT = 200  # recent commands considered when looking for similar ones
 _MAX_EXAMPLES = 3
 _MAX_FAILURES = 2
 _MIN_SIMILARITY = 0.3
 
 _STOPWORDS = {
-    "a", "an", "the", "my", "me", "to", "and", "of", "in", "on", "for", "it",
-    "please", "can", "you", "i", "is", "this", "that", "with", "from", "at",
+    "a",
+    "an",
+    "the",
+    "my",
+    "me",
+    "to",
+    "and",
+    "of",
+    "in",
+    "on",
+    "for",
+    "it",
+    "please",
+    "can",
+    "you",
+    "i",
+    "is",
+    "this",
+    "that",
+    "with",
+    "from",
+    "at",
 }
 
 
@@ -69,6 +90,7 @@ def record_outcome(db: Session, command: Command, status: str) -> None:
     if (status or "").lower() not in SUCCESS_STATUSES or not command.command:
         return
     from app.services import selection_service  # imported here: selection_service imports this package's models first
+
     if selection_service.get_pref(db, command.user_id, "learn_habits") == "off":
         return  # the user turned off "Allow AI to learn my habits"
     habit_text = _normalize(command.command)[:255]
@@ -142,4 +164,3 @@ def build_learning_context(db: Session, user_id: int, command_text: str) -> str:
         lines.extend(failures)
 
     return "\n".join(lines)
-

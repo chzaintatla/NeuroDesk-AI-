@@ -1,5 +1,6 @@
 """Starting a form from the apps: a chat shows which browser it uses (forms need one), and a form can be started
 from a chat message such as the phone sends."""
+
 from app.database.models import Conversation
 
 
@@ -22,15 +23,21 @@ def test_a_chat_with_a_browser_names_it(client, auth, db):
     conv.browser_install_id, conv.browser_label = "inst-1", "Chrome · Work (me@company.com)"
     db.commit()
     assert client.get(f"/conversations/{cid}", headers=auth).json()["browser_label"] == "Chrome · Work (me@company.com)"
-    conv.browser_install_id = None          # the browser was disconnected: the label alone does not count
+    conv.browser_install_id = None  # the browser was disconnected: the label alone does not count
     db.commit()
     assert client.get(f"/conversations/{cid}", headers=auth).json()["browser_label"] is None
 
 
 def test_the_message_the_phone_sends_starts_a_form_or_explains_what_is_missing(client, auth, device, db):
     cid = _conv(client, auth)
-    r = client.post(f"/conversations/{cid}/messages", headers=auth,
-                    json={"content": "Fill this form https://forms.example.com/apply\nName: Zain Ahmed\nEmail: zain@example.com", "device_id": device.id})
+    r = client.post(
+        f"/conversations/{cid}/messages",
+        headers=auth,
+        json={
+            "content": "Fill this form https://forms.example.com/apply\nName: Zain Ahmed\nEmail: zain@example.com",
+            "device_id": device.id,
+        },
+    )
     assert r.status_code == 200
     texts = [m["content"] for m in client.get(f"/conversations/{cid}/messages", headers=auth).json()["messages"]]
     # no browser has been chosen for this chat yet, so the form waits and the browsers on the PC are looked up to ask which one

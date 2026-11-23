@@ -13,6 +13,7 @@ profile". These are recognised by rules and mapped to tested, fixed actions (see
 Anything else returns None and goes to the AI planner as before. The PC's current state (what was
 opened last) resolves "this", "that" and "same".
 """
+
 import re
 from typing import Optional
 
@@ -24,19 +25,73 @@ _EXT_WORD = re.compile(r"\b(extensions?|plugins?|add-?ons?)\b", re.I)
 _INSTALL = re.compile(r"\b(install|add|get|download|set\s*up|enable)\b", re.I)
 _REMOVE = re.compile(r"\b(uninstall|remove|delete|disable)\b", re.I)
 _LIST_EXT = re.compile(r"\b(list|show|what|which)\b.*\b(extensions|plugins)\b", re.I)
-_PURPOSE = re.compile(r"\s+(?:to|so\s+(?:that\s+)?i\s+can|for|and)\s+(?:run|use|work|start|launch|preview|serve|test|it|work\s+with)\b.*$", re.I)
+_PURPOSE = re.compile(
+    r"\s+(?:to|so\s+(?:that\s+)?i\s+can|for|and)\s+(?:run|use|work|start|launch|preview|serve|test|it|work\s+with)\b.*$",
+    re.I,
+)
 _FILLER = {
-    "install", "add", "get", "download", "setup", "set", "up", "enable", "uninstall", "remove", "delete", "disable",
-    "please", "pls", "can", "you", "the", "a", "an", "extension", "extensions", "plugin", "plugins", "addon", "addons",
-    "add-on", "add-ons", "in", "into", "on", "for", "to", "my", "vscode", "and", "it", "also", "existing", "open",
-    "opened", "current", "editor", "now", "this", "that", "from", "of",
+    "install",
+    "add",
+    "get",
+    "download",
+    "setup",
+    "set",
+    "up",
+    "enable",
+    "uninstall",
+    "remove",
+    "delete",
+    "disable",
+    "please",
+    "pls",
+    "can",
+    "you",
+    "the",
+    "a",
+    "an",
+    "extension",
+    "extensions",
+    "plugin",
+    "plugins",
+    "addon",
+    "addons",
+    "add-on",
+    "add-ons",
+    "in",
+    "into",
+    "on",
+    "for",
+    "to",
+    "my",
+    "vscode",
+    "and",
+    "it",
+    "also",
+    "existing",
+    "open",
+    "opened",
+    "current",
+    "editor",
+    "now",
+    "this",
+    "that",
+    "from",
+    "of",
 }
 _OPEN_IN_CODE = re.compile(r"^\s*(?:please\s+)?open\s+(?:up\s+)?(.+?)\s+(?:in|with|on|using)\s+vscode\s*$", re.I)
 _OPEN_CODE_AT = re.compile(r"^\s*(?:please\s+)?open\s+vscode\s+(?:in|at|with|on)\s+(.+?)\s*$", re.I)
-_OPEN_PROJECT = re.compile(r"^\s*(?:please\s+)?open\s+(?:up\s+)?(?:my\s+|the\s+)?(.+?)\s+(project|folder|workspace|repo|repository|directory)\s*$", re.I)
-_OPEN_FILE = re.compile(r"^\s*(?:please\s+)?open\s+(?:up\s+)?(?:the\s+|my\s+)?(?:file\s+)?([\w.\-()]+\.\w{1,8})\s*$", re.I)
+_OPEN_PROJECT = re.compile(
+    r"^\s*(?:please\s+)?open\s+(?:up\s+)?(?:my\s+|the\s+)?(.+?)\s+(project|folder|workspace|repo|repository|directory)\s*$",
+    re.I,
+)
+_OPEN_FILE = re.compile(
+    r"^\s*(?:please\s+)?open\s+(?:up\s+)?(?:the\s+|my\s+)?(?:file\s+)?([\w.\-()]+\.\w{1,8})\s*$", re.I
+)
 _OPEN_VERB = re.compile(r"\b(open|launch|go\s+to|goto|visit|browse|load|play|watch|search|show)\b", re.I)
-_SYSINFO = re.compile(r"\b(system|pc|computer|device|laptop)\s+(info|information|details|specs?|specifications)\b|\bspecs\b|\bhow\s+much\s+(ram|memory)\b|\bwhat\s+(cpu|processor)\b", re.I)
+_SYSINFO = re.compile(
+    r"\b(system|pc|computer|device|laptop)\s+(info|information|details|specs?|specifications)\b|\bspecs\b|\bhow\s+much\s+(ram|memory)\b|\bwhat\s+(cpu|processor)\b",
+    re.I,
+)
 _VSCODE_NAMES = {"visual studio code", "vscode", "vs code", "code", "code.exe"}
 _TARGET_WORDS = re.compile(r"\b(my|the|project|folder|workspace|repo|repository|directory)\b", re.I)
 
@@ -64,25 +119,68 @@ def _build(action: str, params: dict):
 
 
 _CLAUDE = re.compile(r"\bclaude(?:\s+(?:code|app|ai|desktop))?\b", re.I)
-_OPEN_CLAUDE = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+claude(?:\s+(?:code|app|ai|desktop))?\s*$", re.I)
-_IN_CLAUDE = re.compile(r"^\s*(?:please\s+)?(?:select\s+.+?\s+and\s+)?open\s+(?:up\s+)?(?:it\s+)?(.*?)\s*(?:in|with|on|using)\s+claude(?:\s+(?:code|app|ai|desktop))?\s*$", re.I)
-_CLAUDE_IN = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+claude(?:\s+(?:code|app|ai))?\s+(?:in|at|on|for|with)\s+(.+?)\s*$", re.I)
+_OPEN_CLAUDE = re.compile(
+    r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+claude(?:\s+(?:code|app|ai|desktop))?\s*$", re.I
+)
+_IN_CLAUDE = re.compile(
+    r"^\s*(?:please\s+)?(?:select\s+.+?\s+and\s+)?open\s+(?:up\s+)?(?:it\s+)?(.*?)\s*(?:in|with|on|using)\s+claude(?:\s+(?:code|app|ai|desktop))?\s*$",
+    re.I,
+)
+_CLAUDE_IN = re.compile(
+    r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+claude(?:\s+(?:code|app|ai))?\s+(?:in|at|on|for|with)\s+(.+?)\s*$",
+    re.I,
+)
 _PROMPT = re.compile(
     r"^\s*(?:please\s+)?(?:(?:ask|tell)\s+claude\s+(?:to\s+)?|(?:give|send)\s+(?:claude\s+)?(?:this\s+|the\s+|a\s+)?prompt\s*(?:to\s+claude)?\s*[:,-]?\s*|prompt\s+claude\s*[:,-]?\s*|in\s+claude\s*[,:]\s*|claude\s*[,:]\s*)(.+)$",
     re.I | re.S,
 )
-_THIS_PLACE = re.compile(r"^(?:this|that|the|same|current|my)?\s*(?:same\s+)?(?:project|folder|workspace|repo|directory)?(?:\s+folder)?$", re.I)
+_THIS_PLACE = re.compile(
+    r"^(?:this|that|the|same|current|my)?\s*(?:same\s+)?(?:project|folder|workspace|repo|directory)?(?:\s+folder)?$",
+    re.I,
+)
 
 
-_SCREENSHOT = re.compile(r"\b(screen\s*shot|screen\s*capture|screengrab|snapshot of (?:my|the) screen|capture (?:my|the) screen)s?\b", re.I)
+_SCREENSHOT = re.compile(
+    r"\b(screen\s*shot|screen\s*capture|screengrab|snapshot of (?:my|the) screen|capture (?:my|the) screen)s?\b", re.I
+)
 _ABS_PATH = re.compile(r"([A-Za-z]:\\[^\"<>|?*\r\n]*)")
-_OPEN_APP = re.compile(r"^\s*(?:please\s+)?(?:open|launch|start|focus|switch\s+to|bring\s+up)\s+(?:the\s+)?(?:app\s+)?(.{2,40}?)(?:\s+app(?:lication)?)?\s*[.!]?\s*$", re.I)
-_NOT_AN_APP = re.compile(r"\b(it|this|that|my|folder|file|files|project|website|site|page|tab|tabs|profile|email|mail|inbox|downloads?|documents?|desktop|pictures|videos|music|link|url|settings\s+for|new\s+chat)\b", re.I)
+_OPEN_APP = re.compile(
+    r"^\s*(?:please\s+)?(?:open|launch|start|focus|switch\s+to|bring\s+up)\s+(?:the\s+)?(?:app\s+)?(.{2,40}?)(?:\s+app(?:lication)?)?\s*[.!]?\s*$",
+    re.I,
+)
+_NOT_AN_APP = re.compile(
+    r"\b(it|this|that|my|folder|file|files|project|website|site|page|tab|tabs|profile|email|mail|inbox|downloads?|documents?|desktop|pictures|videos|music|link|url|settings\s+for|new\s+chat)\b",
+    re.I,
+)
 _PROJECT_RULES = [
-    ("test", re.compile(r"^\s*(?:please\s+)?(?:run\s+(?:the\s+|my\s+|all\s+)?tests?|test\s+(?:it|this|the\s+project|my\s+project|the\s+app))\s*[.!]?\s*$", re.I)),
-    ("install", re.compile(r"\binstall\s+(?:the\s+|all\s+|its\s+|my\s+)?(?:project\s+)?(?:dependencies|dependency|packages|deps|requirements|modules|node\s+modules)\b", re.I)),
-    ("build", re.compile(r"^\s*(?:please\s+)?build\s+(?:it|this|the\s+project|my\s+project|the\s+app|my\s+app|the\s+apk)\s*[.!]?\s*$", re.I)),
-    ("run", re.compile(r"^\s*(?:please\s+)?(?:run|start|launch|serve)\s+(?:it|this|the\s+project|my\s+project|the\s+app|my\s+app|the\s+backend|the\s+server|the\s+frontend|the\s+website|the\s+site|the\s+api)\s*(?:again)?\s*[.!]?\s*$", re.I)),
+    (
+        "test",
+        re.compile(
+            r"^\s*(?:please\s+)?(?:run\s+(?:the\s+|my\s+|all\s+)?tests?|test\s+(?:it|this|the\s+project|my\s+project|the\s+app))\s*[.!]?\s*$",
+            re.I,
+        ),
+    ),
+    (
+        "install",
+        re.compile(
+            r"\binstall\s+(?:the\s+|all\s+|its\s+|my\s+)?(?:project\s+)?(?:dependencies|dependency|packages|deps|requirements|modules|node\s+modules)\b",
+            re.I,
+        ),
+    ),
+    (
+        "build",
+        re.compile(
+            r"^\s*(?:please\s+)?build\s+(?:it|this|the\s+project|my\s+project|the\s+app|my\s+app|the\s+apk)\s*[.!]?\s*$",
+            re.I,
+        ),
+    ),
+    (
+        "run",
+        re.compile(
+            r"^\s*(?:please\s+)?(?:run|start|launch|serve)\s+(?:it|this|the\s+project|my\s+project|the\s+app|my\s+app|the\s+backend|the\s+server|the\s+frontend|the\s+website|the\s+site|the\s+api)\s*(?:again)?\s*[.!]?\s*$",
+            re.I,
+        ),
+    ),
 ]
 
 
@@ -113,16 +211,24 @@ def _claude_plan(t: str, state: dict):
 
 _VOLUME_SET = re.compile(
     r"^\s*(?:please\s+)?(?:(?:set|turn|make|put|change)\s+(?:the\s+|my\s+)?(?:pc\s+|system\s+|computer\s+|laptop\s+)?volume\s+(?:to\s+)?"
-    r"|volume\s+(?:to\s+)?)(\d{1,3})\s*%?\s*[.!]?\s*$", re.I)
+    r"|volume\s+(?:to\s+)?)(\d{1,3})\s*%?\s*[.!]?\s*$",
+    re.I,
+)
 _BRIGHTNESS_SET = re.compile(
     r"^\s*(?:please\s+)?(?:(?:set|turn|make|put|change)\s+(?:the\s+|my\s+)?(?:screen\s+|display\s+)?brightness\s+(?:to\s+)?"
-    r"|brightness\s+(?:to\s+)?)(\d{1,3})\s*%?\s*[.!]?\s*$", re.I)
+    r"|brightness\s+(?:to\s+)?)(\d{1,3})\s*%?\s*[.!]?\s*$",
+    re.I,
+)
 _DARK_MODE = re.compile(
     r"^\s*(?:please\s+)?(?:turn|switch)\s+(?:(on|off)\s+(?:the\s+)?dark\s+mode|(?:the\s+)?dark\s+mode\s+(on|off))\s*[.!]?\s*$"
-    r"|^\s*(?:please\s+)?(enable|disable)\s+dark\s+mode\s*[.!]?\s*$", re.I)
+    r"|^\s*(?:please\s+)?(enable|disable)\s+dark\s+mode\s*[.!]?\s*$",
+    re.I,
+)
 _SETTINGS_OPEN = re.compile(
     r"^\s*(?:please\s+)?(?:open|show)\s+(?:the\s+)?(?:windows\s+)?"
-    r"(display|sound|wi-?fi|network|bluetooth|power|notifications|storage|windows\s+update|settings)(?:\s+settings)?\s*[.!]?\s*$", re.I)
+    r"(display|sound|wi-?fi|network|bluetooth|power|notifications|storage|windows\s+update|settings)(?:\s+settings)?\s*[.!]?\s*$",
+    re.I,
+)
 
 
 def _settings_plan(t: str):
@@ -196,8 +302,18 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = ""):
     # ---------------- screenshots, sent back to the chat
     if _SCREENSHOT.search(t):
         m = re.search(r"\bof\s+(?:the\s+)?(.+?)(?:\s+(?:window|app|screen))?\s*[.!?]?$", t, re.I)
-        target = (m.group(1).strip() if m else "")
-        if target.lower() in ("it", "this", "that", "current state", "the current state", "my screen", "screen", "desktop", "everything"):
+        target = m.group(1).strip() if m else ""
+        if target.lower() in (
+            "it",
+            "this",
+            "that",
+            "current state",
+            "the current state",
+            "my screen",
+            "screen",
+            "desktop",
+            "everything",
+        ):
             target = str(state.get("active_application") or "") if target.lower() in ("it", "this", "that") else ""
         if target and not re.fullmatch(r"[A-Za-z0-9 ._()+&'-]{1,60}", target):
             target = ""
@@ -228,17 +344,28 @@ def direct_plan(text: str, state: Optional[dict] = None, user_email: str = ""):
             url = flows.webmail_url(user_email)
         named = flows._BROWSER_RE.search(t)
         browser = flows._BROWSER_KEY[named.group(1).lower()] if named else None
-        same_profile = flows.profile_reference(t) or bool(re.search(r"\b(this|that|same|current)\s+(browser|window|chrome|edge|firefox|brave)\b", t, re.I))
+        same_profile = flows.profile_reference(t) or bool(
+            re.search(r"\b(this|that|same|current)\s+(browser|window|chrome|edge|firefox|brave)\b", t, re.I)
+        )
         last_browser = state.get("last_browser")
         if same_profile:
             # "this profile" = the one used last on this PC; with a browser named, that browser's last-used profile
             if browser and browser != last_browser:
-                return _build("browser_open_profile", {"browser": browser, "profile": q.LAST_PROFILE, **({"url": url} if url else {})})
+                return _build(
+                    "browser_open_profile",
+                    {"browser": browser, "profile": q.LAST_PROFILE, **({"url": url} if url else {})},
+                )
             if last_browser:
                 profile = state.get("last_browser_profile") or q.LAST_PROFILE
-                return _build("browser_open_profile", {"browser": last_browser, "profile": profile, **({"url": url} if url else {})})
+                return _build(
+                    "browser_open_profile",
+                    {"browser": last_browser, "profile": profile, **({"url": url} if url else {})},
+                )
             if browser or url:
-                return _build("browser_open_profile", {"browser": browser or "chrome", "profile": q.LAST_PROFILE, **({"url": url} if url else {})})
+                return _build(
+                    "browser_open_profile",
+                    {"browser": browser or "chrome", "profile": q.LAST_PROFILE, **({"url": url} if url else {})},
+                )
         if url:
             # The browser and profile are resolved by the Selection Manager: the ones in use, the user's
             # defaults, the only one installed, or the user is asked (see selection_service.resolve_browser).

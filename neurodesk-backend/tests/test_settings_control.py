@@ -2,6 +2,7 @@
 
 These are fixed actions (no AI): a sentence maps to one builder, the value is checked (0-100, on/off, a known page),
 and the script is generated from those checked values only."""
+
 import pytest
 
 from app.api import quick_actions as q
@@ -73,13 +74,26 @@ def test_registry_exposes_settings_tools():
         assert registry.REGISTRY[name].risk == "safe"
 
 
-@pytest.mark.parametrize("page,marker", [("wifi", "netsh wlan show networks"), ("bluetooth", "Get-PnpDevice -Class Bluetooth"), ("display", "Resolution:"),
-                                         ("sound", "Volume:"), ("power", "powercfg"), ("storage", "Win32_LogicalDisk"), ("notifications", "ToastEnabled"),
-                                         ("network", "Get-NetAdapter"), ("windows update", "Win32_QuickFixEngineering")])
+@pytest.mark.parametrize(
+    "page,marker",
+    [
+        ("wifi", "netsh wlan show networks"),
+        ("bluetooth", "Get-PnpDevice -Class Bluetooth"),
+        ("display", "Resolution:"),
+        ("sound", "Volume:"),
+        ("power", "powercfg"),
+        ("storage", "Win32_LogicalDisk"),
+        ("notifications", "ToastEnabled"),
+        ("network", "Get-NetAdapter"),
+        ("windows update", "Win32_QuickFixEngineering"),
+    ],
+)
 def test_each_settings_page_opens_and_reports_its_data(page, marker):
     label, plan = q._open_settings({"page": page})
     script = plan["powershell_command"]
-    assert script.startswith("Start-Process 'ms-settings:") and marker in script  # opens the page AND reads what is on it
+    assert (
+        script.startswith("Start-Process 'ms-settings:") and marker in script
+    )  # opens the page AND reads what is on it
     assert "\n" in script
 
 

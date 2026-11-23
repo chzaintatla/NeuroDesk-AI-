@@ -1,11 +1,12 @@
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
-from app.database.models import Habit, User, Command
+from app.database.models import Habit, User
 from app.schemas.master_schemas import HabitCreate, HabitOut
 
 router = APIRouter(prefix="/habits", tags=["Habits"])
+
 
 @router.post("/", response_model=HabitOut)
 def add_habit(habit_in: HabitCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -17,20 +18,17 @@ def add_habit(habit_in: HabitCreate, user: User = Depends(get_current_user), db:
         db.refresh(existing)
         return existing
 
-    habit = Habit(
-        user_id=user.id,
-        habit=habit_in.habit,
-        frequency=habit_in.frequency or 1,
-        last_used=datetime.utcnow()
-    )
+    habit = Habit(user_id=user.id, habit=habit_in.habit, frequency=habit_in.frequency or 1, last_used=datetime.utcnow())
     db.add(habit)
     db.commit()
     db.refresh(habit)
     return habit
 
+
 @router.get("/", response_model=list[HabitOut])
 def list_habits(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return db.query(Habit).filter(Habit.user_id == user.id).order_by(Habit.frequency.desc()).all()
+
 
 @router.get("/summary")
 def habit_summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):

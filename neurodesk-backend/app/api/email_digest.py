@@ -5,6 +5,7 @@ Every route needs a signed-in user and only ever touches that user's own account
 {"detail": {"code": "...", "message": "..."}} with a stable code (EMAIL_ACCOUNT_NOT_CONNECTED, INVALID_DATE_RANGE, ...).
 The work itself lives in app/services/email_digest.py, shared with the chat and the scheduler.
 """
+
 import asyncio
 import json
 import logging
@@ -23,8 +24,16 @@ from app.services import conversation_service, email_digest as dg, gmail_service
 log = logging.getLogger("neurodesk.email_digest")
 router = APIRouter(prefix="/email", tags=["Email digest"])
 MAX_SCHEDULES = 20
-_STATUS = {"EMAIL_ACCOUNT_NOT_CONNECTED": 404, "EMAIL_ACCOUNT_UNAUTHORIZED": 401, "EMAIL_PROVIDER_UNAVAILABLE": 503, "EMAIL_RATE_LIMITED": 429,
-           "INVALID_DATE_RANGE": 400, "SCHEDULE_CREATION_FAILED": 400, "DESTINATION_CONVERSATION_UNAVAILABLE": 400, "ACCOUNT_REQUIRED": 400}
+_STATUS = {
+    "EMAIL_ACCOUNT_NOT_CONNECTED": 404,
+    "EMAIL_ACCOUNT_UNAUTHORIZED": 401,
+    "EMAIL_PROVIDER_UNAVAILABLE": 503,
+    "EMAIL_RATE_LIMITED": 429,
+    "INVALID_DATE_RANGE": 400,
+    "SCHEDULE_CREATION_FAILED": 400,
+    "DESTINATION_CONVERSATION_UNAVAILABLE": 400,
+    "ACCOUNT_REQUIRED": 400,
+}
 
 
 def _http(exc: dg.DigestError) -> HTTPException:
@@ -36,6 +45,7 @@ def _bad(code: str, message: str, status: int = 400) -> HTTPException:
 
 
 # ---------------------------------------------------------------- accounts
+
 
 @router.get("/accounts")
 def accounts(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -58,12 +68,16 @@ async def account_labels(account_id: int, user: User = Depends(get_current_user)
     if a is None:
         raise _bad("EMAIL_ACCOUNT_NOT_CONNECTED", "Email account not found.", 404)
     try:
-        return {"account_id": a.id, "labels": await asyncio.get_running_loop().run_in_executor(None, gmail_service.list_labels, db, a)}
+        return {
+            "account_id": a.id,
+            "labels": await asyncio.get_running_loop().run_in_executor(None, gmail_service.list_labels, db, a),
+        }
     except gmail_service.GmailError as exc:
         raise _bad(dg._code_of(exc), exc.message, 401 if exc.code == "reconnect" else 502)
 
 
 # ---------------------------------------------------------------- manual summaries
+
 
 class Filters(BaseModel):
     unread: bool = False
@@ -85,7 +99,7 @@ class SummarizeIn(BaseModel):
     tz_offset_minutes: int = Field(0, ge=-840, le=840)
     format: Literal["detailed", "brief"] = "detailed"
     conversation_id: Optional[int] = None  # where to put the summary; omitted: the "Email Summaries" chat
-    wait: bool = False                      # true: answer when finished; false: answer at once, poll the execution
+    wait: bool = False  # true: answer when finished; false: answer at once, poll the execution
 
     @field_validator("strategy")
     @classmethod
@@ -98,9 +112,20 @@ class SummarizeIn(BaseModel):
 def _spec(db: Session, user: User, body: SummarizeIn) -> dict:
     accounts_ = dg.resolve_accounts(db, user.id, body.account_ids or None)
     if not accounts_:
-        raise dg.DigestError("ACCOUNT_REQUIRED", "You have more than one email account connected. Choose which one to summarise.")
-    return {"account_ids": [a.id for a in accounts_], "strategy": body.strategy, "start": body.start, "end": body.end,
-            "filters": body.filters.model_dump(), "tz_name": body.tz_name, "tz_offset": body.tz_offset_minutes, "format": body.format, "name": "Email summary"}
+        raise dg.DigestError(
+            "ACCOUNT_REQUIRED", "You have more than one email account connected. Choose which one to summarise."
+        )
+    return {
+        "account_ids": [a.id for a in accounts_],
+        "strategy": body.strategy,
+        "start": body.start,
+        "end": body.end,
+        "filters": body.filters.model_dump(),
+        "tz_name": body.tz_name,
+        "tz_offset": body.tz_offset_minutes,
+        "format": body.format,
+        "name": "Email summary",
+    }
 
 
 async def _background(execution_id: int, user_id: int, conversation_id: int, spec: dict) -> None:
@@ -112,7 +137,9 @@ async def _background(execution_id: int, user_id: int, conversation_id: int, spe
         conv = conversation_service.get_owned(db, user_id, conversation_id) or dg.default_conversation(db, user_id)
         await dg.deliver(db, user_id, conv, ex, outcome)
         if outcome.status != "failed":
-            await dg.emit(db, user_id, "completed", ex, summary_message_id=ex.summary_message_id, total_emails=ex.total_emails)
+            await dg.emit(
+                db, user_id, "completed", ex, summary_message_id=ex.summary_message_id, total_emails=ex.total_emails
+            )
     except Exception:  # noqa: BLE001
         log.exception("background email summary %s failed", execution_id)
     finally:
@@ -124,7 +151,11 @@ async def summarize(body: SummarizeIn, user: User = Depends(get_current_user), d
     """Summarise emails and put the result in a chat. The same pipeline as typing it in the chat."""
     try:
         spec = _spec(db, user, body)
-        conv = conversation_service.get_owned(db, user.id, body.conversation_id) if body.conversation_id else dg.default_conversation(db, user.id)
+        conv = (
+            conversation_service.get_owned(db, user.id, body.conversation_id)
+            if body.conversation_id
+            else dg.default_conversation(db, user.id)
+        )
         if conv is None:
             raise dg.DigestError("DESTINATION_CONVERSATION_UNAVAILABLE", "That chat was not found.")
         ex = dg.create_execution(db, user.id, spec, "mail", conv.id)
@@ -143,6 +174,7 @@ async def summarize(body: SummarizeIn, user: User = Depends(get_current_user), d
 async def preview(body: SummarizeIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """What a summary would read: the emails that match (sender, subject, date, flags), without AI and without saving anything."""
     from fastapi.concurrency import run_in_threadpool
+
     try:
         spec = _spec(db, user, body)
         tz = dg.tz_for(body.tz_name, body.tz_offset_minutes)
@@ -151,15 +183,35 @@ async def preview(body: SummarizeIn, user: User = Depends(get_current_user), db:
     except dg.DigestError as exc:
         raise _http(exc)
     found = await run_in_threadpool(dg.retrieve, db, accs, start, end, spec["filters"])
-    return {"period_label": label, "timezone": dg.tz_label(tz), "complete": found.complete, "failed_messages": found.failed_messages,
-            "errors": {k: {"code": c, "message": m} for k, (c, m) in found.account_errors.items()}, "duplicates_removed": found.duplicates,
-            "total_emails": len(found.messages), "threads": len(dg.build_threads(found.messages)) if found.messages else 0,
-            "emails": [{"id": m["id"], "thread_id": m.get("thread_id"), "account": m["account"], "subject": m.get("subject"), "from": m.get("from"),
-                        "received_local": dg._local(m.get("received_at"), tz), "unread": m.get("unread"), "important": m.get("important"),
-                        "attachments": [a["name"] for a in m.get("attachments") or []], "link": m.get("link")} for m in found.messages[:100]]}
+    return {
+        "period_label": label,
+        "timezone": dg.tz_label(tz),
+        "complete": found.complete,
+        "failed_messages": found.failed_messages,
+        "errors": {k: {"code": c, "message": m} for k, (c, m) in found.account_errors.items()},
+        "duplicates_removed": found.duplicates,
+        "total_emails": len(found.messages),
+        "threads": len(dg.build_threads(found.messages)) if found.messages else 0,
+        "emails": [
+            {
+                "id": m["id"],
+                "thread_id": m.get("thread_id"),
+                "account": m["account"],
+                "subject": m.get("subject"),
+                "from": m.get("from"),
+                "received_local": dg._local(m.get("received_at"), tz),
+                "unread": m.get("unread"),
+                "important": m.get("important"),
+                "attachments": [a["name"] for a in m.get("attachments") or []],
+                "link": m.get("link"),
+            }
+            for m in found.messages[:100]
+        ],
+    }
 
 
 # ---------------------------------------------------------------- schedules
+
 
 class ScheduleIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
@@ -223,20 +275,54 @@ def _sched_out(db: Session, s: EmailDigestSchedule) -> dict:
     iso = lambda d: (d.isoformat() + "Z") if d else None  # noqa: E731
     tz = dg.tz_for(s.tz_name, s.tz_offset_minutes)
     ids = json.loads(s.account_ids or "[]")
-    emails = [a.email for a in db.query(EmailAccount).filter(EmailAccount.id.in_(ids), EmailAccount.user_id == s.user_id)] if ids else []
-    last = (db.query(EmailDigestExecution).filter(EmailDigestExecution.schedule_id == s.id).order_by(EmailDigestExecution.id.desc()).first())
-    return {"id": s.id, "name": s.name, "type": "email_summary", "account_ids": ids, "accounts": emails, "summary_type": s.summary_type,
-            "filters": json.loads(s.filters_json or "{}"), "date_strategy": s.date_strategy, "custom_start": s.custom_start, "custom_end": s.custom_end,
-            "frequency": s.frequency, "run_time": s.run_time, "run_date": s.run_date, "weekdays": json.loads(s.weekdays_json or "[]"),
-            "day_of_month": s.day_of_month, "tz_name": s.tz_name, "tz_offset_minutes": s.tz_offset_minutes, "timezone": dg.tz_label(tz),
-            "destination_mode": s.destination_mode, "destination_conversation_id": s.destination_conversation_id,
-            "summary_format": s.summary_format, "notify": bool(s.notify), "is_enabled": bool(s.is_enabled),
-            "next_run_at": iso(s.next_run_at), "last_run_at": iso(s.last_run_at), "last_status": s.last_status,
-            "last_execution": dg.execution_out(last) if last else None}
+    emails = (
+        [a.email for a in db.query(EmailAccount).filter(EmailAccount.id.in_(ids), EmailAccount.user_id == s.user_id)]
+        if ids
+        else []
+    )
+    last = (
+        db.query(EmailDigestExecution)
+        .filter(EmailDigestExecution.schedule_id == s.id)
+        .order_by(EmailDigestExecution.id.desc())
+        .first()
+    )
+    return {
+        "id": s.id,
+        "name": s.name,
+        "type": "email_summary",
+        "account_ids": ids,
+        "accounts": emails,
+        "summary_type": s.summary_type,
+        "filters": json.loads(s.filters_json or "{}"),
+        "date_strategy": s.date_strategy,
+        "custom_start": s.custom_start,
+        "custom_end": s.custom_end,
+        "frequency": s.frequency,
+        "run_time": s.run_time,
+        "run_date": s.run_date,
+        "weekdays": json.loads(s.weekdays_json or "[]"),
+        "day_of_month": s.day_of_month,
+        "tz_name": s.tz_name,
+        "tz_offset_minutes": s.tz_offset_minutes,
+        "timezone": dg.tz_label(tz),
+        "destination_mode": s.destination_mode,
+        "destination_conversation_id": s.destination_conversation_id,
+        "summary_format": s.summary_format,
+        "notify": bool(s.notify),
+        "is_enabled": bool(s.is_enabled),
+        "next_run_at": iso(s.next_run_at),
+        "last_run_at": iso(s.last_run_at),
+        "last_status": s.last_status,
+        "last_execution": dg.execution_out(last) if last else None,
+    }
 
 
 def _owned(db: Session, user: User, schedule_id: int) -> EmailDigestSchedule:
-    s = db.query(EmailDigestSchedule).filter(EmailDigestSchedule.id == schedule_id, EmailDigestSchedule.user_id == user.id).first()
+    s = (
+        db.query(EmailDigestSchedule)
+        .filter(EmailDigestSchedule.id == schedule_id, EmailDigestSchedule.user_id == user.id)
+        .first()
+    )
     if s is None:
         raise _bad("SCHEDULE_NOT_FOUND", "Schedule not found.", 404)
     return s
@@ -249,16 +335,29 @@ def _validate(db: Session, user: User, s: EmailDigestSchedule, data: dict) -> No
         if not ids:
             mine = db.query(EmailAccount).filter(EmailAccount.user_id == user.id).all()
             if len(mine) != 1:
-                raise dg.DigestError("SCHEDULE_CREATION_FAILED", "Choose which email account(s) this schedule should summarise.")
+                raise dg.DigestError(
+                    "SCHEDULE_CREATION_FAILED", "Choose which email account(s) this schedule should summarise."
+                )
             ids = [mine[0].id]
         dg.resolve_accounts(db, user.id, ids)  # raises if any is not this user's
         s.account_ids = json.dumps(ids)
     if data.get("tz_name"):
         if getattr(dg.tz_for(data["tz_name"], 0), "key", None) != data["tz_name"]:
             raise dg.DigestError("SCHEDULE_CREATION_FAILED", f"Unknown timezone '{data['tz_name']}'.")
-    mapping = {"name": "name", "summary_type": "summary_type", "date_strategy": "date_strategy", "custom_start": "custom_start", "custom_end": "custom_end",
-               "frequency": "frequency", "run_time": "run_time", "run_date": "run_date", "day_of_month": "day_of_month", "tz_name": "tz_name",
-               "tz_offset_minutes": "tz_offset_minutes", "summary_format": "summary_format"}
+    mapping = {
+        "name": "name",
+        "summary_type": "summary_type",
+        "date_strategy": "date_strategy",
+        "custom_start": "custom_start",
+        "custom_end": "custom_end",
+        "frequency": "frequency",
+        "run_time": "run_time",
+        "run_date": "run_date",
+        "day_of_month": "day_of_month",
+        "tz_name": "tz_name",
+        "tz_offset_minutes": "tz_offset_minutes",
+        "summary_format": "summary_format",
+    }
     for k, col in mapping.items():
         if k in data:
             setattr(s, col, data[k])
@@ -272,7 +371,9 @@ def _validate(db: Session, user: User, s: EmailDigestSchedule, data: dict) -> No
     if "is_enabled" in data:
         s.is_enabled = 1 if data["is_enabled"] else 0
     if s.date_strategy == "custom":
-        dg.resolve_period("custom", dg.tz_for(s.tz_name, s.tz_offset_minutes), None, s.custom_start, s.custom_end)  # INVALID_DATE_RANGE
+        dg.resolve_period(
+            "custom", dg.tz_for(s.tz_name, s.tz_offset_minutes), None, s.custom_start, s.custom_end
+        )  # INVALID_DATE_RANGE
     # destination
     mode = data.get("destination_mode", s.destination_mode)
     if mode == "existing":
@@ -296,7 +397,12 @@ def _plan_next(s: EmailDigestSchedule) -> None:
 
 @router.get("/digest-schedules")
 def list_schedules(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.query(EmailDigestSchedule).filter(EmailDigestSchedule.user_id == user.id).order_by(EmailDigestSchedule.id).all()
+    rows = (
+        db.query(EmailDigestSchedule)
+        .filter(EmailDigestSchedule.user_id == user.id)
+        .order_by(EmailDigestSchedule.id)
+        .all()
+    )
     return [_sched_out(db, s) for s in rows]
 
 
@@ -326,7 +432,9 @@ def get_schedule(schedule_id: int, user: User = Depends(get_current_user), db: S
 
 
 @router.patch("/digest-schedules/{schedule_id}")
-def patch_schedule(schedule_id: int, body: SchedulePatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def patch_schedule(
+    schedule_id: int, body: SchedulePatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     s = _owned(db, user, schedule_id)
     data = body.model_dump(exclude_unset=True)
     if "filters" in data and body.filters is not None:
@@ -378,7 +486,9 @@ async def run_now(schedule_id: int, user: User = Depends(get_current_user), db: 
 @router.delete("/digest-schedules/{schedule_id}")
 def delete_schedule(schedule_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     s = _owned(db, user, schedule_id)
-    db.query(EmailDigestExecution).filter(EmailDigestExecution.schedule_id == s.id).update({"schedule_id": None})  # history stays, detached
+    db.query(EmailDigestExecution).filter(EmailDigestExecution.schedule_id == s.id).update(
+        {"schedule_id": None}
+    )  # history stays, detached
     db.delete(s)
     db.commit()
     dg.audit(db, user.id, "email_schedule_deleted", f"schedule {schedule_id}")
@@ -387,18 +497,30 @@ def delete_schedule(schedule_id: int, user: User = Depends(get_current_user), db
 
 # ---------------------------------------------------------------- executions
 
+
 @router.get("/digest-schedules/{schedule_id}/executions")
-def executions(schedule_id: int, limit: int = 30, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def executions(
+    schedule_id: int, limit: int = 30, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     s = _owned(db, user, schedule_id)
-    rows = (db.query(EmailDigestExecution).filter(EmailDigestExecution.schedule_id == s.id, EmailDigestExecution.user_id == user.id)
-            .order_by(EmailDigestExecution.id.desc()).limit(max(1, min(limit, 100))).all())
+    rows = (
+        db.query(EmailDigestExecution)
+        .filter(EmailDigestExecution.schedule_id == s.id, EmailDigestExecution.user_id == user.id)
+        .order_by(EmailDigestExecution.id.desc())
+        .limit(max(1, min(limit, 100)))
+        .all()
+    )
     return [dg.execution_out(e) for e in rows]
 
 
 @router.get("/digest-executions/{execution_id}")
 def get_execution(execution_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The real state of one summary run (progress, counts, error, result): what an app restores after reconnecting."""
-    e = db.query(EmailDigestExecution).filter(EmailDigestExecution.id == execution_id, EmailDigestExecution.user_id == user.id).first()
+    e = (
+        db.query(EmailDigestExecution)
+        .filter(EmailDigestExecution.id == execution_id, EmailDigestExecution.user_id == user.id)
+        .first()
+    )
     if e is None:
         raise _bad("EXECUTION_NOT_FOUND", "Execution not found.", 404)
     return dg.execution_out(e, with_result=True)

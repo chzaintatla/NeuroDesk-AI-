@@ -3,6 +3,7 @@
 Covers: one final decision (also under simultaneous approve/reject), repeats, other users, expiry and
 cancellation, an action that changed after it was shown, and the last check before a task is sent -- including
 the older /commands/{id}/confirm endpoint, which used to run a task without any approval."""
+
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -34,15 +35,20 @@ def _sent(msgs):
 def _ask(client, auth, device, db):
     """A task that needs approval, started from the phone's chat. Returns (command_id, request)."""
     conv = client.post("/conversations", json={}, headers=auth).json()["id"]
-    r = client.post(f"/conversations/{conv}/messages", json={"content": "Take a screenshot", "device_id": device.id},
-                    headers={**auth, "X-ND-Platform": "mobile", "X-ND-Surface": "chat"})
+    r = client.post(
+        f"/conversations/{conv}/messages",
+        json={"content": "Take a screenshot", "device_id": device.id},
+        headers={**auth, "X-ND-Platform": "mobile", "X-ND-Surface": "chat"},
+    )
     cid = r.json()["command"]["id"]
     db.expire_all()
     return cid, db.query(PermissionRequest).filter(PermissionRequest.command_id == cid).one()
 
 
 def _respond(client, auth, req_id, decision, **headers):
-    return client.post(f"/permissions/requests/{req_id}/respond", json={"decision": decision}, headers={**auth, **headers})
+    return client.post(
+        f"/permissions/requests/{req_id}/respond", json={"decision": decision}, headers={**auth, **headers}
+    )
 
 
 def _fresh(db, model, pk):
@@ -56,6 +62,7 @@ def _decisions(db, req_id):
 
 
 # ------------------------------------------------------------------ the normal case
+
 
 def test_approval_is_recorded_bound_to_the_action_and_sent_once(client, auth, token, device, db):
     cid, req = _ask(client, auth, device, db)
@@ -92,6 +99,7 @@ def test_unknown_decision_is_refused(client, auth, device, db):
 
 # ------------------------------------------------------------------ one final decision
 
+
 def test_duplicate_click_is_accepted_but_runs_once(client, auth, token, device, db):
     cid, req = _ask(client, auth, device, db)
     with _ws(client, device, token, "desktop") as desk:
@@ -101,7 +109,7 @@ def test_duplicate_click_is_accepted_but_runs_once(client, auth, token, device, 
         sent = _sent(_drain(desk))
     assert first.status_code == 200 and "repeated" not in first.json()
     assert again.status_code == 200 and again.json()["repeated"] is True
-    assert len(sent) == 1                     # not sent twice
+    assert len(sent) == 1  # not sent twice
     assert _decisions(db, req.id) == 1
 
 
@@ -138,6 +146,7 @@ def test_simultaneous_approve_and_reject_have_one_winner(client, auth, token, de
 
 # ------------------------------------------------------------------ whose request, which task
 
+
 def test_another_users_request_cannot_be_answered(client, auth, device, db):
     _, req = _ask(client, auth, device, db)
     other = User(name="o", email="approver@example.com", password=hash_password("x"), is_verified=1)
@@ -150,17 +159,27 @@ def test_another_users_request_cannot_be_answered(client, auth, device, db):
 
 def test_a_request_cannot_approve_a_different_task(client, auth, device, db, user):
     cid, req = _ask(client, auth, device, db)
-    other = Command(user_id=user.id, device_id=device.id, command="something else", status="awaiting_permission", execution_plan="{}")
+    other = Command(
+        user_id=user.id,
+        device_id=device.id,
+        command="something else",
+        status="awaiting_permission",
+        execution_plan="{}",
+    )
     db.add(other)
     db.commit()
-    req.task_id = other.id          # a request id reused against another task
+    req.task_id = other.id  # a request id reused against another task
     db.commit()
     r = _respond(client, auth, req.id, "allow_once")
     assert r.status_code == 409 and r.json()["code"] == "WRONG_TASK"
-    assert _fresh(db, Command, cid).status == "awaiting_permission" and _fresh(db, Command, other.id).status == "awaiting_permission"
+    assert (
+        _fresh(db, Command, cid).status == "awaiting_permission"
+        and _fresh(db, Command, other.id).status == "awaiting_permission"
+    )
 
 
 # ------------------------------------------------------------------ expired and cancelled
+
 
 def test_expired_request_is_refused_and_never_runs(client, auth, token, device, db):
     cid, req = _ask(client, auth, device, db)
@@ -197,6 +216,7 @@ def test_emergency_stop_closes_open_requests(client, auth, device, db):
 
 # ------------------------------------------------------------------ the action changed after it was shown
 
+
 def _change_plan(db, cid, **changes):
     cmd = db.query(Command).get(cid)
     plan = json.loads(cmd.execution_plan)
@@ -213,7 +233,7 @@ def test_changed_action_invalidates_the_approval_and_asks_again(client, auth, to
         r = _respond(client, auth, req.id, "allow_once")
         got, got_phone = _drain(desk), _drain(phone)
     assert r.status_code == 409 and r.json()["code"] == "ACTION_CHANGED" and r.json()["new_request_id"]
-    assert _sent(got) == [] and _sent(got_phone) == []         # the changed action was NOT run
+    assert _sent(got) == [] and _sent(got_phone) == []  # the changed action was NOT run
     old = _fresh(db, PermissionRequest, req.id)
     new = _fresh(db, PermissionRequest, r.json()["new_request_id"])
     assert old.status == "invalidated" and new.status == "pending" and new.task_version == 2
@@ -240,7 +260,14 @@ def test_routing_details_are_not_part_of_what_was_approved(client, auth, device,
 
 
 def test_fingerprint_ignores_json_round_trips_and_follows_material_fields():
-    plan = {"tool": "file", "action": "delete", "target": "F:\\a", "powershell_command": "x", "n": 1.5, "origin": {"p": 1}}
+    plan = {
+        "tool": "file",
+        "action": "delete",
+        "target": "F:\\a",
+        "powershell_command": "x",
+        "n": 1.5,
+        "origin": {"p": 1},
+    }
     assert av.action_fingerprint(plan) == av.action_fingerprint(json.loads(json.dumps(plan)))
     assert av.action_fingerprint(plan) == av.action_fingerprint({**plan, "origin": {"p": 2}, "calls": [1]})
     for field, value in (("target", "F:\\b"), ("powershell_command", "y"), ("action", "copy"), ("tool", "browser")):
@@ -248,6 +275,7 @@ def test_fingerprint_ignores_json_round_trips_and_follows_material_fields():
 
 
 # ------------------------------------------------------------------ the last check before anything is sent
+
 
 def test_confirm_endpoint_no_longer_skips_approval(client, auth, token, device, db):
     cid, req = _ask(client, auth, device, db)
@@ -273,7 +301,7 @@ def test_confirm_cannot_revive_a_denied_task(client, auth, token, device, db):
 def test_reconnecting_pc_is_not_handed_an_unapproved_task(client, auth, token, device, db):
     cid, req = _ask(client, auth, device, db)
     cmd = db.query(Command).get(cid)
-    cmd.status = "pending"   # as it briefly is between being created and being checked
+    cmd.status = "pending"  # as it briefly is between being created and being checked
     db.commit()
     with _ws(client, device, token, "desktop") as desk:
         assert _sent(_drain(desk)) == []
@@ -282,7 +310,7 @@ def test_reconnecting_pc_is_not_handed_an_unapproved_task(client, auth, token, d
 
 def test_settings_that_change_to_deny_stop_an_approved_task(client, auth, token, device, db, user):
     cid, req = _ask(client, auth, device, db)
-    permission_service.set_mode(db, user.id, req.category, "deny")   # changed after the question was shown
+    permission_service.set_mode(db, user.id, req.category, "deny")  # changed after the question was shown
     with _ws(client, device, token, "desktop") as desk:
         _drain(desk)
         r = _respond(client, auth, req.id, "allow_once")
@@ -294,7 +322,7 @@ def test_settings_that_change_to_deny_stop_an_approved_task(client, auth, token,
 def test_guard_blocks_a_plan_that_differs_from_the_approved_one(client, auth, device, db):
     cid, req = _ask(client, auth, device, db)
     assert _respond(client, auth, req.id, "allow_once").status_code == 200
-    db.expire_all()   # the request was answered through the API, in another session
+    db.expire_all()  # the request was answered through the API, in another session
     cmd = db.query(Command).get(cid)
     plan = json.loads(cmd.execution_plan)
     assert execution_guard.check(db, cmd, plan) is None
@@ -308,4 +336,7 @@ def test_guard_allows_what_policy_allows_without_a_question(db, user, device):
     db.commit()
     plan = {"tool": "application", "action": "open", "target": "Notepad"}
     assert execution_guard.check(db, cmd, plan) is None
-    assert execution_guard.check(db, cmd, {"tool": "system", "action": "shutdown", "requires_confirmation": True}) == "NO_APPROVAL"
+    assert (
+        execution_guard.check(db, cmd, {"tool": "system", "action": "shutdown", "requires_confirmation": True})
+        == "NO_APPROVAL"
+    )

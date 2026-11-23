@@ -1,5 +1,6 @@
 """OpenAI chat layer: schemas from the registry, native tool calling, error handling, cost tracking and the agent loop.
 Everything is mocked: no network and no real key."""
+
 import asyncio
 import json
 from types import SimpleNamespace
@@ -16,12 +17,22 @@ from app.tools import openai_schema, registry
 
 
 def _resp(model="gpt-5-mini", content=None, calls=(), prompt=1000, cached=200, completion=300, reasoning=100):
-    tcs = [SimpleNamespace(id=f"call_{i}", function=SimpleNamespace(name=n, arguments=json.dumps(a) if not isinstance(a, str) else a))
-           for i, (n, a) in enumerate(calls)]
+    tcs = [
+        SimpleNamespace(
+            id=f"call_{i}", function=SimpleNamespace(name=n, arguments=json.dumps(a) if not isinstance(a, str) else a)
+        )
+        for i, (n, a) in enumerate(calls)
+    ]
     msg = SimpleNamespace(content=content, tool_calls=tcs or None)
-    usage = SimpleNamespace(prompt_tokens=prompt, completion_tokens=completion, prompt_tokens_details=SimpleNamespace(cached_tokens=cached),
-                            completion_tokens_details=SimpleNamespace(reasoning_tokens=reasoning))
-    return SimpleNamespace(model=model, choices=[SimpleNamespace(message=msg, finish_reason="tool_calls" if tcs else "stop")], usage=usage)
+    usage = SimpleNamespace(
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        prompt_tokens_details=SimpleNamespace(cached_tokens=cached),
+        completion_tokens_details=SimpleNamespace(reasoning_tokens=reasoning),
+    )
+    return SimpleNamespace(
+        model=model, choices=[SimpleNamespace(message=msg, finish_reason="tool_calls" if tcs else "stop")], usage=usage
+    )
 
 
 def _status_error(cls, status, body=None, msg="boom"):
@@ -56,6 +67,7 @@ def fake(monkeypatch):
         box["c"] = FakeClient(*outcomes)
         monkeypatch.setattr(openai_client, "_get_client", lambda: box["c"])
         return box["c"]
+
     monkeypatch.setattr(asyncio, "sleep", _no_sleep)
     return install
 
@@ -65,6 +77,7 @@ async def _no_sleep(_):
 
 
 # ------------------------------------------------------------------ schema
+
 
 def test_every_registry_tool_is_exposed_once_with_valid_names():
     tools = openai_schema.all_tools()
@@ -99,6 +112,7 @@ def test_validate_rejects_bad_arguments():
 
 # ------------------------------------------------------------------ the client
 
+
 def test_chat_returns_tool_calls_usage_and_cost(fake):
     c = fake(_resp(calls=[("app__open", {"name": "Chrome"})]))
     res = openai_client.chat_sync([{"role": "user", "content": "open chrome"}], tools=openai_schema.all_tools())
@@ -107,7 +121,9 @@ def test_chat_returns_tool_calls_usage_and_cost(fake):
     # 800 uncached * .25 + 200 cached * .025 + 300 out * 2.0 per million
     assert float(res.cost_usd) == pytest.approx((800 * 0.25 + 200 * 0.025 + 300 * 2.0) / 1e6)
     p = c.calls[0]
-    assert p["model"] == "gpt-5-mini" and "max_completion_tokens" in p and "temperature" not in p and "max_tokens" not in p
+    assert (
+        p["model"] == "gpt-5-mini" and "max_completion_tokens" in p and "temperature" not in p and "max_tokens" not in p
+    )
 
 
 def test_usage_is_recorded_per_conversation(fake):
@@ -126,17 +142,30 @@ def test_usage_is_recorded_per_conversation(fake):
 
 def test_model_comes_from_settings_and_is_never_swapped(fake, monkeypatch):
     monkeypatch.setattr(settings, "OPENAI_MODEL", "gpt-6-nonexistent")
-    c = fake(_status_error(openai.NotFoundError, 404, {"code": "model_not_found"}, "The model gpt-6-nonexistent does not exist"))
+    c = fake(
+        _status_error(
+            openai.NotFoundError, 404, {"code": "model_not_found"}, "The model gpt-6-nonexistent does not exist"
+        )
+    )
     with pytest.raises(openai_client.OpenAIError) as e:
         openai_client.chat_sync([{"role": "user", "content": "x"}])
     assert e.value.code == "unsupported_model" and len(c.calls) == 1 and c.calls[0]["model"] == "gpt-6-nonexistent"
 
 
-@pytest.mark.parametrize("exc,code,calls", [
-    (_status_error(openai.AuthenticationError, 401, {"code": "invalid_api_key"}), "invalid_key", 1),
-    (_status_error(openai.RateLimitError, 429, {"code": "insufficient_quota"}, "You exceeded your current quota"), "insufficient_quota", 1),
-    (_status_error(openai.BadRequestError, 400, {"code": "x"}), "bad_request", 1),
-])
+@pytest.mark.parametrize(
+    "exc,code,calls",
+    [
+        (_status_error(openai.AuthenticationError, 401, {"code": "invalid_api_key"}), "invalid_key", 1),
+        (
+            _status_error(
+                openai.RateLimitError, 429, {"code": "insufficient_quota"}, "You exceeded your current quota"
+            ),
+            "insufficient_quota",
+            1,
+        ),
+        (_status_error(openai.BadRequestError, 400, {"code": "x"}), "bad_request", 1),
+    ],
+)
 def test_permanent_errors_are_not_retried(fake, exc, code, calls):
     c = fake(exc)
     with pytest.raises(openai_client.OpenAIError) as e:
@@ -147,7 +176,9 @@ def test_permanent_errors_are_not_retried(fake, exc, code, calls):
 
 def test_transient_errors_are_retried_then_succeed(fake):
     req = httpx.Request("POST", "https://api.openai.com")
-    c = fake(openai.APIConnectionError(request=req), _status_error(openai.InternalServerError, 500), _resp(content="hi"))
+    c = fake(
+        openai.APIConnectionError(request=req), _status_error(openai.InternalServerError, 500), _resp(content="hi")
+    )
     assert openai_client.chat_sync([{"role": "user", "content": "x"}]).text == "hi"
     assert len(c.calls) == 3
 
@@ -175,13 +206,18 @@ def test_no_key_is_reported(monkeypatch):
 
 def test_llm_json_uses_openai_and_maps_errors(fake):
     from app.services import ai_service
+
     fake(_resp(content='{"a": 1}'))
     assert json.loads(ai_service.llm_json([{"role": "user", "content": "give json"}])) == {"a": 1}
     fake(_status_error(openai.RateLimitError, 429, {"code": "insufficient_quota"}, "quota"))
-    assert ai_service.llm_json([{"role": "user", "content": "json"}]) is None and ai_service.last_error == "insufficient_quota"
+    assert (
+        ai_service.llm_json([{"role": "user", "content": "json"}]) is None
+        and ai_service.last_error == "insufficient_quota"
+    )
 
 
 # ------------------------------------------------------------------ planning
+
 
 def _plan(fake, text, *outcomes):
     fake(*outcomes)
@@ -190,12 +226,24 @@ def _plan(fake, text, *outcomes):
 
 def test_open_app(fake):
     p = _plan(fake, "open chrome", _resp(calls=[("app__open", {"name": "Chrome"})]))
-    assert p["type"] == "calls" and p["calls"] == [{"tool": "app.open", "arguments": {"name": "Chrome"}}] and p["agent"]["iter"] == 0
+    assert (
+        p["type"] == "calls"
+        and p["calls"] == [{"tool": "app.open", "arguments": {"name": "Chrome"}}]
+        and p["agent"]["iter"] == 0
+    )
 
 
 def test_browser_navigation_and_search(fake):
-    p = _plan(fake, "go to github.com then search python on youtube",
-              _resp(calls=[("browser__open", {"url": "github.com"}), ("browser__search", {"query": "python", "site": "youtube"})]))
+    p = _plan(
+        fake,
+        "go to github.com then search python on youtube",
+        _resp(
+            calls=[
+                ("browser__open", {"url": "github.com"}),
+                ("browser__search", {"query": "python", "site": "youtube"}),
+            ]
+        ),
+    )
     assert [c["tool"] for c in p["calls"]] == ["browser.open", "browser.search"]
     # the planner leaves the browser out (the orchestrator asks the user); with one chosen, each call builds from the registry templates
     for c in p["calls"]:
@@ -203,8 +251,16 @@ def test_browser_navigation_and_search(fake):
 
 
 def test_folder_and_file_creation_and_multistep(fake):
-    p = _plan(fake, "make folder demo and a notes.txt in it",
-              _resp(calls=[("folder__create", {"path": "F:\\demo"}), ("file__create", {"path": "F:\\demo\\notes.txt", "content": "hi"})]))
+    p = _plan(
+        fake,
+        "make folder demo and a notes.txt in it",
+        _resp(
+            calls=[
+                ("folder__create", {"path": "F:\\demo"}),
+                ("file__create", {"path": "F:\\demo\\notes.txt", "content": "hi"}),
+            ]
+        ),
+    )
     assert [c["tool"] for c in p["calls"]] == ["folder.create", "file.create"]
     for c in p["calls"]:
         registry.build(c["tool"], c["arguments"])
@@ -228,12 +284,20 @@ def test_model_written_shell_is_flagged_for_approval(fake):
 
 
 def test_ambiguous_instruction_asks(fake):
-    p = _plan(fake, "do the thing", _resp(calls=[("ask_user", {"question": "Which thing?", "options": ["Open Chrome", "Open VS Code"]})]))
+    p = _plan(
+        fake,
+        "do the thing",
+        _resp(calls=[("ask_user", {"question": "Which thing?", "options": ["Open Chrome", "Open VS Code"]})]),
+    )
     assert p["type"] == "clarify" and p["options"] == ["Open Chrome", "Open VS Code"]
 
 
 def test_unsafe_and_plain_answer(fake):
-    p = _plan(fake, "turn off defender", _resp(calls=[("cannot_do", {"kind": "unsafe", "reason": "That would switch off protection."})]))
+    p = _plan(
+        fake,
+        "turn off defender",
+        _resp(calls=[("cannot_do", {"kind": "unsafe", "reason": "That would switch off protection."})]),
+    )
     assert p["type"] == "unsafe"
     p = _plan(fake, "what can you do", _resp(content="I can open apps and files."))
     assert p == {"type": "answer", "text": "I can open apps and files."}
@@ -245,6 +309,7 @@ def test_api_failures_become_clear_planner_failures(fake):
     p = _plan(fake, "open chrome", _status_error(openai.AuthenticationError, 401))
     assert p["reason"] == "ai_bad_key"
     from app.api.commands import _NOT_UNDERSTOOD
+
     for r in ("ai_no_credit", "ai_bad_key", "ai_bad_model", "ai_network"):
         assert _NOT_UNDERSTOOD[r]
 
@@ -267,6 +332,7 @@ def test_follow_up_context_reaches_the_model(fake):
 
 # ------------------------------------------------------------------ agent loop
 
+
 class _Cmd:
     id = 5
     command = "find notes.txt and open it"
@@ -284,29 +350,51 @@ def _loop(status, tool, agent, fake_result, monkeypatch, plan_extra=None):
         started.append((calls, agent, chained_from))
 
     posted = []
-    monkeypatch.setattr(agent_loop.conversation_service, "add_message", lambda db, conv, role, text, *a, **k: posted.append(text) or SimpleNamespace())
+    monkeypatch.setattr(
+        agent_loop.conversation_service,
+        "add_message",
+        lambda db, conv, role, text, *a, **k: posted.append(text) or SimpleNamespace(),
+    )
     monkeypatch.setattr(agent_loop.conversation_service, "push_message", _noop)
     plan = {"agent": agent, **(plan_extra or {})}
     result = {"success": status == "completed", "tool": tool, "message": "msg"}
-    ok = asyncio.run(agent_loop.continue_after(None, SimpleNamespace(id=1), _Cmd(), plan, status, "F:\\x\\notes.txt", SimpleNamespace(id=3), result, run_calls))
+    ok = asyncio.run(
+        agent_loop.continue_after(
+            None,
+            SimpleNamespace(id=1),
+            _Cmd(),
+            plan,
+            status,
+            "F:\\x\\notes.txt",
+            SimpleNamespace(id=3),
+            result,
+            run_calls,
+        )
+    )
     return ok, started, posted
 
 
 def test_loop_continues_after_a_read_only_step(fake, monkeypatch):
     fake(_resp(calls=[("file__open", {"path": "F:\\x\\notes.txt"})]))
-    ok, started, _ = _loop("completed", "file.search", {"iter": 0, "request": "find notes.txt and open it", "trace": []}, None, monkeypatch)
+    ok, started, _ = _loop(
+        "completed", "file.search", {"iter": 0, "request": "find notes.txt and open it", "trace": []}, None, monkeypatch
+    )
     assert ok and started[0][0][0]["tool"] == "file.open" and started[0][1]["iter"] == 1 and started[0][2] == 5
 
 
 def test_loop_does_not_spend_a_model_call_after_a_plain_success(fake, monkeypatch):
     c = fake()
-    ok, started, posted = _loop("completed", "app.open", {"iter": 0, "request": "open chrome", "trace": []}, None, monkeypatch)
+    ok, started, posted = _loop(
+        "completed", "app.open", {"iter": 0, "request": "open chrome", "trace": []}, None, monkeypatch
+    )
     assert not ok and not c.calls and not started and not posted
 
 
 def test_loop_is_bounded(fake, monkeypatch):
     c = fake()
-    ok, *_ = _loop("failed", "file.read", {"iter": settings.AGENT_MAX_ITERATIONS, "request": "x", "trace": []}, None, monkeypatch)
+    ok, *_ = _loop(
+        "failed", "file.read", {"iter": settings.AGENT_MAX_ITERATIONS, "request": "x", "trace": []}, None, monkeypatch
+    )
     assert not ok and not c.calls
 
 
@@ -319,7 +407,9 @@ def test_loop_stops_on_cancel_or_denied(fake, monkeypatch):
 
 def test_failed_step_is_never_reported_as_success(fake, monkeypatch):
     fake(_resp(content="All done, the file was created!"))
-    ok, started, posted = _loop("failed", "file.create", {"iter": 0, "request": "make a.txt", "trace": []}, None, monkeypatch)
+    ok, started, posted = _loop(
+        "failed", "file.create", {"iter": 0, "request": "make a.txt", "trace": []}, None, monkeypatch
+    )
     assert ok and not started and posted[0].startswith("That step failed: msg")
 
 
