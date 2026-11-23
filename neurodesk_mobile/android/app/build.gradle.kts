@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.sparkwavedigitalsystems.neurodeskAI"
+    namespace = "com.neurodes.ai"
     compileSdk = 37 // permission_handler 13 requires compiling against API 37
     ndkVersion = flutter.ndkVersion
 
@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.sparkwavedigitalsystems.neurodeskAI"
+        applicationId = "com.neurodes.ai"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

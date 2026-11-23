@@ -1,5 +1,5 @@
 """
-WebSocket smoke test for NeuroDesk AI backend.
+WebSocket smoke test for NeuroDesk Ai backend.
 
 Verifies:
   - heartbeat -> heartbeat ack

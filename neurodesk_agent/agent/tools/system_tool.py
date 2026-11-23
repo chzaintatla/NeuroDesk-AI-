@@ -96,10 +96,19 @@ def execute_command(cmd: str, shell: str = "powershell", timeout: int = 60) -> d
     if stop_control.is_stopped():
         return {"error": "Emergency stop is active", "status": "cancelled", "exit_code": -1}
 
-    args = ["powershell", "-NonInteractive", "-Command", cmd] if shell == "powershell" else cmd
+    extra = {}
+    if shell == "powershell" and "\n" in cmd:
+        # a multi-line script (here-strings, C# blocks, quotes) cannot survive being passed as one command-line argument:
+        # send it encoded, and read the answer as UTF-8 so a network or device name with an accent or emoji stays intact
+        import base64
+        script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8\n" + cmd
+        args = ["powershell", "-NonInteractive", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode("ascii")]
+        extra = {"encoding": "utf-8", "errors": "replace"}
+    else:
+        args = ["powershell", "-NonInteractive", "-Command", cmd] if shell == "powershell" else cmd
     proc = subprocess.Popen(
         args, shell=(shell != "powershell"),
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **extra,
     )
     stop_control.register(proc)
 

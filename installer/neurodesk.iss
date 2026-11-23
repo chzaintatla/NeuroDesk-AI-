@@ -1,4 +1,4 @@
-; NeuroDesk AI — one-click Windows installer (Inno Setup 6).
+; NeuroDesk Ai — one-click Windows installer (Inno Setup 6).
 ; Don't compile this directly; run installer\build_installer.ps1, which builds
 ; the desktop app and agent first and then calls ISCC on this file.
 ;
@@ -10,7 +10,7 @@
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
-#define MyAppName "NeuroDesk AI"
+#define MyAppName "NeuroDesk Ai"
 #define MyAppExeName "neurodesk_desktop.exe"
 #define AgentExeName "NeuroDeskAgent.exe"
 

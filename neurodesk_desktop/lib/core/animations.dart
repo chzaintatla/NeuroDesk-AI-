@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-/// Shared motion kit for NeuroDesk AI (identical in the mobile and desktop apps).
+/// Shared motion kit for NeuroDesk Ai (identical in the mobile and desktop apps).
 /// Everything respects the OS "reduce motion" setting.
 
 const Duration kAnimFast = Duration(milliseconds: 200);

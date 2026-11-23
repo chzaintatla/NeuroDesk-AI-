@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/features/tools/services/schedule_permissions.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:intl/intl.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
@@ -6,6 +8,7 @@ import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/features/tools/services/device_actions.dart';
 import 'package:neurodesk/core/i18n.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
+import 'package:neurodesk/features/tools/views/email_digest_ui.dart';
 
 const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -48,6 +51,7 @@ class SchedulesScreen extends StatefulWidget {
 
 class _SchedulesScreenState extends State<SchedulesScreen> {
   List<Map<String, dynamic>> _items = [];
+  List<Map<String, dynamic>> _emailItems = []; // Email Summary schedules (/email/digest-schedules)
   bool _loading = true;
   String? _error;
   int? _busyId;
@@ -62,8 +66,13 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
     if (!quiet) setState(() => _loading = true);
     try {
       final res = await apiClient.get('/schedules/');
+      var email = <Map<String, dynamic>>[];
+      try {
+        email = ((await apiClient.get('/email/digest-schedules')).data as List).cast<Map<String, dynamic>>();
+      } catch (_) {/* an older server without email summaries: the PC schedules still show */}
       if (!mounted) return;
       setState(() {
+        _emailItems = email;
         _items = (res.data as List).cast<Map<String, dynamic>>();
         _error = null;
         _loading = false;
@@ -104,9 +113,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   }
 
   Future<void> _delete(Map<String, dynamic> s) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final sure = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
         title: Text(tr('Delete this schedule?')),
         content: Text('"${s['name']}" will no longer run.'),
         actions: [
@@ -121,6 +128,61 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       await _load(quiet: true);
     } catch (e) {
       if (mounted) showStatusSnackBar(context, errorMessageOf(e), kind: StatusKind.failed);
+    }
+  }
+
+  Future<void> _emailToggle(Map<String, dynamic> s, bool on) async {
+    setState(() => _busyId = s['id'] as int);
+    try {
+      await apiClient.post('/email/digest-schedules/${s['id']}/${on ? 'resume' : 'pause'}');
+      await _load(quiet: true);
+    } catch (e) {
+      if (mounted) showStatusSnackBar(context, errorMessageOf(e), kind: StatusKind.failed);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _emailAction(Map<String, dynamic> s, String action) async {
+    if (action == 'history') return showDigestHistory(context, s);
+    if (action == 'edit') {
+      if (await showEmailDigestSheet(context, existing: s) == true) _load(quiet: true);
+      return;
+    }
+    if (action == 'delete') {
+      final sure = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
+          title: Text(tr('Delete this schedule?')),
+          content: Text('"${s['name']}" will no longer run. Past summaries stay in your chat.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Delete'), style: const TextStyle(color: Colors.red))),
+          ],
+        ),
+      );
+      if (sure != true) return;
+    }
+    setState(() => _busyId = s['id'] as int);
+    try {
+      if (action == 'delete') {
+        await apiClient.delete('/email/digest-schedules/${s['id']}');
+      } else {
+        final res = await apiClient.post('/email/digest-schedules/${s['id']}/run-now');
+        final ex = res.data['execution'] as Map<String, dynamic>;
+        final bad = ex['status'] == 'failed';
+        if (mounted) showStatusSnackBar(context, bad ? '${ex['error_message']}' : tr('Summary sent to your chat'), kind: bad ? StatusKind.failed : StatusKind.success);
+      }
+      await _load(quiet: true);
+    } catch (e) {
+      if (mounted) showStatusSnackBar(context, errorMessageOf(e), kind: StatusKind.failed);
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _createEmail() async {
+    if (await showEmailDigestSheet(context) == true) {
+      if (mounted) showStatusSnackBar(context, tr('Schedule created'));
+      _load(quiet: true);
     }
   }
 
@@ -142,9 +204,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   Widget build(BuildContext context) {
     return NeuroScaffold(
       title: tr('Schedules'),
-      subtitle: tr('Run tasks on a timetable'),
-      leadingTile: const IconTile(icon: Icons.schedule_rounded, colors: NeuroColors.schedules),
-      floatingActionButton: _items.isEmpty && !_loading
+      floatingActionButton: _items.isEmpty && _emailItems.isEmpty && !_loading
           ? null
           : Padding(padding: const EdgeInsets.only(bottom: 16), child: GradientPillButton(label: 'New schedule', icon: Icons.add_rounded, onTap: _create)),
       body: _loading
@@ -164,17 +224,36 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
                 )
               : RefreshIndicator(
                   onRefresh: () => _load(quiet: true),
-                  child: _items.isEmpty
+                  child: _items.isEmpty && _emailItems.isEmpty
                       ? _empty()
                       : ListView.separated(
                           padding: const EdgeInsets.fromLTRB(20, 8, 20, 110),
-                          itemCount: _items.length,
+                          itemCount: _items.length + _emailItems.length + 1,
                           separatorBuilder: (_, _) => const SizedBox(height: 12),
-                          itemBuilder: (context, i) => FadeSlideIn.stagger(index: i, step: const Duration(milliseconds: 40), offset: const Offset(0, 12), child: _card(_items[i])),
+                          itemBuilder: (context, idx) => idx == 0 ? _emailButton() : _entry(idx - 1),
                         ),
                 ),
     );
   }
+
+  Widget _emailButton() => Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(onPressed: _createEmail, icon: const Icon(Icons.mark_email_read_rounded, size: 18), label: Text(tr('New email summary'))),
+      );
+
+  Widget _entry(int i) => FadeSlideIn.stagger(
+                            index: i,
+                            step: const Duration(milliseconds: 40),
+                            offset: const Offset(0, 12),
+                            child: i < _emailItems.length
+                                ? EmailDigestCard(
+                                    schedule: _emailItems[i],
+                                    busy: _busyId == _emailItems[i]['id'],
+                                    onToggle: (on) => _emailToggle(_emailItems[i], on),
+                                    onAction: (a) => _emailAction(_emailItems[i], a),
+                                  )
+                                : _card(_items[i - _emailItems.length]),
+                          );
 
   // one-tap starters: (title, action_id or null, command, kind, time, days)
   static const _suggestions = <(String, String?, String, String, String, List<int>)>[
@@ -190,9 +269,12 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       showActionResult(context, tr('No PC is paired yet. Pair your desktop first.'), ok: false);
       return;
     }
+    final grants = await approveScheduleNeeds(context, deviceId: deviceId, command: s.$3, actionId: s.$2);
+    if (grants == null || !mounted) return; // cancelled: nothing is saved
     setState(() => _busyId = -1);
     try {
       await apiClient.post('/schedules/', body: {
+        'grants': grants,
         'device_id': deviceId,
         'name': s.$1,
         'command': s.$3,
@@ -252,6 +334,8 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
         ],
         const SizedBox(height: 14),
         Center(child: GradientPillButton(label: 'New schedule', icon: Icons.add_rounded, onTap: _create)),
+        const SizedBox(height: 12),
+        Center(child: _emailButton()),
       ]);
 
   Widget _card(Map<String, dynamic> s) {
@@ -387,9 +471,12 @@ class _NewScheduleSheetState extends State<_NewScheduleSheet> {
       showStatusSnackBar(context, tr('No PC is paired yet. Pair your desktop first.'), kind: StatusKind.failed);
       return;
     }
+    final grants = await approveScheduleNeeds(context, deviceId: deviceId, command: _actionId == null ? text : '', actionId: _actionId);
+    if (grants == null || !mounted) return; // cancelled: nothing is saved
     setState(() => _saving = true);
     try {
       await apiClient.post('/schedules/', body: {
+        'grants': grants,
         'device_id': deviceId,
         'name': _name.text.trim(),
         'command': _actionId == null ? text : '',

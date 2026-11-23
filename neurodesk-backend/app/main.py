@@ -6,7 +6,8 @@ from typing import Optional
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from app.api import remote as remote_api
-from app.api import understanding as understanding_api, form_automation, terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences, support
+from app.api import portal as portal_api, portal_admin as portal_admin_api
+from app.api import email_digest as email_digest_api, understanding as understanding_api, form_automation, terminal, applications, email_accounts, avatar, pairing, conversations, flows, schedules, quick_actions, auth, commands, devices, automation, screen, system, email, workflows, memory, notifications, habits, task_executions, agent, chat, files, permissions, preferences, support
 from app.core.config import settings
 from app.core.security import decode_access_token
 from app.database.db import Base, engine, SessionLocal
@@ -27,6 +28,13 @@ log_redaction.install()  # no tokens or passwords in the server logs (the WebSoc
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)  # older additive columns, kept for databases from before versioned migrations
 migrations.upgrade(engine)  # versioned changes: app/database/alembic/versions
+
+_seed_db = SessionLocal()
+try:
+    from app.services import portal_seed
+    portal_seed.seed(_seed_db)  # first run only: starter plans and the user guide
+finally:
+    _seed_db.close()
 
 def _refresh_understanding() -> None:
     from app.understanding import capabilities, learning
@@ -53,7 +61,7 @@ async def lifespan(_app):
         sweeper_task.cancel()
 
 
-app = FastAPI(title="NeuroDesk AI", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="NeuroDesk Ai", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -89,11 +97,14 @@ app.include_router(avatar.router)
 app.include_router(preferences.router)
 app.include_router(support.router)
 app.include_router(email_accounts.router)
+app.include_router(email_digest_api.router)
 app.include_router(applications.router)
 app.include_router(terminal.router)
 app.include_router(form_automation.router)
 app.include_router(understanding_api.router)
 app.include_router(remote_api.router)
+app.include_router(portal_api.router)
+app.include_router(portal_admin_api.router)
 app.include_router(remote_api.ws_router)
 
 # Only the server may originate these. A client socket that could send them would skip the permission engine (a forged
@@ -242,7 +253,7 @@ async def websocket_endpoint(websocket: WebSocket, device_id: int, token: Option
 
 @app.get("/")
 def home():
-    return {"message": "NeuroDesk AI Backend Running", "version": "1.0.0"}
+    return {"message": "NeuroDesk Ai Backend Running", "version": "1.0.0"}
 
 
 @app.get("/app/version")

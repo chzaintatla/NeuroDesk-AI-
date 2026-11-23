@@ -9,6 +9,7 @@ import 'package:neurodesk/core/i18n.dart';
 import 'package:neurodesk/core/notifications/notification_prefs.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/widgets/neuro_kit.dart';
+import 'package:neurodesk/features/premium/pro_widgets.dart';
 import 'package:neurodesk/features/profile/views/about_screen.dart';
 import 'package:neurodesk/features/profile/views/defaults_screen.dart';
 import 'package:neurodesk/features/profile/views/email_accounts_screen.dart';
@@ -29,6 +30,7 @@ class SettingsScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
+          const ProCard(),
           SettingsGroup(header: 'NeuroDesk', children: [
             SettingsRow(icon: Icons.rule_rounded, colors: NeuroColors.files, title: 'Defaults', subtitle: 'Browser, profiles, PC, screenshots', onTap: () => open(const DefaultsScreen())),
             SettingsRow(icon: Icons.mail_rounded, colors: NeuroColors.email, title: 'Email accounts', subtitle: 'Gmail open in your PC browsers', onTap: () => open(const EmailAccountsScreen())),
@@ -291,7 +293,10 @@ class _TimeChip extends StatelessWidget {
 
 /// The app's language, with flags. Requests to the assistant can be written in any language either way.
 class LanguageScreen extends ConsumerStatefulWidget {
-  const LanguageScreen({super.key});
+  const LanguageScreen({super.key, this.onContinue});
+
+  /// Set on the first launch: shows a Continue button that moves on to the next start-up step.
+  final void Function(BuildContext context)? onContinue;
 
   @override
   ConsumerState<LanguageScreen> createState() => _LanguageScreenState();
@@ -368,6 +373,13 @@ class _LanguageScreenState extends ConsumerState<LanguageScreen> {
           ],
         ),
       ),
+      if (widget.onContinue != null)
+        Positioned(
+          left: 20,
+          right: 20,
+          bottom: MediaQuery.paddingOf(context).bottom + 16,
+          child: GradientPillButton(label: tr('Continue'), expand: true, onTap: () => widget.onContinue!(context)),
+        ),
       IgnorePointer(
         ignoring: !_changing,
         child: AnimatedOpacity(
@@ -413,18 +425,8 @@ class _LanguageRow extends StatelessWidget {
       ),
       foregroundDecoration: selected ? _GradientBorder(radius: 16) : null,
       child: Row(children: [
-        Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.white,
-            border: Border.all(color: const Color(0x1F000000)),
-            boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 4, offset: Offset(0, 1))],
-          ),
-          child: Text(l.$1, style: const TextStyle(fontSize: 20, height: 1.1)),
-        ),
+        // the flag on its own (no circle behind it), 6 larger than before
+        SizedBox(width: 32, height: 32, child: Center(child: Text(l.$1, style: const TextStyle(fontSize: 26, height: 1.1)))),
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

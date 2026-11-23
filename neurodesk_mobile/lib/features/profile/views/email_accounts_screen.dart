@@ -91,40 +91,81 @@ class _EmailAccountsScreenState extends State<EmailAccountsScreen> {
     );
   }
 
+  /// A numbered list of steps, one per line, so how to set it up can be followed with the phone in one hand.
+  Widget _steps(String heading, List<String> steps) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: SoftCard(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tr(heading), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5, color: AppTheme.textDark)),
+            const SizedBox(height: 10),
+            for (var i = 0; i < steps.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.14), shape: BoxShape.circle),
+                    child: Text('${i + 1}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.primaryBlue)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(tr(steps[i]), style: TextStyle(fontSize: 13.5, height: 1.4, color: AppTheme.textLight))),
+                ]),
+              ),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final list = _sessions;
     return SubScreen(
       title: tr('Email accounts'),
+      // the one action of this screen stays at the bottom, above the system bar
+      bottom: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          child: SizedBox(
+            height: 52,
+            child: ElevatedButton.icon(
+              onPressed: _checking ? null : _checkAgain,
+              icon: _checking ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.refresh_rounded),
+              label: Text(tr(_checking ? 'Checking your PC…' : 'Check my PC again'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            ),
+          ),
+        ),
+      ),
       child: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           children: [
-            Text(tr('NeuroDesk uses the Gmail accounts already open in the browsers on your PC. To connect a browser profile, open the '
-                'desktop app → Settings → Browser email and follow the steps there (install the NeuroDesk extension in that profile and '
-                'enter the pairing code). NeuroDesk never reads your cookies or passwords.'),
-                style: TextStyle(color: AppTheme.textLight, height: 1.4)),
-            const SizedBox(height: 14),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _checking ? null : _checkAgain,
-                icon: _checking ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
-                label: Text(tr(_checking ? 'Checking your PC…' : 'Check my PC again')),
-              ),
-            ),
-            const SizedBox(height: 14),
             if (_error != null) Text(tr(_error!), style: TextStyle(color: AppTheme.textLight)),
             if (list == null && _error == null) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
             if (list != null && list.isEmpty)
-              Text(tr('No email accounts found yet. Connect a browser profile on your PC, open Gmail there, then tap "Check my PC again".'),
-                  style: TextStyle(color: AppTheme.textLight)),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Text(tr('No email accounts found yet. Follow the steps below, open Gmail on your PC, then tap "Check my PC again".'), style: TextStyle(color: AppTheme.textLight, height: 1.4)),
+              ),
             for (final s in list ?? const <Map<String, dynamic>>[]) _session(s),
-            const SizedBox(height: 10),
-            Text(tr('In a chat, ask e.g. "summarise yesterday\'s emails". With more than one account open, NeuroDesk asks which one and remembers it for that chat. '
-                'Say "switch email account" to change it. Replies are shown first and sent only when you say "send it".'),
-                style: TextStyle(fontSize: 12.5, color: AppTheme.textLight, height: 1.4)),
+            const SizedBox(height: 6),
+            _steps('How to connect an account', const [
+              'On your PC, open the NeuroDesk desktop app and go to Settings > Browser email.',
+              'Install the NeuroDesk extension in the browser profile you use for Gmail.',
+              'Enter the pairing code shown in the desktop app into the extension.',
+              'Open Gmail in that browser profile and sign in.',
+              'Come back here and tap "Check my PC again".',
+            ]),
+            _steps('How to use it', const [
+              'In a chat, write something like "summarise yesterday\'s emails".',
+              'With more than one account open, NeuroDesk asks which one to use and remembers it for that chat.',
+              'Say "switch email account" to change it.',
+              'Replies are shown first and sent only when you say "send it".',
+            ]),
+            Text(tr('NeuroDesk uses the Gmail accounts already open in your browsers and never reads your cookies or passwords.'), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight, height: 1.4)),
           ],
         ),
       ),

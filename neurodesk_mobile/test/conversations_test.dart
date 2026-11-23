@@ -77,7 +77,7 @@ void main() {
     convs.startNew();
     expect(shown(), isEmpty);
     expect(c.read(conversationControllerProvider).activeId, isNull);
-    expect(c.read(conversationControllerProvider).activeTitle, 'NeuroDesk AI');
+    expect(c.read(conversationControllerProvider).activeTitle, 'NeuroDesk Ai');
     await chat.sendToDesktop('second chat');
     expect(server.bodies.where((b) => b.containsKey('command')).last['conversation_id'], 6);
   });

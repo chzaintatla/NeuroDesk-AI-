@@ -50,6 +50,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   flutter_markdown_plus: ^1.0.12
   markdown: ^7.3.1
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:
@@ -64,10 +65,10 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.3
 
 flutter_launcher_icons:
-  image_path: "assets/images/applogo.png"
+  image_path: "assets/images/app_icon.png"
   windows:
     generate: true
-    image_path: "assets/images/applogo.png"
+    image_path: "assets/images/app_icon.png"
     icon_size: 48
 
 # For information on the generic Dart part of this file, see the

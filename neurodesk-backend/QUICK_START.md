@@ -22,7 +22,7 @@ http://localhost:8001/docs
 1. Click on "GET /"
 2. Click "Try it out"
 3. Click "Execute"
-4. See response: `{"message": "NeuroDesk AI Backend Running"}`
+4. See response: `{"message": "NeuroDesk Ai Backend Running"}`
 
 ✅ **Done!** Your API is working!
 
@@ -200,7 +200,7 @@ NEURODESK API QUICK TEST
 ==================================================
 
 1. Health Check...
-✅ {'message': 'NeuroDesk AI Backend Running'}
+✅ {'message': 'NeuroDesk Ai Backend Running'}
 
 2. Registering user...
 ✅ {'message': 'User registered successfully', 'user_id': 1, 'email': 'alice@test.com'}
@@ -235,7 +235,7 @@ NEURODESK API QUICK TEST
 
 ```
 GET  http://localhost:8001/
-     → Returns: {"message": "NeuroDesk AI Backend Running"}
+     → Returns: {"message": "NeuroDesk Ai Backend Running"}
 
 POST http://localhost:8001/auth/register
      → Body: {"name": "", "email": "", "password": ""}

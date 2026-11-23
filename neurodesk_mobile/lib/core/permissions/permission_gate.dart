@@ -21,13 +21,13 @@ const _info = {
   AppPermission.camera: _Info(
     Icons.photo_camera_outlined,
     'Allow camera access',
-    'NeuroDesk AI uses the camera to scan the QR code that pairs this phone with your computer. Nothing is recorded or stored.',
+    'NeuroDesk Ai uses the camera to scan the QR code that pairs this phone with your computer. Nothing is recorded or stored.',
     'Camera',
   ),
   AppPermission.gallery: _Info(
     Icons.photo_library_outlined,
     'Allow photo access',
-    'NeuroDesk AI needs access to your photos and videos so you can choose an image, such as a saved QR code. Only the item you pick is read.',
+    'NeuroDesk Ai needs access to your photos and videos so you can choose an image, such as a saved QR code. Only the item you pick is read.',
     'Photos',
   ),
   AppPermission.notifications: _Info(
@@ -112,7 +112,7 @@ class PermissionGate {
                 delay: const Duration(milliseconds: 220),
                 child: Text(
                   blocked
-                      ? 'To use this, open Settings → NeuroDesk AI → ${info.settingsHint} and switch it on.'
+                      ? 'To use this, open Settings → NeuroDesk Ai → ${info.settingsHint} and switch it on.'
                       : info.why,
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 14, color: AppTheme.textLight, height: 1.4),

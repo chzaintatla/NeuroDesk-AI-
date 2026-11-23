@@ -12,8 +12,8 @@
    "clarification_rate": 0.0208,
    "incorrect_action_proposal_rate": 0.0,
    "false_success_reporting_rate": 0.0,
-   "latency_ms_p50": 132.6,
-   "latency_ms_p95": 183.0
+   "latency_ms_p50": 426.1,
+   "latency_ms_p95": 695.8
   },
   "by_language": {
    "urdu_script": {

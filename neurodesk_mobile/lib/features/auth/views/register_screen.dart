@@ -76,7 +76,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       const SizedBox(height: 8),
                       const Center(child: AccentTitle('Create Your', 'Account')),
                       const SizedBox(height: 10),
-                      Text(tr('Join NeuroDesk AI and unlock the power of AI on your desktop.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.4, color: AppTheme.textLight)),
+                      Text(tr('Join NeuroDesk Ai and unlock the power of AI on your desktop.'), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.4, color: AppTheme.textLight)),
                       const SizedBox(height: 26),
                       AuthField(label: tr('Full Name'), controller: _nameController, hint: 'Enter your full name', icon: Icons.person_outline, action: TextInputAction.next),
                       const SizedBox(height: 16),

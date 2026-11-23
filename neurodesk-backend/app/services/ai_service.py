@@ -127,7 +127,7 @@ def llm_json(messages: list, max_tokens: int = 2048, temperature: float = 0.1, t
     return None
 
 
-PLANNER_SYSTEM_PROMPT = """You are NeuroDesk AI — an intelligent Windows desktop automation planner.
+PLANNER_SYSTEM_PROMPT = """You are NeuroDesk Ai — an intelligent Windows desktop automation planner.
 
 Your job is to convert the user's natural language command into a structured execution plan.
 

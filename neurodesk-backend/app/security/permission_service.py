@@ -114,6 +114,12 @@ _CATEGORY_DEFAULT_RISK = {
 }
 
 
+# Categories the user approved at the moment they created the schedule that is running now (set by app/api/schedules.py around the
+# dispatch, so the task is not left "waiting for approval" with nobody at the phone). "Never allow" still wins over it.
+import contextvars
+SCHEDULED_GRANTS: "contextvars.ContextVar[frozenset]" = contextvars.ContextVar("scheduled_grants", default=frozenset())
+
+
 def category_for_plan(plan: dict) -> str:
     tool = (plan or {}).get("tool", "general")
     return _TOOL_TO_CATEGORY.get(tool, "terminal")
@@ -198,6 +204,8 @@ def policy_decision(db: Session, user_id: int, plan: dict) -> tuple:
         return "allow", category, risk, mode
     if mode == "deny":
         return "deny", category, risk, mode
+    if category in SCHEDULED_GRANTS.get():
+        return "allow", category, risk, mode  # approved for this schedule when it was created (even a critical or ask-first one)
     # "ask_first": things like installing software always get a question, whatever the category's policy
     if mode == "always_allow" and risk != "critical" and not plan.get("ask_first"):
         return "allow", category, risk, mode

@@ -238,6 +238,8 @@ class _MenuPanel extends ConsumerWidget {
                         anim(_Header(onClose: menu.close)),
                         const SizedBox(height: 14),
                         anim(_ProfileCard(onTap: () => menu.closeThen(() => ref.read(mainTabProvider.notifier).go(MainTab.profile)))),
+                        const SizedBox(height: 12),
+                        anim(const _ThemeSwitch()),
                         header('Quick access'),
                         item(Icons.auto_awesome, NeuroColors.habits, 'Smart Habits', () => push(const HabitsScreen())),
                         item(Icons.schedule_rounded, NeuroColors.schedules, 'Schedules', () => push(const SchedulesScreen()), badge: schedules > 0 ? '$schedules ${tr('active')}' : null),
@@ -257,8 +259,6 @@ class _MenuPanel extends ConsumerWidget {
                         item(Icons.help_rounded, NeuroColors.files, 'Help & Support', () => push(const HelpScreen())),
                         item(Icons.info_rounded, const [Color(0xFF94A3B8), Color(0xFF475569)], 'About', () => push(const AboutScreen()), value: 'v$appVersion'),
                         const SizedBox(height: 18),
-                        anim(const _ThemeSwitch()),
-                        const SizedBox(height: 10),
                         anim(
                           Align(
                             alignment: Alignment.centerLeft,
@@ -302,7 +302,7 @@ class _MenuPanel extends ConsumerWidget {
                         ),
                         Padding(
                           padding: const EdgeInsets.only(left: 12),
-                          child: Text('NeuroDesk AI v$appVersion', style: TextStyle(fontSize: 11, color: NeuroColors.muted(context))),
+                          child: Text('NeuroDesk Ai v$appVersion', style: TextStyle(fontSize: 11, color: NeuroColors.muted(context))),
                         ),
                       ],
                     ),

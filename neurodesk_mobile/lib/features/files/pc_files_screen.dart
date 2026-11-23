@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:neurodesk/core/widgets/approval_card.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:flutter/services.dart';
@@ -172,9 +173,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
 
   Future<String?> _ask(String title, String initial) {
     final c = TextEditingController(text: initial);
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    return AppSheet.dialog<String>(context, builder: (ctx) => AlertDialog(
         title: Text(title),
         content: TextField(controller: c, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
         actions: [
@@ -186,9 +185,7 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
   }
 
   Future<void> _confirmDelete(List<Map<String, dynamic>> items) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final ok = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
         title: Text(tr(items.length == 1 ? 'Delete this item?' : 'Delete these items?')),
         content: Text([for (final i in items.take(5)) '• ${i['name']}', if (items.length > 5) '…', '',
           tr('They go to the Recycle Bin on your PC, so they can be restored there. Folders go with everything inside them.')].join('\n')),
@@ -401,7 +398,6 @@ class _PcFilesScreenState extends ConsumerState<PcFilesScreen> with TaskOriginSc
         title: widget.pickFolder ? tr('Choose a folder') : (_selected.isEmpty ? tr('File Management') : trf('{n} selected', {'n': '${_selected.length}'})),
         backIcon: _selected.isEmpty ? Icons.arrow_back_rounded : Icons.close_rounded,
         onBack: _back,
-        leadingTile: _selected.isEmpty ? const IconTile(icon: Icons.folder_rounded, colors: NeuroColors.files) : null,
         actions: [
           if (_selected.isNotEmpty) ...[
             IconButton(tooltip: tr('Select all'), icon: Icon(Icons.select_all, color: iconColor), onPressed: () => setState(() => _selected.addAll(list.map((i) => i['path'] as String)))),

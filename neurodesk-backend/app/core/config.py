@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     # Encrypts stored Gmail tokens. If unset, a key is derived from SECRET_KEY.
     TOKEN_ENCRYPTION_KEY: Optional[str] = None
 
+    # Web portal: comma separated e-mail addresses that are always super administrators (the first admin). Other staff are
+    # given the support / admin role from the admin portal. Bank details for the payment page are set there too.
+    ADMIN_EMAILS: str = ""
+
     # Where chat attachments are stored. On Render, point this at a persistent disk; the default folder is wiped
     # whenever the service is redeployed (attachments then show as "no longer on the server").
     FILES_DIR: Optional[str] = None

@@ -27,7 +27,12 @@ def browsers(tmp_path, monkeypatch):
     }}}))
     ff = tmp_path / "Firefox"
     ff.mkdir()
-    (ff / "profiles.ini").write_text("[Profile0]\nName=default-release\nPath=Profiles/abc.default-release\nDefault=1\n")
+    # as Firefox writes it: the profile it really starts with is named by [Install...]; "Default=1" sits on the old, unused one
+    (ff / "profiles.ini").write_text(
+        "[General]\nStartWithLastProfile=1\n\n"
+        "[Profile0]\nName=default-release\nIsRelative=1\nPath=Profiles/abc.default-release\n\n"
+        "[Install308046B0AF4A39CB]\nDefault=Profiles/abc.default-release\nLocked=1\n\n"
+        "[Profile1]\nName=default\nIsRelative=1\nPath=Profiles/zz.default\nDefault=1\n")
     monkeypatch.setattr(bd, "BROWSERS", {
         "chrome": {**bd.BROWSERS["chrome"], "exe": [chrome_exe], "user_data": ud},
         "edge": {**bd.BROWSERS["edge"], "exe": [tmp_path / "missing.exe"]},
@@ -75,6 +80,23 @@ def test_launch_uses_arguments_not_a_shell(browsers, monkeypatch):
     assert bd.launch("chrome", "x & calc", None)["code"] == "bad_profile"
     assert bd.launch("chrome", None, "file:///C:/x")["code"] == "bad_url"
     assert bd.launch("opera", None, None)["code"] == "unknown_browser"
+
+
+def test_firefox_profiles_are_told_apart_and_the_main_one_is_first(browsers):
+    firefox = next(b for b in bd.discover([])["browsers"] if b["key"] == "firefox")
+    assert [(p["name"], p["last_used"]) for p in firefox["profiles"]] == [("default-release", True), ("default", False)]
+
+
+def test_a_second_firefox_profile_opens_by_name_next_to_a_running_firefox(browsers, monkeypatch):
+    started = []
+    monkeypatch.setattr(bd.subprocess, "Popen", lambda args, **k: started.append(args))
+    assert bd.launch("firefox", "Profiles/zz.default", "https://youtube.com")["ok"]
+    assert started[0][1:] == ["-no-remote", "-P", "default", "https://youtube.com"]
+    assert bd.launch("firefox", "Profiles/abc.default-release", None)["ok"] and started[1][1:] == ["-no-remote", "-P", "default-release"]
+    # only a profile this PC lists is opened: a made-up path or a name that looks like an option is refused
+    assert bd.launch("firefox", "Profiles/nope", None)["code"] == "bad_profile"
+    assert bd.launch("firefox", "../../evil", None)["code"] == "bad_profile"
+    assert len(started) == 2
 
 
 def test_browser_op_relays_and_refuses_unknown(monkeypatch):

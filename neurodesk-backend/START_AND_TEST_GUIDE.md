@@ -72,7 +72,7 @@ curl -X GET "http://localhost:8001/"
 
 **Expected Response:**
 ```json
-{"message": "NeuroDesk AI Backend Running"}
+{"message": "NeuroDesk Ai Backend Running"}
 ```
 
 ### 2. Register New User
@@ -477,7 +477,7 @@ python test_api.py
 1. Testing Health Check
 ==================================================
 Status: 200
-Response: {"message": "NeuroDesk AI Backend Running"}
+Response: {"message": "NeuroDesk Ai Backend Running"}
 
 ==================================================
 2. Testing User Registration
@@ -498,7 +498,7 @@ Response: {
 
 ### Step 1: Import API
 1. Download Postman from https://www.postman.com/
-2. Create new Collection: "NeuroDesk AI"
+2. Create new Collection: "NeuroDesk Ai"
 3. Create new requests
 
 ### Step 2: Create Requests

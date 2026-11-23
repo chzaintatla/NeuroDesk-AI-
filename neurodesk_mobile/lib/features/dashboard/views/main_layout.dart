@@ -12,8 +12,38 @@ import 'package:neurodesk/features/chat/views/chat_screen.dart';
 import 'package:neurodesk/features/history/views/history_screen.dart';
 import 'package:neurodesk/features/tools/views/tools_screen.dart';
 import 'package:neurodesk/features/profile/views/profile_screen.dart';
-import 'package:neurodesk/core/widgets/double_back_exit_wrapper.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:neurodesk/core/i18n.dart';
+
+/// Back on the main screens: the side menu closes first (it handles that itself), then any tab goes back to Home, and on Home the
+/// exit sheet opens. Back (or a swipe down) closes the sheet; its one button, "Tap to exit", leaves the app.
+class _BackScope extends ConsumerStatefulWidget {
+  const _BackScope({required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<_BackScope> createState() => _BackScopeState();
+}
+
+class _BackScopeState extends ConsumerState<_BackScope> {
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (SideMenu.of(context).isOpen) return; // the menu's own back handling closes it
+          final navigator = Navigator.of(context);
+          if (navigator.canPop()) {
+            navigator.pop();
+          } else if (ref.read(mainTabProvider) != 0) {
+            ref.read(mainTabProvider.notifier).goIndex(0);
+          } else {
+            AppSheet.exitApp(context);
+          }
+        },
+        child: widget.child,
+      );
+}
 
 class MainLayout extends ConsumerStatefulWidget {
   const MainLayout({super.key});
@@ -59,9 +89,9 @@ class _MainLayoutState extends ConsumerState<MainLayout> with SingleTickerProvid
   Widget build(BuildContext context) {
     final currentIndex = ref.watch(mainTabProvider);
     ref.listen(mainTabProvider, (_, _) => _tabFade.forward(from: 0));
-    return DoubleBackExitWrapper(
-      child: SideMenu(
-        edgeSwipe: currentIndex == 0, // swiping from the edge is for Home only
+    return SideMenu(
+      edgeSwipe: currentIndex == 0, // swiping from the edge is for Home only
+      child: _BackScope(
         child: Scaffold(
           // IndexedStack keeps every tab alive: the chat tab must keep listening for
           // results from the desktop while another tab is showing.

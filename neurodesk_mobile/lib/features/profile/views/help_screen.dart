@@ -82,7 +82,7 @@ class _HelpScreenState extends State<HelpScreen> {
                             childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 14),
                             iconColor: NeuroColors.accent(context),
                             collapsedIconColor: kChevronGrey,
-                            leading: j == 0 ? IconTile(icon: topics[i].$2, colors: topics[i].$3, size: 34) : const SizedBox(width: 34),
+                            leading: IconTile(icon: topics[i].$2, colors: topics[i].$3, size: 34),
                             title: Text(tr(topics[i].$4[j].$1), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: NeuroColors.title(context))),
                             children: [Align(alignment: AlignmentDirectional.centerStart, child: Text(tr(topics[i].$4[j].$2), style: TextStyle(height: 1.5, color: NeuroColors.muted(context), fontSize: 14)))],
                           ),
@@ -108,7 +108,7 @@ class _HelpScreenState extends State<HelpScreen> {
 Future<String> diagnosticsText(BuildContext context) async {
   final platform = Theme.of(context).platform.name;
   final url = await getServerUrl();
-  return 'NeuroDesk AI mobile $appVersion ($appBuild)\nServer: $url\nTime: ${DateTime.now().toIso8601String()}\nPlatform: $platform\nLanguage: $lang';
+  return 'NeuroDesk Ai mobile $appVersion ($appBuild)\nServer: $url\nTime: ${DateTime.now().toIso8601String()}\nPlatform: $platform\nLanguage: $lang';
 }
 
 Future<void> _copyDiagnostics(BuildContext context) async {

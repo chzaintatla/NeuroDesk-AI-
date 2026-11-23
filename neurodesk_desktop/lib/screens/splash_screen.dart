@@ -34,7 +34,7 @@ class _SplashScreenState extends State<SplashScreen> {
             ),
             const SizedBox(height: 24),
             Text(
-              'NeuroDesk AI',
+              'NeuroDesk Ai',
               style: TextStyle(
                 fontSize: 32,
                 fontWeight: FontWeight.w600,

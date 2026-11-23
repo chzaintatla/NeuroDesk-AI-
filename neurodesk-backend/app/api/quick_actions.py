@@ -75,8 +75,8 @@ def _search(p):
 
 def _youtube(p):
     q = _enc(p.get("query"))
-    if not q:
-        raise HTTPException(status_code=400, detail="Enter something to search for")
+    if not q:  # nothing to search for: YouTube itself
+        return "Open YouTube", _plan("browser", "open_url", "https://www.youtube.com", _start("https://www.youtube.com"), "browser_open")
     return f"Search YouTube: {(p.get('query') or '')[:50]}", _plan("browser", "search", p.get("query", ""), _start(f"https://www.youtube.com/results?search_query={q}"), "browser_open")
 
 
@@ -797,9 +797,8 @@ def _volume_script(level: int) -> str:
 
 
 def _brightness_script(level: int) -> str:
-    return ("try { $m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop; "
-            f"$m.WmiSetBrightness(1, {level}) | Out-Null; \"Brightness set to {level}%\" }} "
-            "catch { \"This screen does not let Windows change its brightness. Use the monitor's own buttons.\" }")
+    from app.api.settings_scripts import brightness_script
+    return brightness_script(level)
 
 
 def _dark_script(light_value: int, word: str) -> str:
@@ -835,10 +834,20 @@ _SETTINGS_PAGES = {
 
 
 def _open_settings(p):
+    """Opens the Settings page on the PC AND reports what is on it (networks, devices, resolution, drives...), so the phone
+    gets the data it asked for instead of only a window opening on a screen nobody is looking at."""
+    from app.api.settings_scripts import SETTINGS_INFO
     page = str((p or {}).get("page", "settings")).lower().strip()
     if page not in _SETTINGS_PAGES:
         raise ValueError("Unknown Settings page.")
-    return (f"Open {page} settings", _plan("system", "open_settings", page, f"Start-Process 'ms-settings:{_SETTINGS_PAGES[page]}'"))
+    # the heading makes the phone show the report as formatted text (bold title, bullet lists) rather than a grey raw-output box
+    script = f"Start-Process 'ms-settings:{_SETTINGS_PAGES[page]}'\n'**{page.title()} settings** (also opened on your PC)'\n''\n"
+    info = SETTINGS_INFO.get(page)
+    if info:
+        script += info
+    else:
+        script += _SYSINFO
+    return (f"Open {page} settings", _plan("system", "open_settings", page, script))
 
 
 _P_LEVEL = [{"name": "level", "label": "Level (0 to 100)", "placeholder": "50", "required": True}]
@@ -848,6 +857,7 @@ _P_PAGE = [{"name": "page", "label": "Settings page", "type": "choice", "options
 # id -> (group, label, icon, params, builder)
 _P_URL =[{"name": "url", "label": "Website address", "placeholder": "example.com", "required": True}]
 _P_QUERY = [{"name": "query", "label": "Search for", "placeholder": "What do you want to find?", "required": True}]
+_P_QUERY_OPT = [{"name": "query", "label": "Search for (leave empty to just open YouTube)", "placeholder": "What do you want to watch?"}]
 _P_FOLDER = [{"name": "folder", "label": "Folder", "type": "choice", "options": list(_FOLDERS), "required": True}]
 _ACTIONS: Dict[str, tuple] = {
     # System
@@ -868,7 +878,7 @@ _ACTIONS: Dict[str, tuple] = {
     # Browser
     "web_open": ("browser", "Open a website", "language", _P_URL, _open_url),
     "web_search": ("browser", "Search the web", "search", _P_QUERY, _search),
-    "web_youtube": ("browser", "Search YouTube", "smart_display", _P_QUERY, _youtube),
+    "web_youtube": ("browser", "Search YouTube", "smart_display", _P_QUERY_OPT, _youtube),
     "web_gmail": ("browser", "Open Gmail", "mail", [], _site("https://mail.google.com", "Gmail")),
     "web_github": ("browser", "Open GitHub", "code", [], _site("https://github.com", "GitHub")),
     "web_maps": ("browser", "Open Google Maps", "map", [], _site("https://maps.google.com", "Google Maps")),
@@ -998,9 +1008,10 @@ async def run_action(req: RunAction, user: User = Depends(get_current_user), db:
     if params.get("url") == "__webmail__":  # "open email on chrome": the user's own web mail
         from app.api.flows import webmail_url
         params["url"] = webmail_url(user.email)
-    if req.action == "mail_send" and (params.get("via") or "neurodesk").lower() == "neurodesk":
-        return await _send_mail_from_server(db, user, req, params)
+    if req.action == "mail_send" and (params.get("via") or "neurodesk").lower() == "neurodesk" and not req.conversation_id:
+        return await _send_mail_from_server(db, user, req, params)  # (in a chat the draft is shown for approval first: mail_draft.py)
     label, plan = spec[4](params)
+    conv = None
     if req.conversation_id:
         conv = conversation_service.get_owned(db, user.id, req.conversation_id)
         if not conv:
@@ -1010,5 +1021,37 @@ async def run_action(req: RunAction, user: User = Depends(get_current_user), db:
             if conversation_service.set_provisional_title(conv, req.prompt):
                 db.commit()
             await conversation_service.push_message(db, user.id, user_msg)
+    if conv is not None:
+        routed = await _route_through_chat(db, user, req, conv, params, plan)
+        if routed is not None:
+            return {"command_id": routed.id, "status": routed.status, "label": label}
     command = await create_and_dispatch(db, user, req.device_id, label, plan, source="mobile", conversation_id=req.conversation_id)
     return {"command_id": command.id, "status": command.status, "label": label}
+
+
+# Actions that, from the Tools screen, work exactly like the same request typed in the chat: they ask where to open it
+# (browser, then profile) before anything opens, and an email is shown for approval before it is sent.
+_WEB_TEXT = {
+    "web_gmail": "open gmail", "mail_gmail": "open gmail", "web_github": "open github", "web_maps": "open google maps", "mail_outlook": "open outlook",
+}
+
+
+async def _route_through_chat(db, user, req, conv, params: dict, plan: dict):
+    from app.services import mail_draft
+
+    if req.action in ("mail_send", "mail_compose"):
+        via = (params.get("via") or "neurodesk").strip().lower() if req.action == "mail_send" else "gmail"
+        return await mail_draft.begin(db, user, req.device_id, conv, mail_draft.fields_from(params, via), "mobile")
+    text = _WEB_TEXT.get(req.action)
+    if req.action == "web_open":
+        text = f"open {plan.get('target')}"
+    elif req.action == "web_search":
+        text = f"search the web for {(params.get('query') or '').strip()}"
+    elif req.action == "web_youtube":
+        q = (params.get("query") or "").strip()
+        text = f"search {q} on youtube" if q else "open youtube"
+    if not text:
+        return None
+    # the same path as the request typed in the chat: it asks which browser, then which profile, then does it
+    from app.api.commands import plan_and_dispatch
+    return await plan_and_dispatch(db, user, req.device_id, text, "mobile", conv.id, record=False)

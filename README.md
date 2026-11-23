@@ -1,6 +1,6 @@
-# NeuroDesk AI
+# NeuroDesk Ai
 
-NeuroDesk AI is an AI-powered desktop automation platform. Control a Windows PC using natural language — from a phone or from the desktop itself — through an AI "brain" that understands commands, plans steps, and executes them on the OS in real time.
+NeuroDesk Ai is an AI-powered desktop automation platform. Control a Windows PC using natural language — from a phone or from the desktop itself — through an AI "brain" that understands commands, plans steps, and executes them on the OS in real time.
 
 ## How it works
 

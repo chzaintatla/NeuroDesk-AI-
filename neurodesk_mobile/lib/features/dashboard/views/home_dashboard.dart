@@ -1,20 +1,20 @@
+import 'package:neurodesk/features/rating/rating_dialog.dart';
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
+import 'package:neurodesk/core/widgets/neuro_kit.dart' show PcSubtitle;
+import 'package:neurodesk/features/dashboard/greeting.dart';
 import 'package:neurodesk/core/widgets/approval_card.dart';
 import 'package:flutter/material.dart';
 import 'package:neurodesk/features/dashboard/widgets/app_drawer.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
-import 'package:neurodesk/core/network/pc_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/animations.dart';
-import 'package:neurodesk/features/dashboard/widgets/emergency_stop.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show isDarkTheme;
 import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/notifications_screen.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/notifications_viewmodel.dart';
-import 'package:neurodesk/features/dashboard/views/desktop_pairing_screen.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
-import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/dashboard_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/device_viewmodel.dart';
 import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
@@ -26,6 +26,8 @@ import 'package:neurodesk/features/files/pc_files_screen.dart';
 import 'package:neurodesk/features/tools/views/schedules_screen.dart';
 import 'package:neurodesk/core/network/websocket_service.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/features/premium/premium_service.dart';
+import 'package:neurodesk/features/premium/pro_widgets.dart';
 import 'package:neurodesk/features/dashboard/widgets/ask_ai_fab.dart';
 
 String _ago(String createdAt) {
@@ -57,6 +59,24 @@ class HomeDashboard extends ConsumerStatefulWidget {
 class _HomeDashboardState extends ConsumerState<HomeDashboard> {
   bool _fabExtended = true; // pill while idle or scrolling up, icon-only while scrolling down
   bool _habitDismissed = false;
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(seconds: 1), () { if (mounted) maybeAskForRating(context); });
+    Future.microtask(() => ref.read(premiumProvider.notifier).refresh()); // an approved payment removes the Pro chip
+    // the greeting changes with the time of day while the screen stays open
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
 
   bool _onScroll(ScrollNotification n) {
     bool? extended;
@@ -65,94 +85,6 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     }
     if (extended != null && extended != _fabExtended) setState(() => _fabExtended = extended!);
     return false;
-  }
-
-  void _openDesktopSheet(BuildContext context, int? deviceId, PcStatus pc, String name, String os) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: AppTheme.primaryBlue.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
-                    child: const Icon(Icons.desktop_windows, color: AppTheme.primaryBlue, size: 28),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tr(name),
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.textDark),
-                        ),
-                        Text(
-                          '$os · ${pc.label}',
-                          style: TextStyle(color: pc.color, fontWeight: FontWeight.w600),
-                        ),
-                        if (pc.locked) Text(tr('Unlock the PC to run tasks; they wait until then.'), style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
-                        if (pc.lastSeenText.isNotEmpty) Text(tr(pc.lastSeenText), style: TextStyle(color: AppTheme.textLight, fontSize: 12.5)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DesktopPairingScreen()));
-                },
-                icon: const Icon(Icons.devices),
-                label: Text(tr('My Devices')),
-              ),
-              const SizedBox(height: 10),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QRScannerScreen()));
-                },
-                icon: const Icon(Icons.qr_code_scanner),
-                label: Text(tr('Scan QR to pair')),
-              ),
-              if (deviceId != null) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(50),
-                    foregroundColor: Colors.red,
-                    side: const BorderSide(color: Colors.red),
-                  ),
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    confirmEmergencyStop(context, deviceId);
-                  },
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: Text(tr('Emergency Stop')),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -167,22 +99,14 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final profile = ref.watch(profileViewModelProvider).value;
     final devicesState = ref.watch(deviceViewModelProvider);
     final historyState = ref.watch(historyViewModelProvider);
-    final pc = ref.watch(pcStatusProvider); // the PC itself, not this phone's connection
     final habitSuggestion = ref.watch(habitSuggestionProvider);
     final unread = ref.watch(unreadNotificationsProvider);
 
     final devices = devicesState.value ?? const [];
-    final deviceName = devices.isNotEmpty ? devices.first.deviceName : 'No device';
-    final deviceOs = devices.isNotEmpty ? devices.first.os : '-';
     final deviceId = devices.isNotEmpty ? devices.first.id : null;
 
-    final hour = DateTime.now().hour;
-    final greeting = hour < 12
-        ? 'Good Morning'
-        : hour < 18
-        ? 'Good Afternoon'
-        : 'Good Evening';
-    final first = (profile?.name.split(' ').first ?? '').trim();
+    final greeting = greetingFor(DateTime.now());
+    final first = shortName(profile?.name);
 
     final tiles = <_Tile>[
       _Tile('Automate', Icons.auto_awesome, const [Color(0xFF8B5CF6), Color(0xFF6D4AFF)], (c, r) => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const SchedulesScreen()))),
@@ -220,30 +144,17 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                     Row(
                       children: [
                         Builder(
-                          builder: (context) => Container(
-                            decoration: BoxDecoration(
-                              color: AppTheme.surface.withValues(alpha: 0.85),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: AppTheme.border),
-                            ),
-                            child: IconButton(tooltip: tr('Menu'), icon: const Icon(Icons.menu_rounded, size: 26), onPressed: () => SideMenu.of(context).open()),
-                          ),
+                          builder: (context) => IconButton(tooltip: tr('Menu'), icon: const Icon(Icons.menu_rounded, size: 26), onPressed: () => SideMenu.of(context).open()),
                         ),
                         const Spacer(),
                         const PendingApprovalsButton(),
+                        const ProChip(),
                         Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            Container(
-                              decoration: BoxDecoration(
-                                color: AppTheme.surface.withValues(alpha: 0.85),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: AppTheme.border),
-                              ),
-                              child: IconButton(
-                                icon: const Icon(Icons.notifications_none_rounded, size: 26),
-                                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
-                              ),
+                            IconButton(
+                              icon: const Icon(Icons.notifications_none_rounded, size: 26),
+                              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
                             ),
                             Positioned(
                               top: -2,
@@ -278,35 +189,11 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                             children: [
                               Text(
                                 '${tr(greeting)} 👋${first.isEmpty ? '' : '\n$first'}',
-                                style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                                key: const ValueKey('home_greeting'),
+                                style: TextStyle(fontSize: 22, height: 1.25, fontWeight: FontWeight.w600, color: AppTheme.textDark),
                               ),
                               const SizedBox(height: 6),
-                              Text(tr('Ready to automate your day?'), style: TextStyle(fontSize: 15.5, color: AppTheme.textLight)),
-                              const SizedBox(height: 10),
-                              GestureDetector(
-                                onTap: () => _openDesktopSheet(context, deviceId, pc, deviceName, deviceOs),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(color: pc.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.circle, size: 9, color: pc.color),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          tr(deviceId == null ? 'No PC paired' : '$deviceName · ${pc.label}'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pc.color),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Icon(Icons.keyboard_arrow_down, size: 16, color: AppTheme.textLight),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                              const PcSubtitle(),
                             ],
                           ),
                         ),
@@ -371,11 +258,19 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                                           child: Icon(tiles[i].icon, color: Colors.white, size: 28),
                                         ),
                                         const SizedBox(height: 10),
-                                        Text(
-                                          tr(tiles[i].label),
-                                          textAlign: TextAlign.center,
-                                          maxLines: 2,
-                                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textDark, height: 1.2),
+                                        // two lines of room for every label, so one that wraps ("File Management") does not push its icon up
+                                        SizedBox(
+                                          height: 32,
+                                          child: Align(
+                                            alignment: Alignment.topCenter,
+                                            child: Text(
+                                              tr(tiles[i].label),
+                                              textAlign: TextAlign.center,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.textDark, height: 1.2),
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -392,7 +287,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
                       children: [
                         Text(
                           tr('Recent Tasks'),
-                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppTheme.textDark),
                         ),
                         GestureDetector(
                           onTap: () => ref.read(mainTabProvider.notifier).go(MainTab.history),

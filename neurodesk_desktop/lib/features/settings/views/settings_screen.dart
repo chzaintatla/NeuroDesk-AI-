@@ -1,3 +1,4 @@
+import '../../premium/premium.dart';
 import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -5,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/config/agent_key.dart';
 import '../../../core/theme.dart';
 import '../../../core/i18n.dart';
 import '../../../core/responsive_layout.dart';
@@ -89,6 +92,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             child: ListView(
               padding: EdgeInsets.all(responsive.paddingMargin30),
               children: [
+                const ProCard(),
                 if (!wide)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
@@ -155,7 +159,8 @@ Widget _row(String label, Widget trailing, {String? help}) => Padding(
       ]),
     );
 
-Widget _info(String label, String value) => _row(label, Flexible(child: SelectableText(value, textAlign: TextAlign.end, style: TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w600))));
+// the value fills the right half and is aligned to its end, like the controls of the other rows
+Widget _info(String label, String value) => _row(label, Expanded(child: SelectableText(value, textAlign: TextAlign.end, style: TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w600))));
 
 void _snack(BuildContext context, String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
@@ -333,6 +338,7 @@ class _ConnectionSectionState extends ConsumerState<_ConnectionSection> {
       return;
     }
     await DeviceCredential.clear(id);
+    await _TrustedPhonesState.forgetAll(); // a PC that is no longer paired trusts no phone
     ref.read(desktopWsServiceProvider).disconnect();
     if (mounted) context.go('/connection');
   }
@@ -466,6 +472,73 @@ class _PermissionsSectionState extends State<_PermissionsSection> {
             help: 'Turning this off only stops the notification. The request still waits in the pending list and nothing is approved for you.'),
         _row('Show approvals on my other device', Switch(value: _elsewhere, onChanged: (v) => _setPref('permission_notify_other_devices', v, (x) => setState(() => _elsewhere = x))),
             help: 'If the app you started a task in is not connected, also ask on your other NeuroDesk device. Off by default: the request waits for the right app.'),
+        const SizedBox(height: 12),
+        const _TrustedPhones(),
+      ]);
+}
+
+/// Phones this PC lets start Remote Desktop without the question. The list is the agent's own file on this PC: it is added to
+/// only by a Yes in the question on this PC, and can be removed from here.
+class _TrustedPhones extends StatefulWidget {
+  const _TrustedPhones();
+
+  @override
+  State<_TrustedPhones> createState() => _TrustedPhonesState();
+}
+
+class _TrustedPhonesState extends State<_TrustedPhones> {
+  static const _agent = 'http://127.0.0.1:8002';
+  List<Map<String, dynamic>>? _phones;
+  String? _error;
+
+  /// Forgets every trusted phone (used when the PC is unpaired).
+  static Future<void> forgetAll() async {
+    try {
+      await http.post(Uri.parse('$_agent/remote/trusted/clear'), headers: AgentKey.headers({'Content-Type': 'application/json'})).timeout(const Duration(seconds: 5));
+    } catch (_) {} // the agent may be off; then the list is asked about again anyway because the pairing credential is gone
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await http.get(Uri.parse('$_agent/remote/trusted'), headers: AgentKey.headers()).timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
+      final list = (jsonDecode(res.body) as Map)['phones'] as List? ?? const [];
+      if (mounted) setState(() => _phones = [for (final p in list) (p as Map).cast<String, dynamic>()]);
+    } catch (e) {
+      if (mounted) setState(() => _error = tr('The agent on this PC is not running.'));
+    }
+  }
+
+  Future<void> _remove(String id) async {
+    try {
+      await http.delete(Uri.parse('$_agent/remote/trusted/$id'), headers: AgentKey.headers()).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+    await _load();
+  }
+
+  String _when(num seconds) {
+    if (seconds <= 0) return '-';
+    final d = DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round());
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _title('Trusted phones', 'Phones that may start Remote Desktop on this PC without asking. You choose this in the question that appears on this PC. A phone that is not used for 30 days is asked about again.'),
+        if (_error != null) Text(_error!, style: TextStyle(color: AppTheme.textLight, fontSize: 13)),
+        if (_error == null && _phones != null && _phones!.isEmpty) Text(tr('No phone is trusted. Remote Desktop asks every time.'), key: const ValueKey('no_trusted_phones'), style: TextStyle(color: AppTheme.textLight, fontSize: 13)),
+        for (final p in _phones ?? const <Map<String, dynamic>>[])
+          _row('${p['requester'] ?? ''}', TextButton(
+            key: ValueKey('remove_trusted_${p['id']}'),
+            onPressed: () => _remove('${p['id']}'),
+            child: Text(tr('Remove'), style: const TextStyle(color: AppTheme.errorRed)),
+          ), help: '${tr('Trusted since')} ${_when((p['added'] as num?) ?? 0)} · ${tr('last used')} ${_when((p['last_used'] as num?) ?? 0)}'),
       ]);
 }
 
@@ -701,6 +774,11 @@ class _AdvancedSection extends ConsumerWidget {
         _info('Agent address', 'http://127.0.0.1:8002'),
         _info('Windows', Platform.operatingSystemVersion),
         const SizedBox(height: 12),
+        _row('Rate NeuroDesk', OutlinedButton.icon(
+          onPressed: () => showDialog(context: context, builder: (_) => const _FeedbackDialog()),
+          icon: const Icon(Icons.star_outline_rounded, size: 18),
+          label: Text(tr('Send feedback')),
+        )),
         _row('Reset this app\'s settings', OutlinedButton(
           onPressed: () async {
             final ok = await showDialog<bool>(
@@ -721,4 +799,46 @@ class _AdvancedSection extends ConsumerWidget {
           child: Text(tr('Reset')),
         )),
       ]);
+}
+
+
+/// Star rating and a message, sent to the server where an admin reads it (Admin portal > Feedback).
+class _FeedbackDialog extends StatefulWidget {
+  const _FeedbackDialog();
+  @override
+  State<_FeedbackDialog> createState() => _FeedbackDialogState();
+}
+
+class _FeedbackDialogState extends State<_FeedbackDialog> {
+  int _rating = 0;
+  final _message = TextEditingController();
+  bool _busy = false;
+
+  Future<void> _send() async {
+    if (_rating == 0 && _message.text.trim().isEmpty) return;
+    setState(() => _busy = true);
+    var ok = false;
+    try {
+      final r = await apiClient.postFormData('/support/messages', {
+        'kind': 'feedback',
+        'message': _message.text.trim(),
+        if (_rating > 0) 'rating': '$_rating',
+        'diagnostics': 'NeuroDesk desktop app, ${Platform.operatingSystemVersion}',
+      });
+      ok = r.statusCode == 201;
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(ok ? 'Thank you for your feedback!' : 'Could not send. Check your connection and try again.'))));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(tr('Rate NeuroDesk')),
+        content: SizedBox(width: 380, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [for (var i = 1; i <= 5; i++) IconButton(tooltip: '$i', onPressed: () => setState(() => _rating = i), icon: Icon(i <= _rating ? Icons.star_rounded : Icons.star_border_rounded, color: const Color(0xFFF4B740), size: 30))]),
+          TextField(controller: _message, minLines: 2, maxLines: 4, maxLength: 1000, decoration: InputDecoration(hintText: tr('Tell us what you like or what to improve (optional)'))),
+        ])),
+        actions: [TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: Text(tr('Cancel'))), FilledButton(onPressed: _busy ? null : _send, child: Text(tr('Send')))],
+      );
 }

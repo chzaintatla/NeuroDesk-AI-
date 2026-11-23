@@ -3,12 +3,12 @@ import 'package:neurodesk/features/tools/views/form_fill_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:flutter/material.dart';
+import 'package:neurodesk/features/tools/views/email_digest_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
 import 'package:neurodesk/features/files/pc_files_screen.dart';
 import 'package:neurodesk/features/remote_desktop/presentation/screens/remote_desktop_screen.dart';
-import 'package:neurodesk/features/remote_view/remote_view_screen.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -155,15 +155,6 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
           }
           await Navigator.of(c).push(MaterialPageRoute(builder: (_) => RemoteDesktopScreen(deviceId: id)));
         }, badge: 'Live'),
-        _ToolCard('Remote View', 'See and use your PC browser', 'screen', Icons.cast_connected_rounded, NeuroColors.screen, (c) async {
-          final id = (await SharedPreferences.getInstance()).getInt('paired_device_id');
-          if (!c.mounted) return;
-          if (id == null) {
-            showStatusSnackBar(c, 'Pair a PC first (scan its QR code).', kind: StatusKind.failed);
-            return;
-          }
-          await Navigator.of(c).push(MaterialPageRoute(builder: (_) => RemoteViewScreen(deviceId: id)));
-        }, badge: 'Live'),
         _ToolCard('App Control', 'Open, close and arrange apps', 'apps', Icons.apps_rounded, NeuroColors.apps,
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const AppsScreen())), badge: 'Apps'),
         _ToolCard('Web Automation', 'Browse, search, open sites', 'web', Icons.language, NeuroColors.web,
@@ -178,6 +169,8 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const CreateTaskScreen())), badge: 'New'),
         _ToolCard('Email', 'Compose and open mail', 'email', Icons.mail_rounded, NeuroColors.email,
             (c) => _openGroup(c, _view('email', label: tr('Email'), description: 'Compose and open mail')), count: _count('email')),
+        _ToolCard('AI Email Summary', 'Summaries of your inbox, by day or range', 'email', Icons.auto_awesome_rounded, NeuroColors.email,
+            (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const EmailSummaryScreen())), badge: 'New'),
       ];
 
   static const _chips = [('all', 'All'), ('system', 'System'), ('files', 'Files'), ('web', 'Web'), ('screen', 'Screen'), ('email', 'Email'), ('apps', 'Apps'), ('automation', 'Automation')];
@@ -203,10 +196,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(tr('Tools'), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: NeuroColors.title(context))),
-                        Text(tr('Control your PC from here'), style: TextStyle(fontSize: 14, color: NeuroColors.muted(context))),
-                      ]),
+                      child: const ScreenTitle('Tools'),
                     ),
                     Tooltip(
                       message: tr('Search tools'),
@@ -320,7 +310,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
 
   /// Wide gradient card for the pinned tools.
   Widget _pinned(String title, String sub, IconData icon, List<Color> colors, Widget screen) => SizedBox(
-        height: 108,
+        height: 124,
         child: GlassCard(
           gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
           padding: const EdgeInsets.all(14),
@@ -332,8 +322,10 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
               child: Icon(icon, color: Colors.white, size: 20),
             ),
             const Spacer(),
-            Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-            Text(tr(sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12)),
+            Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            // room for two lines in every card, so the titles of two cards side by side stay level
+            SizedBox(height: 30, child: Text(tr(sub), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12, height: 1.25))),
           ]),
         ),
       );
@@ -400,12 +392,6 @@ class _ActionsScreenState extends State<ActionsScreen> with TaskOriginScreen<Act
         'browser' => NeuroColors.web,
         'email' => NeuroColors.email,
         _ => (widget.group['label'] as String).contains('Screen') ? NeuroColors.screen : NeuroColors.system,
-      };
-
-  IconData get _groupIcon => switch (widget.group['id']) {
-        'browser' => Icons.language,
-        'email' => Icons.mail_rounded,
-        _ => (widget.group['label'] as String).contains('Screen') ? Icons.desktop_windows_rounded : Icons.settings_rounded,
       };
 
   Future<void> _run(Map<String, dynamic> action) async {
@@ -593,7 +579,7 @@ class _ActionsScreenState extends State<ActionsScreen> with TaskOriginScreen<Act
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tr('Describe what you need'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: NeuroColors.title(ctx))),
           const SizedBox(height: 4),
-          Text(trf('NeuroDesk AI will do it on your PC ({g}).', {'g': tr(widget.group['label'] as String)}), style: TextStyle(fontSize: 13, color: NeuroColors.muted(ctx))),
+          Text(trf('NeuroDesk Ai will do it on your PC ({g}).', {'g': tr(widget.group['label'] as String)}), style: TextStyle(fontSize: 13, color: NeuroColors.muted(ctx))),
           const SizedBox(height: 14),
           TextField(controller: c, autofocus: true, minLines: 2, maxLines: 5, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: tr('e.g. open my downloads and sort by date'))),
           const SizedBox(height: 14),
@@ -628,8 +614,6 @@ class _ActionsScreenState extends State<ActionsScreen> with TaskOriginScreen<Act
 
     return NeuroScaffold(
       title: tr(widget.group['label'] as String),
-      subtitle: widget.group['description'] == null ? null : tr(widget.group['description'] as String),
-      leadingTile: IconTile(icon: _groupIcon, colors: _groupColors, size: 44),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
@@ -942,8 +926,6 @@ class _HabitsScreenState extends State<HabitsScreen> {
   Widget build(BuildContext context) {
     return NeuroScaffold(
       title: tr('Smart Habits'),
-      subtitle: tr('Actions you use most — run them in one tap'),
-      leadingTile: const IconTile(icon: Icons.auto_awesome, colors: NeuroColors.habits),
       actions: [IconButton(tooltip: tr('Refresh'), onPressed: _load, icon: Icon(Icons.refresh_rounded, color: NeuroColors.title(context)))],
       body: _loading
           ? const Center(child: CircularProgressIndicator())

@@ -88,7 +88,8 @@ EVENTS: Dict[str, Tuple[dict, dict]] = {
     "browser_action": ({"action": _one_of("navigate", "search", *browser_controller.ACTIONS)}, {"value": _str(2000, True)}),
     "monitor_select": ({"index": _num(0, 15, True)}, {}),
     "quality_change": ({"quality": _one_of("auto", "low", "balanced", "high")}, {}),
-    "screenshot_request": ({}, {}),
+    # width / quality: a small, light picture for a slow network; frame: one of the pictures of the low-bandwidth view (not logged one by one)
+    "screenshot_request": ({}, {"width": _num(240, 2560, True), "quality": _num(20, 90, True), "frame": _bool}),
     "control_mode_change": ({"mode": _one_of("manual", "ai", "collaborative")}, {}),
     "agent_pause": ({}, {}),
     "agent_resume": ({}, {}),

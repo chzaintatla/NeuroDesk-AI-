@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/widgets/crown_icon.dart';
 import 'package:neurodesk/core/widgets/neuro_kit.dart';
-import 'package:neurodesk/features/auth/views/forgot_password_screen.dart';
+import 'package:neurodesk/features/profile/views/change_password_screen.dart';
 import 'package:neurodesk/features/history/viewmodels/history_viewmodel.dart';
 import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/profile/views/email_accounts_screen.dart';
@@ -64,7 +65,7 @@ class AccountInfoScreen extends ConsumerWidget {
         decoration: BoxDecoration(gradient: kBrandGradient, borderRadius: BorderRadius.circular(22), boxShadow: [BoxShadow(color: const Color(0xFF4F46E5).withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 8))]),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const Icon(Icons.workspace_premium_rounded, color: Colors.white),
+            const CrownIcon(size: 26),
             const SizedBox(width: 8),
             Expanded(child: Text(tr('Free plan'), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800))),
             FilledButton(
@@ -93,7 +94,7 @@ class AccountInfoScreen extends ConsumerWidget {
         ]),
       ),
       SettingsGroup(header: 'Security', children: [
-        SettingsRow(icon: Icons.password_rounded, colors: NeuroColors.system, title: 'Change password', subtitle: 'We email you a code to set a new one', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()))),
+        SettingsRow(icon: Icons.password_rounded, colors: NeuroColors.system, title: 'Change password', subtitle: 'Enter your current password and choose a new one', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePasswordScreen()))),
         SettingsRow(icon: Icons.link_rounded, colors: NeuroColors.email, title: 'Linked accounts', subtitle: 'Email accounts open in your PC browsers', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EmailAccountsScreen()))),
       ]),
     ];

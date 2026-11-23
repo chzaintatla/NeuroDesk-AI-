@@ -26,6 +26,8 @@ from app.api import quick_actions
 from app.api.deps import get_current_user, get_db
 from app.database.db import SessionLocal
 from app.database.models import Command, Device, Schedule, TaskExecution, User
+from app.security import permission_service
+from app.services import schedule_permissions
 from app.services.dispatch_service import create_and_dispatch
 from app.services.notify_service import notify
 
@@ -86,12 +88,15 @@ async def _dispatch(db: Session, schedule: Schedule) -> str:
     device = db.query(Device).filter(Device.id == schedule.device_id, Device.user_id == schedule.user_id).first()
     if not user or not device:
         return "PC no longer exists"
+    params, grants = schedule_permissions.split_params(schedule.params_json)
+    # what the user approved when they created this schedule passes for this run (nobody is at the phone to answer a question)
+    token = permission_service.SCHEDULED_GRANTS.set(frozenset(grants))
     try:
         if schedule.action_id:
             spec = quick_actions._ACTIONS.get(schedule.action_id)
             if not spec:
                 return "That action no longer exists"
-            label, plan = spec[4](json.loads(schedule.params_json or "{}"))
+            label, plan = spec[4](params)
             command = await create_and_dispatch(db, user, device.id, label, plan, source="mobile")
         else:
             # the same pipeline as a typed chat message: rules, then the AI choosing registry tools
@@ -107,6 +112,8 @@ async def _dispatch(db: Session, schedule: Schedule) -> str:
     except Exception as exc:  # never let one bad schedule stop the loop
         log.exception("Schedule %s failed", schedule.id)
         return f"Error: {type(exc).__name__}"
+    finally:
+        permission_service.SCHEDULED_GRANTS.reset(token)
     return {
         "awaiting_permission": "Waiting for your approval",
         "denied": "Blocked by your permission settings",
@@ -141,6 +148,11 @@ async def tick(now: Optional[datetime] = None) -> int:
             db.commit()
     finally:
         db.close()
+    try:  # email digest schedules share this loop (same persistent timetable, own execution records)
+        from app.services import email_digest
+        fired += await email_digest.tick_due(now)
+    except Exception:
+        log.exception("Email digest tick failed")
     return fired
 
 
@@ -161,9 +173,10 @@ def _days(s: Schedule) -> List[int]:
 
 
 def _out(s: Schedule) -> dict:
+    params, grants = schedule_permissions.split_params(s.params_json)
     return {
-        "id": s.id, "name": s.name, "command": s.command, "action_id": s.action_id,
-        "params": json.loads(s.params_json or "{}"), "device_id": s.device_id, "kind": s.kind,
+        "id": s.id, "name": s.name, "command": s.command, "action_id": s.action_id, "grants": grants,
+        "params": params, "device_id": s.device_id, "kind": s.kind,
         "time": s.run_time, "date": s.run_date, "days": _days(s), "enabled": bool(s.enabled),
         "tz_offset_minutes": s.tz_offset_minutes,
         "next_run_at": s.next_run_at.isoformat() + "Z" if s.next_run_at else None,
@@ -184,6 +197,14 @@ class ScheduleIn(BaseModel):
     days: List[int] = []
     tz_offset_minutes: int = Field(default=0, ge=-840, le=840)
     enabled: bool = True
+    grants: List[str] = []  # permission categories the user approved for this schedule (see services/schedule_permissions.py)
+
+
+class SchedulePreviewIn(BaseModel):
+    command: str = Field(default="", max_length=300)
+    action_id: Optional[str] = None
+    params: Optional[dict] = None
+    device_id: int
 
 
 class SchedulePatch(BaseModel):
@@ -210,20 +231,34 @@ def list_schedules(user: User = Depends(get_current_user), db: Session = Depends
     return [_out(s) for s in rows]
 
 
+@router.post("/preview")
+async def preview_schedule(body: SchedulePreviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What this task will need permission for, so the phone can ask for all of it now (before the schedule is saved)."""
+    if not db.query(Device).filter(Device.id == body.device_id, Device.user_id == user.id).first():
+        raise HTTPException(status_code=404, detail="Device not found or not owned by user")
+    return await run_in_threadpool(schedule_permissions.analyse, db, user, body.device_id, body.command, body.action_id, body.params)
+
+
 @router.post("/")
-def create_schedule(body: ScheduleIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def create_schedule(body: ScheduleIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if db.query(Schedule).filter(Schedule.user_id == user.id).count() >= MAX_PER_USER:
         raise HTTPException(status_code=400, detail=f"You can have up to {MAX_PER_USER} schedules")
     if not db.query(Device).filter(Device.id == body.device_id, Device.user_id == user.id).first():
         raise HTTPException(status_code=404, detail="Device not found or not owned by user")
     default_name = _validate_task(body)
+    stored = dict(body.params or {})
+    if body.grants:
+        analysis = await run_in_threadpool(schedule_permissions.analyse, db, user, body.device_id, body.command, body.action_id, body.params)
+        approved = schedule_permissions.approved_categories(analysis, body.grants)
+        if approved:
+            stored[schedule_permissions.GRANTS_KEY] = approved
     now = datetime.utcnow()
     nxt = compute_next_run(body.kind, body.time, body.days, body.date, body.tz_offset_minutes, now)
     if nxt is None:
         raise HTTPException(status_code=400, detail="That time has already passed. Pick a time in the future.")
     s = Schedule(
         user_id=user.id, device_id=body.device_id, name=(body.name.strip() or default_name),
-        command=body.command.strip(), action_id=body.action_id, params_json=json.dumps(body.params or {}),
+        command=body.command.strip(), action_id=body.action_id, params_json=json.dumps(stored),
         kind=body.kind, run_time=body.time, run_date=body.date if body.kind == "once" else None,
         days=",".join(str(d) for d in sorted(set(body.days))) if body.kind == "weekly" else "",
         tz_offset_minutes=body.tz_offset_minutes, enabled=1 if body.enabled else 0, next_run_at=nxt,

@@ -64,7 +64,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         children: staggerList([
           AuthTitle(lead: 'Create Your', accent: 'Account', p: p),
           const SizedBox(height: 10),
-          Text(tr('Join NeuroDesk AI and unlock the power of AI on your desktop.'),
+          Text(tr('Join NeuroDesk Ai and unlock the power of AI on your desktop.'),
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15, height: 1.4)),
           const SizedBox(height: 26),
           AuthField(label: tr('Full Name'), hint: 'Enter your full name', icon: Icons.person_outline, controller: _name, p: p, action: TextInputAction.next),

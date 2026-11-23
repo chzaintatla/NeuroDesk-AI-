@@ -380,7 +380,66 @@ def _find_app(app_id: str) -> dict:
 
 
 def _windows_of(app: dict) -> list:
-    return [g for g in get_running_applications()["running"] if g.get("app_id") == app["app_id"]]
+    groups = [g for g in get_running_applications()["running"] if g.get("app_id") == app["app_id"]]
+    if groups or (app.get("launch") or {}).get("kind") != "shell_appsfolder":
+        return groups
+    # A Store app (Calculator, Settings, Photos...) runs inside Windows' ApplicationFrameHost, so its window is not tied to the app by
+    # program. Without this a launched Calculator was "not found", never brought to the front, and "already open" was never noticed.
+    want = _norm(app.get("name") or "")
+    wins = [w for w in app_windows() if want and _norm(w["title"]).split(" ")[:len(want.split())] == want.split()]
+    if not wins:
+        return []
+    return [{"app_id": app["app_id"], "name": app.get("name"), "windows": wins, "window_count": len(wins), "active": False}]
+
+
+def bring_to_front(hwnd: int) -> bool:
+    """Puts a window on top of everything and gives it the keyboard focus, even when Windows' focus-stealing rules would
+    normally only flash its taskbar button: restore if minimised, tap Alt (unlocks SetForegroundWindow), attach to the
+    foreground thread, pop it topmost then back to normal (so it stays above but is not pinned). Returns whether it is
+    now the foreground window."""
+    if _user32 is None or not hwnd or not _user32.IsWindow(hwnd):
+        return False
+    try:
+        u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32")
+        u.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+        u.SetForegroundWindow.argtypes = [wt.HWND]
+        u.BringWindowToTop.argtypes = [wt.HWND]
+        u.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+        u.GetForegroundWindow.restype = wt.HWND
+        u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.c_void_p]
+        h = wt.HWND(hwnd)
+        if u.IsIconic(h):
+            u.ShowWindow(h, SW["restore"])
+        fg = u.GetForegroundWindow()
+        fg_thread = u.GetWindowThreadProcessId(fg, None) if fg else 0
+        me = k.GetCurrentThreadId()
+        attached = bool(fg_thread and fg_thread != me and u.AttachThreadInput(me, fg_thread, True))
+        try:
+            u.keybd_event(0x12, 0, 0, 0)  # Alt down/up: Windows then allows this process to take the foreground
+            u.keybd_event(0x12, 0, 2, 0)
+            flags = 0x1 | 0x2 | 0x40  # NOMOVE | NOSIZE | SHOWWINDOW
+            u.SetWindowPos(h, wt.HWND(-1), 0, 0, 0, 0, flags)  # topmost: above everything
+            u.SetWindowPos(h, wt.HWND(-2), 0, 0, 0, 0, flags)  # back to a normal window, still on top of the others
+            u.BringWindowToTop(h)
+            u.SetForegroundWindow(h)
+        finally:
+            if attached:
+                u.AttachThreadInput(me, fg_thread, False)
+        time.sleep(0.25)
+        return int(u.GetForegroundWindow() or 0) == int(hwnd)
+    except Exception:
+        return False
+
+
+def _front_app(app: dict, wins: list = None) -> None:
+    """Brings the app's newest window to the front (called after every launch)."""
+    try:
+        groups = wins if wins is not None else _windows_of(app)
+        hs = [w["hwnd"] for g in groups for w in g.get("windows", [])]
+        if hs:
+            bring_to_front(hs[-1])
+    except Exception:
+        pass
 
 
 def launch(app_id: str, new_instance: bool = False, wait_s: float = 15.0) -> dict:
@@ -389,8 +448,9 @@ def launch(app_id: str, new_instance: bool = False, wait_s: float = 15.0) -> dic
         raise AppError("no_launch_target", f"{app['name']} has no registered way to be opened (it is not in the Start menu).")
     already = _windows_of(app)
     if already and not new_instance:
+        _front_app(app, already)  # it is open already: bring it to the top of the screen
         return {"ok": True, "already_running": True, "verified": True, "app": _brief(app), "running": already,
-                "message": f"{app['name']} is already open."}
+                "message": f"{app['name']} is already open; it is in front now."}
     before = {w["hwnd"] for w in app_windows()}
     lk = app["launch"]
     try:
@@ -410,9 +470,12 @@ def _await_window(app: dict, before: set, wait_s: float) -> dict:
         mine = _windows_of(app)
         new = [w for g in mine for w in g["windows"] if w["hwnd"] not in before]
         if new:
-            return {"ok": True, "verified": True, "app": _brief(app), "window": new[0], "running": mine}
+            time.sleep(0.6)  # let the window finish drawing, then put it on top of everything
+            front = bring_to_front(new[0]["hwnd"])
+            return {"ok": True, "verified": True, "app": _brief(app), "window": new[0], "running": mine, "in_front": front}
     mine = _windows_of(app)
     if mine:
+        _front_app(app, mine)
         return {"ok": True, "verified": True, "app": _brief(app), "running": mine, "note": "It opened in a window that was already there."}
     return {"ok": True, "verified": False, "app": _brief(app),
             "message": f"Asked Windows to open {app['name']}, but no window of it appeared within {int(wait_s)} seconds (it may be starting slowly, "
@@ -470,10 +533,7 @@ def window_action(hwnd: int, pid: int, action: str) -> dict:
         return {"ok": True, "verified": False, "window": {**w, "state": _state(hwnd)},
                 "message": "The window is still open — it may be asking to save. Answer it on the PC; NeuroDesk does not discard unsaved work."}
     if action == "focus":
-        if _user32.IsIconic(hwnd):
-            _user32.ShowWindow(hwnd, SW["restore"])
-        _user32.SetForegroundWindow(hwnd)
-        time.sleep(0.4)
+        bring_to_front(hwnd)
         ok = int(_user32.GetForegroundWindow() or 0) == hwnd
         return {"ok": True, "verified": ok, "window": {**w, "state": _state(hwnd), "active": ok},
                 **({} if ok else {"message": "Windows did not let the window come to the front (it only allows that in some cases); it was restored."})}

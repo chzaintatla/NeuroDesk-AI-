@@ -1,10 +1,11 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/app_colors.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/theme.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:neurodesk/core/widgets/neuro_kit.dart';
 
 /// Pieces shared by the Profile tab and its sub-screens: grouped glass sections with 56px rows,
@@ -384,62 +385,26 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton> with SingleTi
 
 /// A bottom sheet in the app's glass look with a drag handle; [builder] gives the content.
 Future<T?> showGlassSheet<T>(BuildContext context, {required WidgetBuilder builder, bool scrollable = false}) {
+  // the same frame as AppSheet (surface colour, handle, 24px padding), so every sheet in the app looks alike
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) {
-      final dark = Theme.of(ctx).brightness == Brightness.dark;
-      return Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
-              decoration: BoxDecoration(
-                color: (dark ? const Color(0xFF1C1745) : Colors.white).withValues(alpha: 0.94),
-                border: Border(top: BorderSide(color: NeuroColors.border(ctx))),
-              ),
-              child: SafeArea(
-                top: false,
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const SizedBox(height: 10),
-                  Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: NeuroColors.border(ctx), borderRadius: BorderRadius.circular(3)))),
-                  Flexible(child: scrollable ? SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 14, 20, 20), child: builder(ctx)) : Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 20), child: builder(ctx))),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(24, 12, 24, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(3)))),
+          const SizedBox(height: 18),
+          Flexible(child: scrollable ? SingleChildScrollView(child: builder(ctx)) : builder(ctx)),
+        ]),
+      ),
+    ),
   );
 }
 
-/// A rounded confirmation dialog. Returns true when the user confirmed.
-Future<bool> confirmAction(BuildContext context, {required String title, required String message, required String confirmLabel, bool danger = true, IconData? icon}) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      icon: icon == null ? null : Icon(icon, color: danger ? kDangerRed : NeuroColors.accent(ctx), size: 30),
-      title: Text(tr(title), textAlign: TextAlign.center),
-      content: Text(tr(message), textAlign: TextAlign.center, style: TextStyle(color: NeuroColors.muted(ctx), height: 1.4)),
-      actionsAlignment: MainAxisAlignment.center,
-      actions: [
-        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('Cancel'))),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: danger ? kDangerRed : const AccentColor(2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(tr(confirmLabel)),
-        ),
-      ],
-    ),
-  );
-  return ok ?? false;
-}
+/// A confirmation: the app's bottom sheet with a question and one button. Returns true when the user confirmed.
+Future<bool> confirmAction(BuildContext context, {required String title, required String message, required String confirmLabel, bool danger = true, IconData? icon}) =>
+    AppSheet.confirm(context, title: title, message: message, confirmLabel: confirmLabel, destructive: danger, icon: icon);
 
 /// The outlined red button (transparent fill, 1px #FCA5A5 border).
 class DangerOutlineButton extends StatelessWidget {

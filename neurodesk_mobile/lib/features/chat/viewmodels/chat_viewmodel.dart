@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
+import '../chat_return.dart';
 import '../conversations.dart';
 import '../../../core/network/network_config.dart';
 import 'package:dio/dio.dart';
@@ -223,7 +224,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
     state = [...state];
     try {
       final title = await apiClient.get('/conversations/$id');
-      ref.read(conversationControllerProvider.notifier).onServerTitle(id, (title.data['title'] as String?) ?? 'NeuroDesk AI');
+      ref.read(conversationControllerProvider.notifier).onServerTitle(id, (title.data['title'] as String?) ?? 'NeuroDesk Ai');
       final res = await apiClient.get('/conversations/$id/messages?limit=50');
       final msgs = [for (final m in (res.data['messages'] as List)) Map<String, dynamic>.from(m as Map)];
       _hasMoreOlder = res.data['has_more'] == true;
@@ -352,7 +353,14 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
   }
 
   /// Send automation command to the paired desktop via backend WebSocket pipeline.
+  /// True while the chat is waiting for the user to answer something (a question card, a list to pick from).
+  bool _questionPending = false;
+
+  /// The user answered what a tool screen's request asked: back to that screen, unless the chat has asked something more.
+  void _backToScreen() => ref.read(chatReturnProvider.notifier).goBack();
+
   Future<void> sendToDesktop(String prompt) async {
+    _questionPending = false;
     final t = _timeStr();
     addMessage(ChatMessage(text: prompt, isUser: true, timestamp: t));
 
@@ -405,6 +413,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
             _upsertTask(commandId, text: flow['title'] as String? ?? 'Working on it...', status: 'Running', output: '');
           }
         }
+        _questionPending = true; // a guided flow ends in a list the user picks from
         return;
       }
 
@@ -424,6 +433,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       final commandId = response.data['id'] as int?;
       final serverStatus = (response.data['status'] as String? ?? 'pending').toLowerCase();
       _removeMessage(placeholder); // by identity: a permission card may have arrived after it
+      _questionPending = serverStatus == 'clarification_needed';
 
       if (commandId != null && serverStatus != 'clarification_needed') {
         _registerCard(commandId, serverStatus, prompt: prompt);
@@ -660,6 +670,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       _upsertTask(commandId, text: 'You picked $label', status: 'Resolved', output: '');
       await _openProfile(commandId, value);
     }
+    _backToScreen(); // the pick was the last question of that flow
   }
 
   /// A result arrived for [commandId]: update that task's card. If the card isn't there yet
@@ -752,6 +763,7 @@ class ChatViewModel extends Notifier<List<ChatMessage>> {
       }
     }
     await sendToDesktop(remember ? 'always $option' : option);
+    if (!_questionPending) _backToScreen(); // answered, and the chat has nothing more to ask (else the next question is answered first)
   }
 
   /// Show a permission prompt (Allow Once / Always Allow / Deny) for a

@@ -1,5 +1,5 @@
 """
-NeuroDesk AI — Python Automation Agent
+NeuroDesk Ai — Python Automation Agent
 Runs as a FastAPI server on http://localhost:8002
 Receives task requests from the Flutter Desktop app or backend.
 """

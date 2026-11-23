@@ -24,8 +24,9 @@ def test_set_volume_sentences_map_to_a_volume_plan():
 
 def test_brightness_sentences_map_to_a_brightness_plan():
     script = _script("set brightness to 70")
-    assert "WmiSetBrightness(1, 70)" in script
-    assert "Brightness set to 70%" in _script("brightness 70%")
+    # the CIM object has no callable methods: the change goes through Invoke-CimMethod, and the new value is read back
+    assert "Invoke-CimMethod" in script and "WmiSetBrightness" in script and "Brightness = [byte]70" in script
+    assert "WmiMonitorBrightness" in script and "you asked for 70%" in _script("brightness 70%")
 
 
 def test_dark_mode_on_and_off():
@@ -70,3 +71,18 @@ def test_registry_exposes_settings_tools():
     for name in ("system.set_volume", "system.set_brightness", "system.dark_mode", "system.open_settings"):
         assert name in registry.REGISTRY, name
         assert registry.REGISTRY[name].risk == "safe"
+
+
+@pytest.mark.parametrize("page,marker", [("wifi", "netsh wlan show networks"), ("bluetooth", "Get-PnpDevice -Class Bluetooth"), ("display", "Resolution:"),
+                                         ("sound", "Volume:"), ("power", "powercfg"), ("storage", "Win32_LogicalDisk"), ("notifications", "ToastEnabled"),
+                                         ("network", "Get-NetAdapter"), ("windows update", "Win32_QuickFixEngineering")])
+def test_each_settings_page_opens_and_reports_its_data(page, marker):
+    label, plan = q._open_settings({"page": page})
+    script = plan["powershell_command"]
+    assert script.startswith("Start-Process 'ms-settings:") and marker in script  # opens the page AND reads what is on it
+    assert "\n" in script
+
+
+def test_settings_page_names_are_still_a_fixed_list():
+    with pytest.raises(ValueError):
+        q._open_settings({"page": "wifi'; Remove-Item C:\\ -Recurse #"})

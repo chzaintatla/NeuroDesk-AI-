@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'animations.dart';
 
-/// NeuroDesk AI design system tokens (see design/neurodesk-design-system.html).
+/// NeuroDesk Ai design system tokens (see design/neurodesk-design-system.html).
 /// The neutral colours follow the chosen theme (light / dark / system): [dark] is set by the app
 /// before it rebuilds (see main.dart), so every screen reads the right colour.
 /// Purple = primary actions, AI elements, active navigation. Cyan = live agent activity only.

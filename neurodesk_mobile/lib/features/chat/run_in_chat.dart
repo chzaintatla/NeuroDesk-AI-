@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/network/api_client.dart';
+import 'package:neurodesk/features/chat/chat_return.dart';
 import 'package:neurodesk/features/chat/conversations.dart';
 import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
@@ -12,8 +13,15 @@ import 'package:neurodesk/features/tools/services/device_actions.dart' show erro
 /// open). A chat is only ever closed by the user, so it can be continued for as long as they want.
 
 /// Back to the main screen, on the Chat tab.
-void _showChat(BuildContext context) {
+void _showChat(BuildContext context, {bool comeBack = true}) {
   final container = ProviderScope.containerOf(context, listen: false);
+  // after the user answers what the chat asks (browser, profile, file), it brings them back here. Not for YouTube, Gmail, GitHub...: there
+  // the user carries on in the chat (play, pause, compose, send), so they stay in it.
+  if (comeBack) {
+    rememberScreenForChat(context);
+  } else {
+    container.read(chatReturnProvider.notifier).clear();
+  }
   Navigator.of(context).popUntil((r) => r.isFirst);
   container.read(mainTabProvider.notifier).go(MainTab.chat);
 }
@@ -37,7 +45,7 @@ Future<String?> runActionInChat(BuildContext context, {required int deviceId, re
     final conversationId = await convs.ensureActive();
     await apiClient.post('/actions/run', body: {'device_id': deviceId, 'action': action, 'params': params, 'conversation_id': conversationId, 'prompt': prompt});
     if (!context.mounted) return null;
-    _showChat(context);
+    _showChat(context, comeBack: !(action.startsWith('web_') || action.startsWith('mail_')));
     // the server saved the request and its task card in the chat; show them (progress and approvals follow live)
     await container.read(chatViewModelProvider.notifier).loadConversation(conversationId);
     return null;

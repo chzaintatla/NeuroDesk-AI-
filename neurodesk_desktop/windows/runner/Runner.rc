@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Sparkwave Digital Systems" "\0"
-            VALUE "FileDescription", "NeuroDesk AI" "\0"
+            VALUE "FileDescription", "NeuroDesk Ai" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "neurodesk_desktop" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Sparkwave Digital Systems. All rights reserved." "\0"
             VALUE "OriginalFilename", "neurodesk_desktop.exe" "\0"
-            VALUE "ProductName", "NeuroDesk AI" "\0"
+            VALUE "ProductName", "NeuroDesk Ai" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

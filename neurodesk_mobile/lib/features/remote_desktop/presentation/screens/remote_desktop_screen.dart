@@ -26,7 +26,7 @@ class RemoteDesktopScreen extends ConsumerStatefulWidget {
 class _RemoteDesktopScreenState extends ConsumerState<RemoteDesktopScreen> with WidgetsBindingObserver {
   final _viewer = GlobalKey<RemoteScreenViewerState>();
   StreamSubscription<String>? _notices;
-  bool _keyboard = false, _agent = false, _fullscreen = false;
+  bool _keyboard = false, _agent = false, _fullscreen = false, _landscape = false;
 
   RemoteDesktopController get _c => ref.read(remoteDesktopProvider(widget.deviceId).notifier);
 
@@ -53,25 +53,36 @@ class _RemoteDesktopScreenState extends ConsumerState<RemoteDesktopScreen> with 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _notices?.cancel();
-    if (_fullscreen) _systemUi(false);
+    if (_fullscreen || _landscape) {
+      _fullscreen = false;
+      _landscape = false;
+      _systemUi();
+    }
     super.dispose();
   }
 
-  void _systemUi(bool fullscreen) {
-    SystemChrome.setEnabledSystemUIMode(fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+  /// Fullscreen hides the system bars and turns the phone sideways; rotate only turns it sideways.
+  void _systemUi() {
+    SystemChrome.setEnabledSystemUIMode(_fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
     // the app is portrait everywhere else (main.dart)
     SystemChrome.setPreferredOrientations(
-        fullscreen ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight] : [DeviceOrientation.portraitUp]);
+        _fullscreen || _landscape ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight] : [DeviceOrientation.portraitUp]);
   }
 
   void _setFullscreen(bool on) {
     setState(() => _fullscreen = on);
-    _systemUi(on);
+    _systemUi();
+  }
+
+  void _setLandscape(bool on) {
+    setState(() => _landscape = on);
+    _systemUi();
   }
 
   Future<void> _disconnect() async {
     final navigator = Navigator.of(context);
     if (_fullscreen) _setFullscreen(false);
+    if (_landscape) _setLandscape(false);
     unawaited(_c.disconnect());
     navigator.pop();
   }
@@ -146,52 +157,67 @@ class _RemoteDesktopScreenState extends ConsumerState<RemoteDesktopScreen> with 
         ]),
       );
 
+  /// The toolbar's buttons. [rail] ('left' / 'right') gives only that half, for the side rails used when the phone is sideways.
+  Widget _toolbar({String? rail}) => RemoteToolbar(
+        deviceId: widget.deviceId,
+        keyboard: _keyboard,
+        fullscreen: _fullscreen,
+        landscape: _landscape || _fullscreen,
+        rail: rail,
+        onRotate: _fullscreen ? null : () => _setLandscape(!_landscape),
+        onZoomIn: () => _viewer.currentState?.zoomBy(1.4),
+        onZoomOut: () => _viewer.currentState?.zoomBy(1 / 1.4),
+        onKeyboard: () => setState(() {
+          _keyboard = !_keyboard;
+          if (_keyboard) _agent = false;
+        }),
+        onFullscreen: () => _setFullscreen(!_fullscreen),
+        onAgent: () => setState(() {
+          _agent = !_agent;
+          if (_agent) _keyboard = false;
+        }),
+        onMore: () => showRemoteMoreControls(context, widget.deviceId, onZoom: (f) => _viewer.currentState?.zoomBy(f)),
+      );
+
+  /// Sideways the top bar (PC name, signal, quality, reconnect, disconnect) and the bottom bar (the buttons) are each split in two and
+  /// stand down the left and right edges, so the PC's picture gets the phone's whole height and as much width as the picture can use.
+  Widget _rail(String side) => Container(
+        key: ValueKey('rd_rail_$side'),
+        width: 56,
+        color: const Color(0xFF111827),
+        child: Column(children: [
+          ConnectionStatusBar(deviceId: widget.deviceId, onDisconnect: _disconnect, rail: side),
+          Expanded(child: SingleChildScrollView(child: _toolbar(rail: side))),
+        ]),
+      );
+
   Widget _live(RemoteSession s) => LayoutBuilder(builder: (context, box) {
         // the panels take their share of whatever height is left above the phone's keyboard
         final panel = math.min(260.0, box.maxHeight * 0.45);
-        return Column(children: [
-          Expanded(
-            child: Stack(children: [
-              Positioned.fill(child: RemoteScreenViewer(key: _viewer, deviceId: widget.deviceId)),
-              if (s.confirmations.isNotEmpty) Positioned(top: 0, left: 0, right: 0, child: _confirmation(s.confirmations.first)),
-              if (_fullscreen)
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: IconButton(
-                    key: const ValueKey('rd_exit_fullscreen'),
-                    tooltip: tr('Exit fullscreen'),
-                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                    onPressed: () => _setFullscreen(false),
-                    icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white),
-                  ),
-                ),
-              Positioned(
-                left: 4,
-                right: 4,
-                bottom: 6,
-                child: Center(
-                  child: RemoteToolbar(
-                    deviceId: widget.deviceId,
-                    keyboard: _keyboard,
-                    fullscreen: _fullscreen,
-                    onKeyboard: () => setState(() {
-                      _keyboard = !_keyboard;
-                      if (_keyboard) _agent = false;
-                    }),
-                    onFullscreen: () => _setFullscreen(!_fullscreen),
-                    onAgent: () => setState(() {
-                      _agent = !_agent;
-                      if (_agent) _keyboard = false;
-                    }),
-                    onMore: () => showRemoteMoreControls(context, widget.deviceId, onZoom: (f) => _viewer.currentState?.zoomBy(f)),
-                  ),
-                ),
+        final sideways = _landscape || _fullscreen;
+        final picture = Stack(children: [
+          Positioned.fill(child: RemoteScreenViewer(key: _viewer, deviceId: widget.deviceId)),
+          if (s.confirmations.isNotEmpty) Positioned(top: 0, left: 0, right: 0, child: _confirmation(s.confirmations.first)),
+          if (_fullscreen)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                key: const ValueKey('rd_exit_fullscreen'),
+                tooltip: tr('Exit fullscreen'),
+                style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                onPressed: () => _setFullscreen(false),
+                icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white),
               ),
-            ]),
-          ),
+            ),
+          // upright: one bar along the bottom over the picture; sideways the buttons are in the two rails instead
+          if (!sideways) Positioned(left: 4, right: 4, bottom: 6, child: Center(child: _toolbar())),
+        ]);
+        return Column(children: [
+          Expanded(child: sideways ? Row(children: [_rail('left'), Expanded(child: picture), _rail('right')]) : picture),
           if (!_agent && s.tasks.any((t) => t.status != 'failed') && (s.working || s.paused)) _aiStrip(s),
-          if (s.pointer == PointerMode.touchpad && !_keyboard && !_agent && !_fullscreen) SizedBox(height: panel, child: RemoteTouchpad(deviceId: widget.deviceId)),
+          // sideways there is no height to spare for the touchpad: the screen itself is touched
+          if (s.pointer == PointerMode.touchpad && !_keyboard && !_agent && !_fullscreen && !_landscape) SizedBox(height: panel, child: RemoteTouchpad(deviceId: widget.deviceId)),
           if (_agent) SizedBox(height: panel, child: AgentActivityPanel(deviceId: widget.deviceId, onClose: () => setState(() => _agent = false))),
           if (_keyboard) RemoteKeyboard(deviceId: widget.deviceId, onClose: () => setState(() => _keyboard = false)),
         ]);
@@ -202,7 +228,10 @@ class _RemoteDesktopScreenState extends ConsumerState<RemoteDesktopScreen> with 
     final s = ref.watch(remoteDesktopProvider(widget.deviceId));
     final live = !s.over && (s.phase == RemotePhase.active || s.phase == RemotePhase.reconnecting);
     ref.listen(remoteDesktopProvider(widget.deviceId).select((s) => s.over), (_, over) {
-      if (over && _fullscreen) _setFullscreen(false);
+      if (over && (_fullscreen || _landscape)) {
+        setState(() => _fullscreen = _landscape = false);
+        _systemUi();
+      }
     });
     return PopScope(
       // Back first leaves fullscreen / the keyboard, then the screen
@@ -223,7 +252,7 @@ class _RemoteDesktopScreenState extends ConsumerState<RemoteDesktopScreen> with 
           left: !_fullscreen,
           right: !_fullscreen,
           child: Column(children: [
-            if (!_fullscreen) ConnectionStatusBar(deviceId: widget.deviceId, onDisconnect: _disconnect),
+            if (!_fullscreen && !(_landscape && live)) ConnectionStatusBar(deviceId: widget.deviceId, onDisconnect: _disconnect),
             Expanded(child: live ? _live(s) : _waiting(s)),
           ]),
         ),

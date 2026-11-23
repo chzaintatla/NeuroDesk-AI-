@@ -45,7 +45,9 @@ class FakeOS(PlatformAdapter):
 
 
 @pytest.fixture(autouse=True)
-def clean():
+def clean(tmp_path, monkeypatch):
+    from agent.remote import trusted_phones
+    monkeypatch.setattr(trusted_phones, "store_path", lambda: tmp_path / "trusted_phones.json")  # never the real list on this PC
     stop_control.resume()
     yield
     stop_control.resume()
@@ -163,6 +165,105 @@ def test_nothing_happens_without_the_users_yes():
     asyncio.run(go())
 
 
+# ---------------------------------------------------------------- trusted phones
+
+PHONE = "p" * 43
+OTHER_PHONE = "q" * 43
+
+
+def make_phone(phone_id, answers, requester="me@example.com"):
+    """A session whose PC answers the questions in turn (True = Yes); the questions asked are logged."""
+    out, os_ = [], FakeOS()
+    queue = list(answers)
+    os_.ask = lambda title, text, timeout: (os_.log.append(("ask", text)), queue.pop(0) if queue else False)[1]
+    return RemoteSession("rd_" + "a" * 20, requester, "1234", os_, out.append, lock=ControlLock(), phone_id=phone_id), os_, out
+
+
+def questions(os_):
+    return [e[1] for e in os_.log if e[0] == "ask"]
+
+
+def test_first_time_asks_and_then_offers_to_trust_the_phone():
+    from agent.remote import trusted_phones
+
+    async def go():
+        s, os_, _ = make_phone(PHONE, [True, True])  # Yes to the code question, Yes to "trust this phone"
+        await s.start()
+        assert s.state == "active"
+        await asyncio.sleep(0.4)
+        asked = questions(os_)
+        assert len(asked) == 2 and "Code:  1234" in asked[0] and "Trust this phone?" in asked[1]
+        assert trusted_phones.is_trusted("me@example.com", PHONE)
+        await s.end("x")
+    asyncio.run(go())
+
+
+def test_a_trusted_phone_starts_without_any_question_but_still_shows_the_banner():
+    from agent.remote import trusted_phones
+    trusted_phones.trust("me@example.com", PHONE)
+
+    async def go():
+        s, os_, _ = make_phone(PHONE, [])
+        await s.start()
+        assert s.state == "active" and os_.banner and questions(os_) == []
+        await s.end("x")
+    asyncio.run(go())
+
+
+def test_no_is_remembered_as_ask_every_time():
+    from agent.remote import trusted_phones
+
+    async def go():
+        s, os_, _ = make_phone(PHONE, [True, False])  # Yes, but not "trust this phone"
+        await s.start()
+        await asyncio.sleep(0.4)
+        assert not trusted_phones.is_trusted("me@example.com", PHONE)
+        await s.end("x")
+        s2, os2, _ = make_phone(PHONE, [True, False])
+        await s2.start()
+        assert "Code:  1234" in questions(os2)[0]  # asked again
+        await s2.end("x")
+    asyncio.run(go())
+
+
+def test_another_phone_or_account_is_not_trusted():
+    from agent.remote import trusted_phones
+    trusted_phones.trust("me@example.com", PHONE)
+
+    async def go():
+        for phone, who in ((OTHER_PHONE, "me@example.com"), (PHONE, "thief@example.com"), ("", "me@example.com")):
+            s, os_, _ = make_phone(phone, [False], requester=who)
+            await s.start()
+            assert s.ended_reason == "denied" and len(questions(os_)) == 1  # it asked, and the answer was No
+    asyncio.run(go())
+
+
+def test_a_phone_without_a_valid_id_is_never_offered_trust():
+    async def go():
+        s, os_, _ = make_phone("short", [True, True])
+        await s.start()
+        await asyncio.sleep(0.3)
+        assert len(questions(os_)) == 1  # only the code question
+        await s.end("x")
+    asyncio.run(go())
+
+
+def test_trust_is_forgotten_after_30_unused_days_and_can_be_removed():
+    from agent.remote import trusted_phones
+    trusted_phones.trust("me@example.com", PHONE)
+    entries = trusted_phones._load()
+    entries[0]["last_used"] -= trusted_phones.TRUST_SECONDS + 5
+    trusted_phones._save(entries)
+    assert not trusted_phones.is_trusted("me@example.com", PHONE) and trusted_phones.listing() == []
+    trusted_phones.trust("me@example.com", PHONE)
+    (entry,) = trusted_phones.listing()
+    assert "key" not in entry and PHONE not in str(entry)  # the list never shows the phone's secret
+    assert trusted_phones.remove(entry["id"]) and not trusted_phones.is_trusted("me@example.com", PHONE)
+    trusted_phones.trust("me@example.com", PHONE)
+    trusted_phones.clear()
+    assert trusted_phones.listing() == []
+
+
 def test_approved_session_clicks_in_the_right_monitor_and_types():
     async def go():
         s, os_, out = make()
@@ -222,3 +323,50 @@ def test_ai_mode_refuses_user_input_and_emergency_stop_ends_session():
         await asyncio.wait_for(s.ended.wait(), 4)
         assert s.ended_reason == "emergency_stop"
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- low-bandwidth view
+
+def test_screenshot_can_ask_for_a_small_light_picture():
+    import base64
+    import io
+    from PIL import Image
+
+    async def go():
+        s, os_, out = make()
+        await s.start()
+        s.receive({"type": "screenshot_request", "id": "big", "data": {}})
+        s.receive({"type": "screenshot_request", "id": "small", "data": {"width": 320, "quality": 30, "frame": True}})
+        await asyncio.sleep(0.8)
+        got = {m["id"]: m["data"]["result"] for m in out if m["type"] == "result" and m.get("id") in ("big", "small")}
+        big, small = got["big"], got["small"]
+        assert small["width"] <= 320 and small["width"] < big["width"]
+        assert len(base64.b64decode(small["image_base64"])) < len(base64.b64decode(big["image_base64"]))
+        Image.open(io.BytesIO(base64.b64decode(small["image_base64"]))).verify()  # a real JPEG
+        await s.end("x")
+    asyncio.run(go())
+
+
+def test_low_bandwidth_frames_are_not_logged_one_by_one_and_do_not_reset_the_idle_timer():
+    async def go():
+        s, os_, out = make()
+        await s.start()
+        before = s._last_input
+        await asyncio.sleep(0.05)
+        for _ in range(3):
+            s.receive({"type": "screenshot_request", "data": {"width": 320, "quality": 30, "frame": True}})
+        await asyncio.sleep(0.8)
+        audits = [m for m in out if m["type"] == "audit" and m["data"]["action"] == "screenshot_request"]
+        assert audits == [] and s._last_input == before
+        s.receive({"type": "screenshot_request", "data": {}})  # a real screenshot request is a person asking: logged, and it counts
+        await asyncio.sleep(0.8)
+        assert [m for m in out if m["type"] == "audit" and m["data"]["action"] == "screenshot_request"] and s._last_input > before
+        await s.end("x")
+    asyncio.run(go())
+
+
+def test_screenshot_parameters_are_checked():
+    for bad in ({"width": 10}, {"width": 99999}, {"quality": 5}, {"quality": 100}, {"frame": "yes"}, {"width": "320"}, {"extra": 1}):
+        with pytest.raises(RemoteError):
+            security.parse({"type": "screenshot_request", "data": bad})
+    assert security.parse({"type": "screenshot_request", "data": {"width": 320, "quality": 30, "frame": True}})[1] == {"width": 320, "quality": 30, "frame": True}

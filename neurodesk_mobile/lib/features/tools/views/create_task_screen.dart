@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/features/tools/services/schedule_permissions.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/features/chat/conversations.dart';
@@ -117,6 +118,13 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
       return;
     }
 
+    // a schedule runs while nobody is at the phone: its permissions are asked for now, once
+    List<String> grants = const [];
+    if (_recurring || _later) {
+      final asked = await approveScheduleNeeds(context, deviceId: deviceId, command: _commandText);
+      if (asked == null || !mounted) return; // cancelled: nothing is saved
+      grants = asked;
+    }
     setState(() => _saving = true);
     try {
       final scheduled = _recurring || _later;
@@ -124,6 +132,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         final days = _effectiveDays.toList()..sort();
         final kind = _recurring ? (days.length == 7 ? 'daily' : 'weekly') : 'once';
         await apiClient.post('/schedules/', body: {
+          'grants': grants,
           'device_id': deviceId,
           'name': _name.text.trim(),
           'command': _commandText,
@@ -172,8 +181,6 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
   Widget build(BuildContext context) {
     return NeuroScaffold(
       title: tr('Create Custom Task'),
-      subtitle: tr('Describe it once, run it any time'),
-      leadingTile: const IconTile(icon: Icons.auto_fix_high_rounded, colors: NeuroColors.automation),
       bottom: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
         child: _done

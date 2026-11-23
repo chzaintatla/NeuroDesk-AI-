@@ -167,6 +167,39 @@ async def _remember_selection(db, user_id, conv, items: list) -> None:
 
 # ---------------------------------------------------------------- the chat
 
+# "open the file manager", "open downloads in C drive": the PC's own storage, shown in the chat as the same view the Files tool has
+# (drives and usual folders), not an app that is "already open" and not the browser's downloads page.
+_BROWSERISH = re.compile(r"\b(?:chrome|edge|firefox|brave|opera|browser|tabs?|website|site|youtube|google|gmail|url|link)\b", re.I)
+_POLITE = r"(?:please\s+)?"
+_VERB = r"(?:open|show|launch|start|browse|go\s+to|get)"
+_URDU_TAIL = r"(?:\s+(?:kholo|karo|kar\s+do|kardo|dikhao|dikha\s+do|dikhado))?"
+FM_OPEN = re.compile(
+    rf"^\s*{_POLITE}(?:{_VERB}\s+(?:me\s+)?)?(?:the\s+|my\s+)?(?:file\s*manager|file\s*explorer|windows\s*explorer|explorer|local\s+storage|my\s+files|storage)"
+    rf"{_URDU_TAIL}\s*(?:please)?[.!?]*\s*$|^\s*{_POLITE}{_VERB}\s+(?:the\s+|my\s+)?files?{_URDU_TAIL}\s*[.!?]*\s*$", re.I)
+_PLACE_WORDS = r"downloads?|documents?|desktop|pictures?|photos|music|videos?"
+_PLACE = {"download": "Downloads", "document": "Documents", "desktop": "Desktop", "picture": "Pictures", "photo": "Pictures", "music": "Music", "video": "Videos"}
+PLACE_OPEN = re.compile(
+    rf"^\s*{_POLITE}{_VERB}\s+(?:me\s+)?(?:(?:the\s+|my\s+)?(?P<d1>[A-Za-z])\s*:?\s*drive(?:'s|s)?\s+)?(?:the\s+|my\s+)?(?P<place>{_PLACE_WORDS})(?:\s+folder)?"
+    rf"(?:\s+(?:in|on|inside|from|of|within)\s+(?:the\s+|my\s+)?(?:(?P<d2>[A-Za-z])\s*:?\s*drive|file\s*(?:manager|explorer)|explorer|local\s+storage))?{_URDU_TAIL}\s*[.!?]*\s*$", re.I)
+
+
+async def handle_manager(db: Session, user: User, device_id: Optional[int], text: str, conv: Optional[Conversation], source: str) -> Optional[Command]:
+    """The file manager asked for by name, or a usual folder (optionally "in C drive"). Runs before the browser and app handlers, which
+    would otherwise take "open downloads" (a browser is in use in this chat) or "open file manager" (the app is already open)."""
+    if conv is None or device_id is None or _BROWSERISH.search(text):
+        return None
+    if FM_OPEN.match(text):
+        return await dispatch(db, user, device_id, conv, "list_drives", {}, "Open the file manager", {"kind": "drives"}, source)
+    m = PLACE_OPEN.match(text)
+    if m:
+        name = _PLACE[re.sub(r"s$", "", m.group("place").lower())]
+        letter = (m.group("d1") or m.group("d2") or "").upper()
+        # the usual folders live under the user's profile (normally C:); on another drive the folder of that name is looked for
+        path = f"~\\{name}" if letter in ("", "C") else f"{letter}:\\{name}"
+        return await dispatch(db, user, device_id, conv, "list_directory", {"path": path}, f"Open {name}", {"kind": "view"}, source)
+    return None
+
+
 async def handle(db: Session, user: User, device_id: Optional[int], text: str, conv: Optional[Conversation], source: str) -> Optional[Command]:
     if conv is None or device_id is None:
         return None

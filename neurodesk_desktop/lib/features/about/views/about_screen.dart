@@ -1,3 +1,4 @@
+import 'rating_and_legal.dart';
 import 'package:neurodesk_desktop/core/widgets/shimmer_kit.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -70,7 +71,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
               Image.asset('assets/images/applogo.png', width: 100, height: 100,
                   errorBuilder: (context, error, stackTrace) => const Icon(Icons.memory, size: 100, color: AppTheme.primaryBlue)),
               const SizedBox(height: 24),
-              Text('NeuroDesk AI Agent', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: AppTheme.textDark)),
+              Text('NeuroDesk Ai Agent', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: AppTheme.textDark)),
               const SizedBox(height: 8),
               Text(trf('Version {v}', {'v': AppConfig.appVersion}), style: TextStyle(fontSize: 14, color: AppTheme.textLight, fontWeight: FontWeight.w600)),
               const SizedBox(height: 24),
@@ -88,6 +89,10 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
               Divider(color: AppTheme.borderGrey),
               const SizedBox(height: 16),
               Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+                TextButton.icon(onPressed: () => showRatingDialog(context), icon: const Icon(Icons.star_rounded, size: 18), label: Text(tr('Rate the app'))),
+                TextButton.icon(onPressed: () => showRatingDialog(context), icon: const Icon(Icons.feedback_outlined, size: 18), label: Text(tr('Send feedback'))),
+                TextButton.icon(onPressed: () => showLegalDialog(context, privacy: true), icon: const Icon(Icons.privacy_tip_outlined, size: 18), label: Text(tr('Privacy Policy'))),
+                TextButton.icon(onPressed: () => showLegalDialog(context, privacy: false), icon: const Icon(Icons.description_outlined, size: 18), label: Text(tr('Terms of Service'))),
                 TextButton.icon(onPressed: () => openUrl(AppConfig.projectUrl), icon: const Icon(Icons.code, size: 18), label: Text(tr('Project page'))),
                 TextButton.icon(onPressed: () => openUrl('${AppConfig.backendUrl}/docs'), icon: const Icon(Icons.menu_book_outlined, size: 18), label: Text(tr('API documentation'))),
                 TextButton.icon(onPressed: () => openUrl('${AppConfig.projectUrl}/issues'), icon: const Icon(Icons.bug_report_outlined, size: 18), label: Text(tr('Report a problem'))),
@@ -98,7 +103,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                 )),
               ]),
               const SizedBox(height: 16),
-              Text('© 2026 NeuroDesk AI', style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
+              Text('© 2026 NeuroDesk Ai', style: TextStyle(fontSize: 12, color: AppTheme.textLight)),
             ]),
           ),
         ),

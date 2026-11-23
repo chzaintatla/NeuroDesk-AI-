@@ -85,7 +85,7 @@ class AgentProcessController extends Notifier<AgentProcessState> {
           '${Directory.current.path}${Platform.pathSeparator}neurodesk_agent',
         ].whereType<String>().firstWhere((d) => File('$d${Platform.pathSeparator}run_agent.py').existsSync(), orElse: () => '');
         if (dir.isEmpty) {
-          state = state.copyWith(busy: false, message: 'Agent not found. Reinstall NeuroDesk AI.');
+          state = state.copyWith(busy: false, message: 'Agent not found. Reinstall NeuroDesk Ai.');
           return;
         }
         await Process.start('python', ['run_agent.py'], workingDirectory: dir, mode: ProcessStartMode.detached);

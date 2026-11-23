@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:neurodesk/core/app_colors.dart';
+import 'package:neurodesk/features/chat/chat_return.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/i18n.dart' as i18n;
 import 'package:neurodesk/core/i18n.dart' show languageProvider, LanguageSync, isRtl, localeOf;
@@ -33,7 +34,8 @@ class NeuroDeskApp extends ConsumerWidget {
     AccentColor.index = accent; // read by the brand colours when they paint
     i18n.lang = language; // before anything below builds, so every screen reads its words in this language
     return MaterialApp(
-      title: 'NeuroDesk AI',
+      navigatorKey: rootNavigatorKey,
+      title: 'NeuroDesk Ai',
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: mode, // follows the phone unless the user picked one in Profile

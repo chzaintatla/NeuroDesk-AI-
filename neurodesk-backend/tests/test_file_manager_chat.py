@@ -253,3 +253,30 @@ def test_registry_file_tools_use_the_file_service():
             raise AssertionError("should refuse")
         except registry.ToolError as e:
             assert e.code == "BLOCKED"
+
+
+def test_file_manager_by_name_shows_the_pcs_storage_not_an_app(chat):
+    for words in ("open file manager", "open the file explorer", "Open File Manager please", "show my files", "open local storage", "file manager kholo"):
+        chat.say(words)
+        assert chat.plan()["op"] == "list_drives" and chat.plan()["tool"] == "file", words
+    chat.pc(DRIVES)
+    assert "Data (D:)" in chat.last()["content"]  # both drives are shown in the chat, to work in
+
+
+def test_a_usual_folder_opens_in_the_file_view_even_with_a_browser_in_use(chat, db):
+    from app.database.models import Conversation
+    conv = db.query(Conversation).filter(Conversation.id == chat.conv).first()
+    conv.browser_install_id, conv.browser_device_id, conv.browser_label = "inst-1", chat.device.id, "Chrome · Work (me@company.com)"
+    db.commit()  # a browser profile is already in use in this chat: "downloads" used to go to the browser
+    for words, path in (("open downloads in C drive", "~\\Downloads"), ("open C drive downloads", "~\\Downloads"), ("open the downloads folder", "~\\Downloads"),
+                        ("show documents", "~\\Documents"), ("open downloads in file manager", "~\\Downloads"), ("open downloads on F drive", "F:\\Downloads")):
+        chat.say(words)
+        assert chat.plan()["op"] == "list_directory" and chat.plan()["args"]["path"] == path and chat.plan()["tool"] == "file", words
+
+
+def test_browser_words_keep_downloads_in_the_browser(chat):
+    from app.services import file_chat
+    assert file_chat.handle_manager.__name__  # the guard is in the function: a browser is named, so it does not take the request
+    import asyncio
+    assert asyncio.run(file_chat.handle_manager(None, None, 1, "open downloads in chrome", object(), "mobile")) is None
+    assert asyncio.run(file_chat.handle_manager(None, None, 1, "open the browser downloads", object(), "mobile")) is None

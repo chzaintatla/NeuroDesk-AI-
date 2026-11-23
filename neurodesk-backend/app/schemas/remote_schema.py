@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Valida
 
 class ConnectRequest(BaseModel):
     device_id: int
+    # a random secret the phone made for itself: lets a PC that trusts this phone start without asking. Never logged.
+    phone_id: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_-]{20,100}$")
 
 
 class AttachRequest(BaseModel):
@@ -54,6 +56,7 @@ class AttachResponse(BaseModel):
     code: str
     requester: str
     expires_in: int
+    phone_id: str = ""
 
 
 class TaskActivity(BaseModel):
@@ -228,6 +231,12 @@ class Nothing(_Event):
     pass
 
 
+class Screenshot(_Event):
+    width: Optional[StrictInt] = Field(None, ge=240, le=2560)    # a smaller picture for a slow network
+    quality: Optional[StrictInt] = Field(None, ge=20, le=90)
+    frame: Optional[StrictBool] = None                           # one picture of the low-bandwidth view
+
+
 class Offer(_Event):
     sdp: str = Field(min_length=1, max_length=32000)
     offer_id: Optional[str] = Field(None, max_length=40)
@@ -245,7 +254,7 @@ EVENTS = {
     "keyboard_type": Text, "keyboard_press": Key, "keyboard_shortcut": Keys, "key_down": Key, "key_up": Key,
     "window_list": Nothing, "window_switch": WindowId, "window_action": WindowAction,
     "app_list": Nothing, "app_open": AppOpen, "app_close": AppClose, "browser_action": Browser,
-    "monitor_select": Monitor, "quality_change": Quality, "screenshot_request": Nothing,
+    "monitor_select": Monitor, "quality_change": Quality, "screenshot_request": Screenshot,
     "control_mode_change": Mode, "agent_pause": Nothing, "agent_resume": Nothing, "agent_stop": Nothing,
     "confirm_action": Confirm, "connection_status": ConnectionState, "ping": Ping,
     "offer": Offer, "candidate": Candidate, "session_end": Nothing,

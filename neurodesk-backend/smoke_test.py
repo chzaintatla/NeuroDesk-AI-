@@ -1,5 +1,5 @@
 """
-NeuroDesk AI — full REST API smoke test.
+NeuroDesk Ai — full REST API smoke test.
 
 Exercises every endpoint group against a locally running backend (port 8001),
 automating the OTP email-verification gate by reading users.otp_code directly
@@ -57,7 +57,7 @@ def get_otp(email):
 def main():
     global token, device_id, command_id, workflow_id, notification_id
 
-    print(f"\n=== NeuroDesk AI smoke test ===\nUser: {EMAIL}\n")
+    print(f"\n=== NeuroDesk Ai smoke test ===\nUser: {EMAIL}\n")
 
     # ---- Health ----
     expect("Health", "GET /", requests.get(f"{BASE}/"))

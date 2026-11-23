@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -227,9 +228,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
   }
 
   Future<void> _clearAll() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
+    final yes = await AppSheet.dialog<bool>(context, builder: (c) => AlertDialog(
         title: Text(tr('Clear all notifications?')),
         content: Text(tr('This removes every notification from this list.')),
         actions: [
@@ -853,7 +852,6 @@ class _GlassIconButton extends StatelessWidget {
         child: Container(
           width: 40,
           height: 40,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: NeuroColors.glass(context), border: Border.all(color: NeuroColors.border(context))),
           child: Icon(icon, size: 20, color: accentOf(context)),
         ),
       ),

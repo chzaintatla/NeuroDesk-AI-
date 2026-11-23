@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/theme.dart';
@@ -65,9 +66,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
 
   Future<void> _rename(Conversation c) async {
     final controller = TextEditingController(text: c.title);
-    final title = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final title = await AppSheet.dialog<String>(context, builder: (ctx) => AlertDialog(
         title: Text(tr('Rename conversation')),
         content: TextField(controller: controller, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.sentences, onSubmitted: (v) => Navigator.pop(ctx, v)),
         actions: [
@@ -82,9 +81,7 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
   }
 
   Future<void> _delete(Conversation c) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final sure = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
         title: Text(tr('Delete conversation?')),
         content: Text('"${c.title}" will be removed from your history.'),
         actions: [
@@ -174,9 +171,12 @@ class _ConversationDrawerState extends ConsumerState<ConversationDrawer> {
       );
     }
 
+    // A solid surface of the app's own colour: with a transparent one the chat showed through and only the shadow of the drawer was left.
     return Drawer(
       width: width * 0.86 > 360 ? 360 : width * 0.86,
-      backgroundColor: dark ? const Color(0xFF0D0B2A) : Colors.white,
+      backgroundColor: dark ? const Color(0xFF14123A) : Colors.white,
+      elevation: 16,
+      shadowColor: Colors.black54,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(right: Radius.circular(28))),
       child: SafeArea(

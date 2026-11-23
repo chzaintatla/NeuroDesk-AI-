@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/features/profile/views/change_password_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -8,7 +9,6 @@ import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/permissions/permission_gate.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
-import 'package:neurodesk/features/auth/views/forgot_password_screen.dart';
 import 'package:neurodesk/features/auth/widgets/auth_widgets.dart' show GradientButton;
 import 'package:neurodesk/features/profile/viewmodels/profile_viewmodel.dart';
 import 'package:neurodesk/features/profile/views/neuro_memory_screen.dart';
@@ -89,7 +89,7 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
           const SizedBox(height: 22),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePasswordScreen())),
             icon: const Icon(Icons.password),
             label: Text(tr('Change password')),
           ),

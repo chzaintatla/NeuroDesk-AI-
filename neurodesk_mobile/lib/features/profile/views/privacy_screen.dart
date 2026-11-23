@@ -253,7 +253,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
         ),
         ToggleRow(
           title: 'Hide notification content on lock screen',
-          description: 'Show only "NeuroDesk AI" until the phone is unlocked.',
+          description: 'Show only "NeuroDesk Ai" until the phone is unlocked.',
           value: _hideContent,
           onChanged: (v) {
             setState(() => _hideContent = v);

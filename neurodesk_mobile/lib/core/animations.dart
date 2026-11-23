@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:neurodesk/core/i18n.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 
-/// Shared motion kit for NeuroDesk AI (identical in the mobile and desktop apps).
+/// Shared motion kit for NeuroDesk Ai (identical in the mobile and desktop apps).
 /// Everything respects the OS "reduce motion" setting.
 
 const Duration kAnimFast = Duration(milliseconds: 200);
@@ -661,24 +661,7 @@ class _ShakeState extends State<Shake> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Floating snackbar with an animated check / cross / spinner.
+/// A short message with an animated check / cross / spinner. It is the app's one bottom sheet (see AppSheet), not a snack bar.
 void showStatusSnackBar(BuildContext context, String message, {StatusKind kind = StatusKind.success}) {
-  final messenger = ScaffoldMessenger.of(context);
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
-    SnackBar(
-      behavior: SnackBarBehavior.floating,
-      duration: Duration(seconds: kind == StatusKind.failed ? 5 : 3),
-      content: Row(
-        children: [
-          Container(
-            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-            child: AnimatedStatusIcon(kind: kind, size: 26),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Text(tr(message))),
-        ],
-      ),
-    ),
-  );
+  AppSheet.message(context, message, kind: kind);
 }

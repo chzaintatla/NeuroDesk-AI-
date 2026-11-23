@@ -138,6 +138,12 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
         if conv is not None:
             extra_context = context_service.build_chat_context(db, conv.id, device_id)
 
+    # Before "cancel" is read as a stop: an email draft waiting for approval: "approve" sends it, "cancel" drops it, "make it shorter" rewrites it (app/services/mail_draft.py)
+    from app.services import mail_draft
+    drafted = await mail_draft.handle(db, user, device_id, text, conv, source or "mobile")
+    if drafted is not None:
+        return drafted
+
     # "stop" / "cancel" / "emergency stop": stop what is running now, before anything else
     if STOP_WORDS.match(text):
         understanding.cancel_pending(db, user, conv)
@@ -153,6 +159,13 @@ async def _route_request(db: Session, user: User, device_id: Optional[int], text
     text = understood.text
     if understood.hint:
         extra_context = (extra_context + "\n\n" if extra_context else "") + understood.hint
+
+    # "open the file manager", "open downloads in C drive": the PC's storage in the chat, before the browser (which may be in use in this
+    # chat) or the app handler ("already open") can take it
+    from app.services import file_chat as _file_chat
+    stored = await _file_chat.handle_manager(db, user, device_id, text, conv, source or "mobile")
+    if stored is not None:
+        return stored
 
     # Browser automation in the chosen profile (app/services/browser_chat.py): only when browsing is asked for or a
     # profile is already in use in this chat

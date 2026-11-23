@@ -1,4 +1,4 @@
-# Repository audit — NeuroDesk AI
+# Repository audit — NeuroDesk Ai
 
 Audit date: 2026-10-11. Baseline commit: `9b35372` (monorepo), backend deployed from the nested repo `neurodesk-backend` to Render.
 

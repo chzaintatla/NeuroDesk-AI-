@@ -28,9 +28,9 @@ from agent.service import session_worker_autostart
 
 class NeuroDeskAgentService(win32serviceutil.ServiceFramework):
     _svc_name_ = "NeuroDeskAgentService"
-    _svc_display_name_ = "NeuroDesk AI Agent"
+    _svc_display_name_ = "NeuroDesk Ai Agent"
     _svc_description_ = (
-        "Runs the NeuroDesk AI automation agent in the background, connected "
+        "Runs the NeuroDesk Ai automation agent in the background, connected "
         "to the NeuroDesk backend. Starts with Windows so the agent keeps "
         "working even when the NeuroDesk desktop app is closed."
     )

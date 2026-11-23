@@ -152,7 +152,7 @@ const Map<String, String> urdu = {
   'Sun': 'اتوار',
 
   // ---------------------------------------------------------------- onboarding, splash, sign in
-  'NeuroDesk AI': 'نیورو ڈیسک AI',
+  'NeuroDesk Ai': 'نیورو ڈیسک AI',
   'Think. Command. Done.': 'سوچیں۔ حکم دیں۔ ہو گیا۔',
   'Your AI-Powered Desktop Assistant': 'آپ کا AI سے چلنے والا ڈیسک ٹاپ اسسٹنٹ',
   'Automate\nYour Desktop\nwith AI': 'AI کے ساتھ\nاپنے ڈیسک ٹاپ کو\nخودکار بنائیں',
@@ -180,7 +180,7 @@ const Map<String, String> urdu = {
   'Sign out': 'سائن آؤٹ',
   'Are you sure you want to sign out?': 'کیا آپ واقعی سائن آؤٹ کرنا چاہتے ہیں؟',
   'Create Account': 'اکاؤنٹ بنائیں',
-  'Join NeuroDesk AI and unlock the power of AI on your desktop.': 'نیورو ڈیسک AI میں شامل ہوں اور اپنے ڈیسک ٹاپ پر AI کی طاقت حاصل کریں۔',
+  'Join NeuroDesk Ai and unlock the power of AI on your desktop.': 'نیورو ڈیسک AI میں شامل ہوں اور اپنے ڈیسک ٹاپ پر AI کی طاقت حاصل کریں۔',
   'Already have an account?': 'پہلے سے اکاؤنٹ ہے؟',
   'Email Address': 'ای میل ایڈریس',
   'Enter your email': 'اپنی ای میل درج کریں',
@@ -244,6 +244,9 @@ const Map<String, String> urdu = {
   'Good Morning': 'صبح بخیر',
   'Good Afternoon': 'سہ پہر بخیر',
   'Good Evening': 'شام بخیر',
+  'Good Night': 'شب بخیر',
+  'Leave NeuroDesk?': 'کیا NeuroDesk سے باہر نکلنا ہے؟',
+  'Tap to exit': 'باہر نکلنے کے لیے ٹیپ کریں',
   'Ready to automate your day?': 'اپنا دن خودکار بنانے کے لیے تیار ہیں؟',
   'Recent Tasks': 'حالیہ کام',
   'No recent tasks yet.': 'ابھی کوئی حالیہ کام نہیں۔',
@@ -559,9 +562,9 @@ const Map<String, String> urdu = {
   'Not now': 'ابھی نہیں',
   'Open Settings': 'ترتیبات کھولیں',
   'Turn on notifications': 'اطلاعات آن کریں',
-  'NeuroDesk AI uses the camera to scan the QR code that pairs this phone with your computer. Nothing is recorded or stored.':
+  'NeuroDesk Ai uses the camera to scan the QR code that pairs this phone with your computer. Nothing is recorded or stored.':
       'نیورو ڈیسک AI کیمرے سے وہ QR کوڈ اسکین کرتا ہے جو اس فون کو آپ کے کمپیوٹر سے جوڑتا ہے۔ کچھ بھی ریکارڈ یا محفوظ نہیں ہوتا۔',
-  'NeuroDesk AI needs access to your photos and videos so you can choose an image, such as a saved QR code. Only the item you pick is read.':
+  'NeuroDesk Ai needs access to your photos and videos so you can choose an image, such as a saved QR code. Only the item you pick is read.':
       'نیورو ڈیسک AI کو آپ کی تصاویر اور ویڈیوز تک رسائی چاہیے تاکہ آپ کوئی تصویر، جیسے محفوظ QR کوڈ، منتخب کر سکیں۔ صرف آپ کی چنی ہوئی چیز پڑھی جاتی ہے۔',
   'Get notified when your computer finishes a task or needs your approval, even when the app is closed.': 'جب آپ کا کمپیوٹر کام مکمل کرے یا منظوری چاہے تو اطلاع پائیں، چاہے ایپ بند ہو۔',
 
@@ -691,7 +694,7 @@ const Map<String, String> urdu = {
   'Failed to load memory': 'یادداشت لوڈ نہیں ہو سکی',
 
   // ---------------------------------------------------------------- about
-  'About NeuroDesk AI': 'نیورو ڈیسک AI کا تعارف',
+  'About NeuroDesk Ai': 'نیورو ڈیسک AI کا تعارف',
   'Version and licences': 'ورژن اور لائسنس',
   "What's New": 'نیا کیا ہے',
   'Terms of Service': 'سروس کی شرائط',
@@ -702,7 +705,7 @@ const Map<String, String> urdu = {
   '7 October 2026': '7 اکتوبر 2026',
   '6 October 2026': '6 اکتوبر 2026',
   'What NeuroDesk is': 'نیورو ڈیسک کیا ہے',
-  'NeuroDesk AI lets you control your own Windows PC from this app by writing requests in plain language. It is a final-year project offered as it is, during early access, free of charge.':
+  'NeuroDesk Ai lets you control your own Windows PC from this app by writing requests in plain language. It is a final-year project offered as it is, during early access, free of charge.':
       'نیورو ڈیسک AI آپ کو اس ایپ سے سادہ زبان میں درخواستیں لکھ کر اپنا ونڈوز پی سی چلانے دیتا ہے۔ یہ ایک فائنل ایئر پروجیکٹ ہے جو ابتدائی رسائی کے دوران مفت اور جیسا ہے ویسا پیش کیا جا رہا ہے۔',
   'Your PC, your responsibility': 'آپ کا پی سی، آپ کی ذمہ داری',
   "Only pair PCs that you own or are allowed to control. Tasks run with your Windows account's rights. Read approval requests before you allow them: NeuroDesk shows what it is about to do, and critical actions such as shutting down or deleting always ask first.":
@@ -729,7 +732,7 @@ const Map<String, String> urdu = {
   'Your control': 'آپ کا اختیار',
   'Delete conversations and notes at any time, change permissions in Data & Privacy, and see every permission decision in the Activity log. To delete your account, contact the project through Help & Support.':
       'کسی بھی وقت گفتگو اور نوٹس حذف کریں، ڈیٹا اور رازداری میں اجازتیں بدلیں، اور سرگرمی کے ریکارڈ میں ہر فیصلہ دیکھیں۔ اکاؤنٹ حذف کرنے کے لیے مدد اور معاونت کے ذریعے رابطہ کریں۔',
-  '© 2026 NeuroDesk AI': '© 2026 نیورو ڈیسک AI',
+  '© 2026 NeuroDesk Ai': '© 2026 نیورو ڈیسک AI',
   '• Your defaults: choose the browser, browser profiles and PC NeuroDesk uses, and whether a screenshot is sent after each task (Settings > Defaults).':
       '• آپ کے ڈیفالٹس: وہ براؤزر، براؤزر پروفائلز اور پی سی منتخب کریں جو نیورو ڈیسک استعمال کرے، اور یہ کہ ہر کام کے بعد اسکرین شاٹ بھیجا جائے یا نہیں (ترتیبات > ڈیفالٹس)۔',
   '• Neuro Memory: add and delete notes for the assistant; it reads them when it plans a task.': '• نیورو میموری: اسسٹنٹ کے لیے نوٹس شامل اور حذف کریں؛ وہ کام کی منصوبہ بندی کرتے وقت انہیں پڑھتا ہے۔',

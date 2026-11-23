@@ -31,7 +31,7 @@ def _fail(exc: remote.RemoteDesktopError) -> HTTPException:
 async def connect(req: rs.ConnectRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The phone asks for a session with one of its paired PCs. Nothing is shared until the person at the PC says Yes."""
     try:
-        session, token, device = await remote.connect(db, user, req.device_id)
+        session, token, device = await remote.connect(db, user, req.device_id, req.phone_id)
     except remote.RemoteDesktopError as exc:
         raise _fail(exc)
     return {"session_id": session.id, "session_token": token, "ws_path": f"/ws/remote/{session.id}", "code": session.code,
@@ -51,7 +51,7 @@ async def attach(req: rs.AttachRequest, db: Session = Depends(get_db),
     except remote.RemoteDesktopError as exc:
         raise _fail(exc)
     return {"session_id": session.id, "session_token": token, "code": session.code, "requester": session.requester,
-            "expires_in": max(60, int(session.expires_at - time.time()))}
+            "expires_in": max(60, int(session.expires_at - time.time())), "phone_id": session.phone_id}
 
 
 @router.post("/disconnect", response_model=rs.OkResponse)

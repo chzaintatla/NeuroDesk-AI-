@@ -198,7 +198,9 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Please verify your email before logging in."
         )
-    
+    if user.status == "suspended":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account is suspended. Please contact support.")
+
     access_token_expires = timedelta(days=30)
     access_token = create_access_token(
         data={"sub": user.email}, expires_delta=access_token_expires
@@ -226,6 +228,37 @@ def get_profile(current_user: User = Depends(get_current_user)):
         "created_at": current_user.created_at.isoformat() + "Z" if current_user.created_at else None,
         "avatar_url": current_user.avatar_url,
     }
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+_PASSWORD_TRIES = {}  # user id -> (window start, wrong current passwords): 5 wrong guesses an hour
+_PASSWORD_TRIES_MAX, _PASSWORD_TRIES_SECONDS = 5, 3600
+
+
+@router.post("/change-password")
+def change_password(req: ChangePasswordRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Signed in, knows the current password: sets a new one with the same rules as sign-up. (Forgot it: /auth/forgot-password.)"""
+    import time
+    now = time.time()
+    since, wrong = _PASSWORD_TRIES.get(current_user.id, (now, 0))
+    if now - since > _PASSWORD_TRIES_SECONDS:
+        since, wrong = now, 0
+    if wrong >= _PASSWORD_TRIES_MAX:
+        raise HTTPException(status_code=429, detail="Too many wrong attempts. Try again in an hour, or reset your password with an email code.")
+    if not verify_password(req.current_password, current_user.password):
+        _PASSWORD_TRIES[current_user.id] = (since, wrong + 1)
+        raise HTTPException(status_code=400, detail="Your current password is not correct.")
+    if not re.match(PASSWORD_REGEX, req.new_password):
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters long, contain an uppercase letter, a lowercase letter, a digit, and a special character.")
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=400, detail="The new password must be different from the current one.")
+    current_user.password = hash_password(req.new_password)
+    db.commit()
+    _PASSWORD_TRIES.pop(current_user.id, None)
+    return {"message": "Password changed."}
 
 @router.put("/update-profile")
 def update_profile(name: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):

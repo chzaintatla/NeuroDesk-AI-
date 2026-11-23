@@ -29,7 +29,7 @@ class OnboardingScreen extends ConsumerWidget {
 
     final List<OnboardingData> pages = [
       OnboardingData(
-        title: "Welcome to\nNeuroDesk AI",
+        title: "Welcome to\nNeuroDesk Ai",
         description: "Control your desktop from anywhere with the power of AI.",
         imagePath: 'assets/images/onboarding1.png',
       ),
@@ -40,7 +40,7 @@ class OnboardingScreen extends ConsumerWidget {
       ),
       OnboardingData(
         title: "AI That Learns You",
-        description: "NeuroDesk AI remembers your habits and preferences to become smarter every day.",
+        description: "NeuroDesk Ai remembers your habits and preferences to become smarter every day.",
         imagePath: 'assets/images/onboarding3.png',
       ),
       OnboardingData(

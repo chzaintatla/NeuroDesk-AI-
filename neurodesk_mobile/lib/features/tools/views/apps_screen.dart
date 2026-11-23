@@ -3,6 +3,7 @@ import 'package:neurodesk/core/widgets/approval_card.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/network/api_client.dart';
@@ -203,9 +204,7 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with TaskOriginScreen<A
 
   Future<void> _windowAction(Map<String, dynamic> w, String action) async {
     if (action == 'close') {
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      final sure = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
           title: Text(tr('Close this window?')),
           content: Text(trf('"{t}" will be asked to close on your PC. If it has unsaved work it will ask you there; nothing is discarded.', {'t': w['title']})),
           actions: [
@@ -275,7 +274,6 @@ class _AppsScreenState extends ConsumerState<AppsScreen> with TaskOriginScreen<A
   Widget build(BuildContext context) {
     return NeuroScaffold(
       title: tr('Applications'),
-      leadingTile: const IconTile(icon: Icons.apps_rounded, colors: NeuroColors.apps),
       actions: [
         if (!_unpaired)
           IconButton(
@@ -735,9 +733,7 @@ class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> with TaskOr
     }
     showStatusSnackBar(context, msg, kind: ok && data['verified'] == true ? StatusKind.success : StatusKind.failed);
     if (ok && data['already_running'] == true && mounted) {
-      final again = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
+      final again = await AppSheet.dialog<bool>(context, builder: (c) => AlertDialog(
           title: Text(trf('{n} is already open', {'n': widget.app.name})),
           content: Text(tr('Open another window of it?')),
           actions: [
@@ -758,9 +754,7 @@ class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> with TaskOr
 
   Future<void> _task() async {
     final ctl = TextEditingController();
-    final text = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
+    final text = await AppSheet.dialog<String>(context, builder: (c) => AlertDialog(
         title: Text(trf('Task in {n}', {'n': widget.app.name})),
         content: TextField(controller: ctl, autofocus: true, maxLines: 3,
             decoration: InputDecoration(hintText: tr('e.g. open F:\\Projects\\my_app and run the tests'))),

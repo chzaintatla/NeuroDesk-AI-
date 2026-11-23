@@ -334,7 +334,7 @@ async function browse(op, args) {
     const url = String(args.url || '');
     if (url && !WEB_URL.test(url)) return { ok: false, code: 'bad_url', error: 'Only web addresses (http or https) can be opened.' };
     let t;
-    if (op === 'new_tab' && args.new_window) t = (await chrome.windows.create({ url: url || 'chrome://newtab', focused: true })).tabs[0];
+    if (op === 'new_tab' && args.new_window) t = (await chrome.windows.create({ url: url || 'chrome://newtab', focused: true, state: 'maximized' })).tabs[0];
     else if (op === 'new_tab') t = await chrome.tabs.create({ url: url || 'chrome://newtab', active: !args.background });
     else {
       const cur = await activeTab(args.tab_id);

@@ -89,7 +89,7 @@ class Loop:
         self.asked = []
         monkeypatch.setattr(ui_loop, "decide", self._decide)
 
-    def _decide(self, goal, app, title, elements, history, ask=None):
+    def _decide(self, goal, app, title, elements, history, ask=None, readouts=None):
         self.asked.append({"goal": goal, "history": list(history), "n": len(elements)})
         return self.script.pop(0) if self.script else None
 

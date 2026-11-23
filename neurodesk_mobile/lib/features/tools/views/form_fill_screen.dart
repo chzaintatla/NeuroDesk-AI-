@@ -7,6 +7,7 @@ import 'package:neurodesk/core/network/api_client.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:neurodesk/core/theme.dart';
 import 'package:neurodesk/core/widgets/neuro_kit.dart';
+import 'package:neurodesk/features/chat/chat_return.dart';
 import 'package:neurodesk/features/chat/conversations.dart';
 import 'package:neurodesk/features/chat/viewmodels/chat_viewmodel.dart';
 import 'package:neurodesk/features/dashboard/views/main_tab.dart';
@@ -108,6 +109,7 @@ class _FormFillScreenState extends ConsumerState<FormFillScreen> with TaskOrigin
     try {
       ref.read(conversationControllerProvider.notifier).startNew(forget: false);
       await ref.read(conversationControllerProvider.notifier).ensureActive();
+      rememberScreenForChat(context); // the browser and the file are chosen in the chat: it brings the user back here afterwards
       ref.read(mainTabProvider.notifier).go(MainTab.chat);
       nav.popUntil((r) => r.isFirst);
       unawaited(ref.read(chatViewModelProvider.notifier).sendToDesktop(text));
@@ -133,8 +135,6 @@ class _FormFillScreenState extends ConsumerState<FormFillScreen> with TaskOrigin
     final canStart = addressOk && _browser != null && !_starting;
     return NeuroScaffold(
       title: tr('Fill a web form'),
-      subtitle: tr('NeuroDesk fills it, you review and approve'),
-      leadingTile: const IconTile(icon: Icons.assignment_rounded, colors: NeuroColors.web, size: 44),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [

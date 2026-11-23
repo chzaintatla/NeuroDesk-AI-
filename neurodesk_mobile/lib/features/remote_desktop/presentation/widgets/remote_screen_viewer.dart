@@ -6,7 +6,8 @@ import 'package:neurodesk/features/remote_desktop/domain/remote_session.dart';
 import 'package:neurodesk/features/remote_desktop/presentation/controllers/remote_desktop_controller.dart';
 import 'package:neurodesk/features/remote_desktop/presentation/widgets/remote_gestures.dart';
 
-/// The PC's screen, live. Its shape is kept; pinch zooms it on the phone only.
+/// The PC's screen, live. Its shape is kept; pinch zooms it on the phone only. While the live video is not up (a slow or blocked
+/// network) the latest small picture is shown instead (the controller asks for them), so there is something to see and use.
 class RemoteScreenViewer extends ConsumerStatefulWidget {
   const RemoteScreenViewer({super.key, required this.deviceId});
   final int deviceId;
@@ -74,55 +75,74 @@ class RemoteScreenViewerState extends ConsumerState<RemoteScreenViewer> {
         onPointerMove: (e) => _gestures.move(e.pointer, e.localPosition),
         onPointerUp: (e) => _gestures.up(e.pointer, e.localPosition),
         onPointerCancel: (_) => _gestures.cancel(),
-        child: ClipRect(
-          child: Stack(children: [
-            const Positioned.fill(child: ColoredBox(color: Colors.black)),
-            if (video != null) Positioned.fromRect(rect: rect, child: IgnorePointer(child: RepaintBoundary(child: video))),
-            if (!s.video)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const CircularProgressIndicator(color: Colors.white70),
-                    const SizedBox(height: 14),
-                    Text(
-                      tr(s.trouble
-                          ? 'The video cannot get through this network. Still trying. Another network may work, or the server needs a TURN relay.'
-                          : 'Connecting the video…'),
-                      key: const ValueKey('rd_video_status'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white70),
+        child: ValueListenableBuilder<Uint8List?>(
+          valueListenable: _controller.snapshot,
+          builder: (context, snap, _) => ClipRect(
+            child: Stack(children: [
+              const Positioned.fill(child: ColoredBox(color: Colors.black)),
+              if (video != null) Positioned.fromRect(rect: rect, child: IgnorePointer(child: RepaintBoundary(child: video))),
+              // no live video yet: the latest small picture
+              if (video == null && snap != null)
+                Positioned.fromRect(rect: rect, child: IgnorePointer(child: Image.memory(snap, gaplessPlayback: true, fit: BoxFit.fill, filterQuality: FilterQuality.low))),
+              if (video == null && snap != null)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: IgnorePointer(
+                    child: Container(
+                      key: const ValueKey('rd_low_bandwidth'),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+                      child: Text(tr('Low-bandwidth view'), style: const TextStyle(color: Colors.white, fontSize: 12)),
                     ),
-                  ]),
-                ),
-              ),
-            if (s.secure)
-              Center(
-                child: Container(
-                  margin: const EdgeInsets.all(20),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: const Color(0xE6111827), borderRadius: BorderRadius.circular(12)),
-                  child: Text(
-                    tr('Windows is showing a protected screen (for example an administrator prompt). Someone at the PC has to answer it.'),
-                    key: const ValueKey('rd_secure'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white),
                   ),
                 ),
-              ),
-            if (_view.scale > 1.01)
-              Positioned(
-                left: 8,
-                top: 8,
-                child: IgnorePointer(
+              if (!s.video && snap == null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const CircularProgressIndicator(color: Colors.white70),
+                      const SizedBox(height: 14),
+                      Text(
+                        tr(s.trouble
+                            ? 'The video cannot get through this network. Still trying. Another network may work, or the server needs a TURN relay.'
+                            : 'Connecting the video…'),
+                        key: const ValueKey('rd_video_status'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ]),
+                  ),
+                ),
+              if (s.secure)
+                Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
-                    child: Text('${_view.scale.toStringAsFixed(1)}×', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                    margin: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: const Color(0xE6111827), borderRadius: BorderRadius.circular(12)),
+                    child: Text(
+                      tr('Windows is showing a protected screen (for example an administrator prompt). Someone at the PC has to answer it.'),
+                      key: const ValueKey('rd_secure'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white),
+                    ),
                   ),
                 ),
-              ),
-          ]),
+              if (_view.scale > 1.01)
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+                      child: Text('${_view.scale.toStringAsFixed(1)}×', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
         ),
       );
     });

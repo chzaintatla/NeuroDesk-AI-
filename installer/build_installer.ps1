@@ -46,6 +46,9 @@ foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
 Step "Building agent executable"
 Push-Location $agent
 try {
+    # Windows PowerShell 5.1 turns native stderr output (pip notices, PyInstaller logs)
+    # into terminating errors under 'Stop'; exit codes are checked explicitly instead.
+    $ErrorActionPreference = "Continue"
     $py = Join-Path $agent ".venv\Scripts\python.exe"
     if (-not (Test-Path $py)) {
         python -m venv .venv; Check "venv creation"

@@ -175,7 +175,7 @@ class _NeuroDeskAppState extends ConsumerState<NeuroDeskApp> with WidgetsBinding
     AppTheme.dark = dark; // set before the screens below build, so they read this theme's colours and words
     i18n.lang = language;
     return MaterialApp.router(
-      title: 'NeuroDesk AI',
+      title: 'NeuroDesk Ai',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,

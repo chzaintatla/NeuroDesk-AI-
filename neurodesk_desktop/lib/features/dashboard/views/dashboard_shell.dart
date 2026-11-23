@@ -15,6 +15,7 @@ import '../../../core/network/websocket_service.dart';
 import '../../../core/permissions/pending_approvals.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../agent/views/approval_host.dart';
+import '../../premium/premium.dart';
 import '../../agent/viewmodels/agent_provider.dart';
 
 /// Every page in the sidebar: (title, icon, route). Section headers have no route.
@@ -72,7 +73,7 @@ class _TopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final path = GoRouterState.of(context).uri.path;
-    final title = _nav.firstWhere((n) => n.$3 != null && path.startsWith(n.$3!), orElse: () => ('NeuroDesk AI', '', null)).$1;
+    final title = _nav.firstWhere((n) => n.$3 != null && path.startsWith(n.$3!), orElse: () => ('NeuroDesk Ai', '', null)).$1;
     final ws = ref.read(desktopWsServiceProvider);
     final dark = ref.watch(isDarkProvider);
     return Container(
@@ -89,6 +90,8 @@ class _TopBar extends ConsumerWidget {
                 )),
           Text(tr(title), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
           const Spacer(),
+          const ProChip(),
+          const SizedBox(width: 10),
           ValueListenableBuilder<String>(
             valueListenable: ws.status,
             builder: (_, s, _) {
@@ -180,7 +183,7 @@ class _Sidebar extends ConsumerWidget {
             child: Row(children: [
               const _LogoMark(),
               const SizedBox(width: 10),
-              Flexible(child: Text('NeuroDesk AI', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textDark))),
+              Flexible(child: Text('NeuroDesk Ai', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: AppTheme.textDark))),
             ]),
           ),
           const SizedBox(height: 10),

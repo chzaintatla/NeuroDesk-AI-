@@ -64,13 +64,22 @@ def _firefox_profiles(root: Path) -> list:
     ini = root / "profiles.ini"
     if not ini.exists():
         return []
-    cfg = configparser.ConfigParser()
+    cfg = configparser.ConfigParser(strict=False, interpolation=None)
     try:
         cfg.read(ini, encoding="utf-8")
     except configparser.Error:
         return []
-    return [{"id": cfg[s].get("Path", s), "name": cfg[s].get("Name", s), "email": None, "identity": None, "last_used": cfg[s].get("Default") == "1"}
-            for s in cfg.sections() if s.lower().startswith("profile")]
+    # The profile Firefox itself starts with is named by its [Install...] section; "Default=1" on a profile is an older, often
+    # stale flag (so "default" and "default-release" both used to look like the default one).
+    main = next((cfg[s].get("Default") for s in cfg.sections() if s.lower().startswith("install") and cfg[s].get("Default")), None)
+    out = []
+    for s in cfg.sections():
+        if not s.lower().startswith("profile"):
+            continue
+        path = cfg[s].get("Path", s)
+        is_main = path == main if main else cfg[s].get("Default") == "1"
+        out.append({"id": path, "name": cfg[s].get("Name", s), "email": None, "identity": None, "last_used": is_main})
+    return sorted(out, key=lambda p: (not p["last_used"], p["name"].lower()))
 
 
 def discover(connections: list) -> dict:
@@ -120,13 +129,53 @@ def launch(key: str, profile_id: Optional[str], url: Optional[str] = None) -> di
     if not exe:
         return {"ok": False, "code": "not_installed", "error": f"{b['name']} is not installed on this PC."}
     args = [exe]
-    if profile_id:
-        if key == "firefox" or not all(ch.isalnum() or ch in " _-" for ch in profile_id):
+    if profile_id and key == "firefox":
+        # Firefox opens a profile by its NAME: only one this PC really lists is accepted. -no-remote lets it start next to a Firefox
+        # that is already running another profile (without it the running one would just open a window and ignore -P).
+        found = next((p for p in _firefox_profiles(b["user_data"]) if p["id"] == profile_id), None)
+        if not found or found["name"].startswith("-"):
+            return {"ok": False, "code": "bad_profile", "error": "That Firefox profile was not found on this PC."}
+        args += ["-no-remote", "-P", found["name"]]
+    elif profile_id:
+        if not all(ch.isalnum() or ch in " _-" for ch in profile_id):
             return {"ok": False, "code": "bad_profile", "error": "That profile cannot be opened this way."}
         args.append(f"--profile-directory={profile_id}")
     if url:
         if not url.lower().startswith(("http://", "https://")):
             return {"ok": False, "code": "bad_url", "error": "Only web addresses can be opened."}
         args.append(url)
+    if key != "firefox":
+        args.insert(1, "--start-maximized")  # a new window opens full size, not at the small size that profile last had
+    before = _window_handles()
     subprocess.Popen(args, close_fds=True)
+    _maximize_new_window(before, b["name"].split()[-1])
     return {"ok": True, "launched": b["name"], "profile": profile_id}
+
+
+def _window_handles() -> set:
+    try:
+        from agent.services import app_inventory as inv
+        return {w["hwnd"] for w in inv.app_windows()}
+    except Exception:
+        return set()
+
+
+def _maximize_new_window(before: set, word: str, wait_s: float = 8.0) -> None:
+    """The browser window this launch opened: full size (never the half-width window a profile remembered) and on top of the
+    screen. A window that was already open is left exactly as it was; only the one this call created is touched."""
+    try:
+        import time
+        from agent.services import app_inventory as inv
+        end = time.time() + wait_s
+        while time.time() < end:
+            time.sleep(0.5)
+            fresh = [w for w in inv.app_windows() if w["hwnd"] not in before and word.lower() in (w.get("title") or "").lower()]
+            if fresh:
+                time.sleep(0.5)
+                hwnd = fresh[-1]["hwnd"]
+                if not inv._user32.IsZoomed(hwnd):
+                    inv._user32.ShowWindow(hwnd, inv.SW["maximize"])
+                inv.bring_to_front(hwnd)
+                return
+    except Exception:
+        pass

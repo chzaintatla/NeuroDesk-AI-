@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/widgets/chat_markdown.dart';
@@ -285,7 +286,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   /// Glass app bar: menu, robot in a gradient ring, title + live status, "New chat" and ⋮.
   Widget _header(ConversationState conv, bool connected, String? pcName) {
     final dark = isDark(context);
-    final title = conv.activeId == null ? 'NeuroDesk AI' : conv.activeTitle;
+    final title = conv.activeId == null ? 'NeuroDesk Ai' : conv.activeTitle;
     final status = connected ? '${tr('Online')}${pcName != null ? ' · $pcName' : ''}' : tr('Connecting...');
     return ClipRect(
       child: BackdropFilter(
@@ -421,9 +422,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (v == 'state') _showDesktopState();
     if (v == 'rename' && active.activeId != null) {
       final controller = TextEditingController(text: active.activeTitle);
-      final title = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      final title = await AppSheet.dialog<String>(context, builder: (ctx) => AlertDialog(
           title: Text(tr('Rename conversation')),
           content: TextField(controller: controller, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.sentences, onSubmitted: (v) => Navigator.pop(ctx, v)),
           actions: [
@@ -438,9 +437,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     }
     if (v == 'delete' && active.activeId != null && mounted) {
-      final sure = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      final sure = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
           title: Text(tr('Delete conversation?')),
           content: Text(tr('It will be removed from your history.')),
           actions: [
@@ -1443,7 +1440,7 @@ class _WelcomeView extends StatelessWidget {
                         child: ShaderMask(
                           blendMode: BlendMode.srcIn,
                           shaderCallback: (r) => LinearGradient(colors: dark ? const [Color(0xFFC4B5FD), Color(0xFF67E8F9)] : const [Color(0xFF7C3AED), Color(0xFF2563EB)]).createShader(r),
-                          child: const Text('NeuroDesk AI', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+                          child: const Text('NeuroDesk Ai', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
                         ),
                       ),
                       const TextSpan(text: ' \u{1F44B}'),
@@ -1923,7 +1920,9 @@ class ChatInputBarState extends State<ChatInputBar> {
                             ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  // no microphone button: the round button is only there to send (or to show that a reply is coming)
+                  if (hasText || widget.loading || _listening) const SizedBox(width: 6),
+                  if (hasText || widget.loading || _listening)
                   GestureDetector(
                     onTap: widget.loading ? null : (hasText && !_listening ? widget.onSend : _toggleVoice),
                     onHorizontalDragUpdate: _listening
@@ -2080,6 +2079,7 @@ class _ReceivedFileTileState extends ConsumerState<_ReceivedFileTile> {
 class ChatScreenFollowUps {
   static List<String> forCommand(String? command) {
     final c = (command ?? '').toLowerCase();
+    if (c.contains('summarise your emails')) return ['Summarize again', 'Summarize only unread emails', 'Change the date range: summarize emails from the last 7 days', 'Every day at 8:00 AM summarize the emails from yesterday'];
     if (RegExp(r'vs ?code|visual studio code').hasMatch(c)) return ['Open my project folder in VS Code', 'Install the extension ', 'Open the file '];
     if (c.contains('claude')) return ['Open this project folder in Claude', 'Ask Claude to '];
     if (RegExp(r'chrome|edge|firefox|brave|browser|youtube|gmail|email|profile').hasMatch(c)) return ['Open YouTube on this profile', 'Open my email on this profile', 'Search for '];

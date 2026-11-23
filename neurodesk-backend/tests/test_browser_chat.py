@@ -83,7 +83,9 @@ def connect(chat):
     assert "Google Chrome" in chat.messages()[-2]["content"] and "Firefox is not supported" in chat.messages()[-2]["content"]
     chat.say("1")  # Chrome
     assert "Which Google Chrome profile?" in chat.last()["content"]
-    assert any("(no account shown)" in o for o in chat.meta()["options"])  # no identity is claimed when the browser has none
+    options = chat.meta()["options"]
+    assert any("Personal" in o and "@" not in o for o in options)  # no identity is claimed when the browser has none
+    assert all(len(o) < 45 for o in options)  # short enough that a phone does not cut the profile's name off
     chat.say("1")  # Work
     p = chat.plan()
     assert p["op"] == "state" and p["install_id"] == "i-work"

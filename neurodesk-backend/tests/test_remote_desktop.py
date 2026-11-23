@@ -60,6 +60,24 @@ def test_attach_needs_the_pcs_own_credential(client, db):
     assert client.post("/api/remote/attach", json=body, headers={"X-Device-Id": str(pc.id), "X-Device-Token": token}).status_code == 409
 
 
+def test_the_phones_own_id_reaches_only_the_pc_that_attaches(client, db):
+    u = _user(db)
+    pc, token = _pc(db, u)
+    phone_id = "x" * 43
+    s = client.post("/api/remote/connect", json={"device_id": pc.id, "phone_id": phone_id}, headers=_hdr(u)).json()
+    assert phone_id not in str(s)  # the phone's answer never carries it back
+    ok = client.post("/api/remote/attach", json={"session_id": s["session_id"]}, headers={"X-Device-Id": str(pc.id), "X-Device-Token": token}).json()
+    assert ok["phone_id"] == phone_id
+    # an old phone sends none: the PC then simply asks
+    rs._sessions.clear()
+    s2 = client.post("/api/remote/connect", json={"device_id": pc.id}, headers=_hdr(u)).json()
+    ok2 = client.post("/api/remote/attach", json={"session_id": s2["session_id"]}, headers={"X-Device-Id": str(pc.id), "X-Device-Token": token}).json()
+    assert ok2["phone_id"] == ""
+    # a malformed id is refused, not stored
+    rs._sessions.clear()
+    assert client.post("/api/remote/connect", json={"device_id": pc.id, "phone_id": "short"}, headers=_hdr(u)).status_code == 422
+
+
 def test_socket_rejects_wrong_tokens_and_validates_phone_events(client, db):
     u = _user(db)
     pc, token = _pc(db, u)

@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Dict, Optional
 
-from agent.remote import permission_manager, security, video_streamer
+from agent.remote import permission_manager, security, trusted_phones, video_streamer
 from agent.remote.application_manager import ApplicationManager
 from agent.remote.browser_controller import BrowserController
 from agent.remote.control_lock import ControlLock, control
@@ -66,8 +66,9 @@ class Confirmation:
 
 class RemoteSession:
     def __init__(self, session_id: str, requester: str, code: str, adapter: PlatformAdapter, send: Callable[[dict], None],
-                 lock: ControlLock = control, expires_in: float = MAX_SECONDS):
+                 lock: ControlLock = control, expires_in: float = MAX_SECONDS, phone_id: str = ""):
         self.session_id, self.requester, self.code = session_id, requester, code
+        self.phone_id = phone_id if trusted_phones.valid(phone_id) else ""
         self.adapter, self._send, self.lock = adapter, send, lock
         self.state = "connecting"
         self.ended_reason: Optional[str] = None
@@ -140,8 +141,8 @@ class RemoteSession:
         self.emit_status()
         self.audit("remote_approval_asked", f"asked by {self.requester}")
         try:
-            # a thread of its own: the question can be open for a minute
-            approved = await self._run(None, self.permissions.request_approval, self.requester, self.code)
+            # a thread of its own: the question can be open for a minute (it is skipped for a phone this PC trusts)
+            approved = await self._run(None, self.permissions.request_approval, self.requester, self.code, self.phone_id)
         except Exception:
             log.exception("the approval question failed")
             approved = False
@@ -171,10 +172,21 @@ class RemoteSession:
         self._last_input = self._last_phone = time.monotonic()
         self.lock.session_started()
         self._unlisten = self.lock.listen(lambda: self._from_thread(self.emit_status))
-        self.audit("remote_approved", "approved on the PC")
+        trusted = self.permissions.trusted_phone
+        self.audit("remote_approved", "trusted phone, no question" if trusted else "approved on the PC")
         self._spawn(self._consume())
         self._spawn(self._watch())
         self.emit_status()
+        if self.phone_id and not trusted:
+            self._spawn(self._offer_trust())
+
+    async def _offer_trust(self) -> None:
+        """Asked after the session started, so that Yes does not wait for the second question."""
+        try:
+            if await asyncio.to_thread(self.permissions.offer_trust, self.requester, self.phone_id):
+                self.audit("phone_trusted", "this phone connects without asking from now on")
+        except Exception:
+            log.exception("the trusted-phone question failed")
 
     def request_end(self, reason: str) -> None:
         if self.state != "ended":
@@ -333,7 +345,8 @@ class RemoteSession:
             self._take_control()
             self._spawn(self._operation(kind, data, rid))  # opening an app takes seconds and must not hold up the pointer
         elif kind in ("window_list", "app_list", "screenshot_request"):
-            self._last_input = time.monotonic()
+            if not data.get("frame"):  # the low-bandwidth view asks by itself: that is not someone using the PC (the idle limit still counts)
+                self._last_input = time.monotonic()
             self._spawn(self._operation(kind, data, rid))
         elif kind == "quality_change":
             self.video.ladder.set_mode(data["quality"])
@@ -399,12 +412,12 @@ class RemoteSession:
             "app_open": lambda: self.apps.open(data.get("app_id"), data.get("name")),
             "app_close": lambda: self.apps.close(data.get("window_id"), data.get("name")),
             "browser_action": lambda: self.browser.run(data["action"], data.get("value", "")),
-            "screenshot_request": self._screenshot,
+            "screenshot_request": lambda: self._screenshot(data),
         }[kind]
         try:
             result = await self._run(self._slow, call)
             self._reply(kind, rid, result or {})
-            if kind in AUDITED:
+            if kind in AUDITED and not (kind == "screenshot_request" and data.get("frame")):
                 # what was done; not the address or the search words
                 self.audit(kind, str(data.get("action") or data.get("name") or (result or {}).get("name") or ""))
         except RemoteError as exc:
@@ -413,12 +426,15 @@ class RemoteSession:
             log.exception("%s failed", kind)
             self._reply(kind, rid, error=RemoteError("failed", "That did not work on the PC."))
 
-    def _screenshot(self) -> dict:
+    def _screenshot(self, want: Optional[dict] = None) -> dict:
+        """One picture of the screen. width / quality ask for a smaller, lighter one (the phone's low-bandwidth view)."""
         from PIL import Image
+        want = want or {}
         data, w, h = self.adapter.grab(self.monitor)
         img = Image.frombuffer("RGBA", (w, h), data, "raw", "BGRA", 0, 1).convert("RGB")
-        img.thumbnail((2560, 2560))
-        for quality in (88, 70, 50):
+        side = int(want.get("width") or 2560)
+        img.thumbnail((side, side))
+        for quality in ((int(want["quality"]),) if want.get("quality") else (88, 70, 50)):
             out = io.BytesIO()
             img.save(out, "JPEG", quality=quality)
             if out.tell() <= 1_300_000:

@@ -224,6 +224,11 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
     if answered is not None:
         return answered
 
+    from app.services import email_digest_chat  # here: it imports this module's helpers
+    digest = await email_digest_chat.maybe_handle(db, user, device_id, text, conv, source)  # answers to its questions; "every day at 8 summarise..."
+    if digest is not None:
+        return digest
+
     if OUTLOOK.search(text) and SUMMARY.search(text) and device_id is not None:
         # the desktop Outlook app (Outlook, Hotmail and work accounts added to it) is read on the PC by the agent
         day, label_day, who = _day_of(text, tz_offset(db, user.id))
@@ -264,7 +269,7 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
             return await _oauth_send(db, user, device_id, conv, account, draft_msg, draft, source)
         if reply:
             return await _oauth_reply(db, user, device_id, conv, account, reply.group("target"), reply.group("body") or "", summary, source)
-        return await _oauth_summarise(db, user, device_id, conv, account, text, source, tz)
+        return await email_digest_chat.summarise(db, user, device_id, conv, text, source)  # any period, filters, accounts; see email_digest.py
 
     if confirm:
         intent = {"kind": "send", "draft_message_id": draft_msg.id}

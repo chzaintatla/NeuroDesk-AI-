@@ -1,8 +1,8 @@
-# NeuroDesk AI – Complete Development Blueprint
+# NeuroDesk Ai – Complete Development Blueprint
 
 ## Project Overview
 
-Build a production-ready AI-powered desktop automation platform called NeuroDesk AI.
+Build a production-ready AI-powered desktop automation platform called NeuroDesk Ai.
 
 The system allows users to control their computer through a Flutter mobile application using natural language commands. Commands are processed by an AI Brain (LLM), converted into executable tasks, and executed on the user's computer through a Desktop Agent.
 
@@ -572,4 +572,4 @@ Command Sanitization
 
 Goal:
 
-Build NeuroDesk AI as a personal desktop assistant capable of understanding natural language, planning tasks, executing actions on the user's computer, learning habits, and providing intelligent automation through a mobile-first experience.
+Build NeuroDesk Ai as a personal desktop assistant capable of understanding natural language, planning tasks, executing actions on the user's computer, learning habits, and providing intelligent automation through a mobile-first experience.

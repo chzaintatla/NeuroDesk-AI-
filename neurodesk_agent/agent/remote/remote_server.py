@@ -15,7 +15,7 @@ from typing import Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from agent.remote import security, session_manager, video_streamer
+from agent.remote import security, session_manager, trusted_phones, video_streamer
 from agent.remote.control_lock import control
 from agent.remote.platform_adapter import RemoteError, get_adapter
 from agent.remote.session_manager import RemoteSession
@@ -33,12 +33,12 @@ router = APIRouter(prefix="/remote", tags=["Remote desktop"])
 class RemoteLink:
     """One session and the socket that carries it, reconnecting until the session ends."""
 
-    def __init__(self, backend_url: str, session_id: str, token: str, requester: str, code: str, expires_in: float, adapter=None):
+    def __init__(self, backend_url: str, session_id: str, token: str, requester: str, code: str, expires_in: float, adapter=None, phone_id: str = ""):
         self.url = re.sub(r"^http", "ws", backend_url) + f"/ws/remote/{session_id}"
         self._token = token
         self._out: asyncio.Queue = asyncio.Queue()
         self._ice: list = []
-        self.session = RemoteSession(session_id, requester, code, adapter or get_adapter(), self._queue, expires_in=expires_in)
+        self.session = RemoteSession(session_id, requester, code, adapter or get_adapter(), self._queue, expires_in=expires_in, phone_id=phone_id)
         self._runner = asyncio.create_task(self._run())
 
     @property
@@ -189,6 +189,7 @@ class StartRequest(BaseModel):
     requester: str = Field("", max_length=200)
     code: str = Field(pattern=r"^\d{4,8}$")
     expires_in: float = Field(session_manager.MAX_SECONDS, gt=0)
+    phone_id: str = Field("", pattern=r"^([A-Za-z0-9_-]{20,100})?$")  # which phone: lets a trusted one start without the question
 
 
 class StopRequest(BaseModel):
@@ -233,8 +234,26 @@ async def start(req: StartRequest):
     from agent.services import remote_view
     if remote_view._state.active:
         return _refuse("busy", "The browser remote view is open. End it first.")
-    _link = RemoteLink(url, req.session_id, req.token, req.requester, req.code, req.expires_in, adapter)
+    _link = RemoteLink(url, req.session_id, req.token, req.requester, req.code, req.expires_in, adapter, req.phone_id)
     return {"ok": True, "session_id": req.session_id, "state": "connecting"}
+
+
+# ---- trusted phones (this PC's own list: the desktop app can show it and remove from it, never add to it)
+
+@router.get("/trusted")
+async def trusted_list():
+    return {"phones": trusted_phones.listing()}
+
+
+@router.delete("/trusted/{entry_id}")
+async def trusted_remove(entry_id: str):
+    return {"ok": trusted_phones.remove(entry_id[:16])}
+
+
+@router.post("/trusted/clear")
+async def trusted_clear():
+    trusted_phones.clear()
+    return {"ok": True}
 
 
 @router.post("/stop")

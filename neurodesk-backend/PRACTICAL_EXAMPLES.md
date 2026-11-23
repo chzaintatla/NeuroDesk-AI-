@@ -1,4 +1,4 @@
-# NeuroDesk AI - Practical Code Examples
+# NeuroDesk Ai - Practical Code Examples
 
 ## 1️⃣ User Authentication & Registration
 

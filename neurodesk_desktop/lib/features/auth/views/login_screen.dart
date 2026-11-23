@@ -74,7 +74,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         children: staggerList([
           AuthTitle(lead: 'Welcome', accent: 'Back', p: p),
           const SizedBox(height: 10),
-          Text(tr('Sign in to your NeuroDesk AI account'),
+          Text(tr('Sign in to your NeuroDesk Ai account'),
               textAlign: TextAlign.center, style: TextStyle(color: p.body, fontSize: 15)),
           const SizedBox(height: 28),
           AuthField(

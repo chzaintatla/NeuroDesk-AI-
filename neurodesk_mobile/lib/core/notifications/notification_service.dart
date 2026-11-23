@@ -84,7 +84,7 @@ class NotificationService {
             priority: Priority.high,
             playSound: !silent,
             enableVibration: vibrate,
-            // on the lock screen: only "NeuroDesk AI" when the user hides the content
+            // on the lock screen: only "NeuroDesk Ai" when the user hides the content
             visibility: hide ? NotificationVisibility.private : NotificationVisibility.public,
           ),
           iOS: DarwinNotificationDetails(presentAlert: true, presentSound: !silent, presentBadge: true),

@@ -26,7 +26,7 @@ PER_HOUR = 60
 _recent: dict = defaultdict(deque)  # user id -> times of their recent requests
 
 SYSTEM = (
-    "You are NeuroDesk AI, a helpful assistant inside an app that controls the user's Windows PC from their phone. "
+    "You are NeuroDesk Ai, a helpful assistant inside an app that controls the user's Windows PC from their phone. "
     "In this mode you only talk: you cannot run anything on the PC, so never say you did. If the user wants something "
     "done on the PC, tell them to switch the chat to \"Run commands on my PC\". Keep answers short and clear."
 )

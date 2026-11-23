@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/features/remote_desktop/data/remote_repository.dart';
@@ -25,6 +26,13 @@ class RemoteDesktopController extends Notifier<RemoteSession> {
 
   /// Where the pointer is on the streamed monitor (0..1), kept out of the state so following it does not rebuild the screen.
   final cursor = ValueNotifier<Offset?>(null);
+
+  /// The low-bandwidth view: while the live video is not up (a slow or blocked network) small, light pictures of the PC are asked for one
+  /// after another and shown instead. Kept out of the state, like the cursor. The video takes over by itself as soon as it connects.
+  final snapshot = ValueNotifier<Uint8List?>(null);
+  static const _snapshotAfter = Duration(seconds: 5);
+  DateTime? _noVideoSince;
+  bool _snapshotting = false;
 
   final _notices = StreamController<String>.broadcast();
 
@@ -374,6 +382,7 @@ class RemoteDesktopController extends Notifier<RemoteSession> {
     final ping = RemoteEvent('ping', {'t': DateTime.now().millisecondsSinceEpoch});
     _rtc?.send(ping); // first, so its answer is the one that measures the delay
     _socket?.send(ping); // also keeps the server knowing the phone is here
+    _watchSnapshots();
     final now = DateTime.now();
     if (state.confirmations.any((c) => c.expires.isBefore(now))) {
       state = state.copyWith(confirmations: [for (final c in state.confirmations) if (c.expires.isAfter(now)) c]);
@@ -385,6 +394,50 @@ class RemoteDesktopController extends Notifier<RemoteSession> {
       if (fps != null && _alive && rtc == _rtc) state = state.copyWith(fps: fps);
     } catch (e) {
       debugPrint('[RemoteDesktop] stats: $e');
+    }
+  }
+
+  // ---------------------------------------------------------------- low-bandwidth view
+
+  void _watchSnapshots() {
+    final live = state.phase == RemotePhase.active && !state.over;
+    if (state.video || !live) {
+      _noVideoSince = null;
+      if (snapshot.value != null) snapshot.value = null; // the video is up (or the session is not): no picture is kept
+      return;
+    }
+    _noVideoSince ??= DateTime.now();
+    if (!_snapshotting && !_background && DateTime.now().difference(_noVideoSince!) >= _snapshotAfter) unawaited(_snapshotLoop());
+  }
+
+  Future<void> _snapshotLoop() async {
+    _snapshotting = true;
+    var width = 720, quality = 45;
+    try {
+      while (_alive && !state.over && !state.video && !_background && state.phase == RemotePhase.active) {
+        final started = DateTime.now();
+        try {
+          final r = await request(RemoteEvent.screenshotRequest, {'width': width, 'quality': quality, 'frame': true}, const Duration(seconds: 15));
+          final picture = r['image_base64'];
+          if (picture is String && _alive && !state.video) snapshot.value = base64Decode(picture);
+        } on RemoteFailure {
+          await Future<void>.delayed(const Duration(seconds: 2)); // the PC did not answer in time: try again, a little lighter
+          width = 480;
+          quality = 35;
+        }
+        final took = DateTime.now().difference(started);
+        // a slower network gets a lighter picture, and no more than about one a second
+        if (took > const Duration(seconds: 3)) {
+          width = 480;
+          quality = 35;
+        } else if (took < const Duration(milliseconds: 800)) {
+          width = 720;
+          quality = 45;
+        }
+        if (took < const Duration(seconds: 1)) await Future<void>.delayed(const Duration(seconds: 1) - took);
+      }
+    } finally {
+      _snapshotting = false;
     }
   }
 
@@ -517,6 +570,7 @@ class RemoteDesktopController extends Notifier<RemoteSession> {
     _alive = false;
     _run++;
     cursor.dispose();
+    snapshot.dispose();
     unawaited(_notices.close());
     unawaited(_teardown(tellServer: true)); // leaving the screen ends remote access
   }

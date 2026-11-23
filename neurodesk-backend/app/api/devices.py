@@ -20,6 +20,9 @@ router = APIRouter(
 
 @router.post("/register", response_model=DeviceOut)
 def register_device(device_in: DeviceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.services import portal_service  # a subscriber cannot register more PCs than the plan they bought allows
+    if portal_service.device_limit_reached(db, current_user):
+        raise HTTPException(status_code=403, detail="Your plan's device limit is reached. Remove a device or upgrade your plan.")
     new_device = Device(
         user_id=current_user.id,
         device_name=device_in.device_name,

@@ -22,6 +22,8 @@ class User(Base):
     reset_attempts = Column(Integer, default=0)
     created_at = Column(DateTime, nullable=True)  # accounts made before this column existed have no value
     avatar_url = Column(String, nullable=True)  # a reference to the picture file, never the image itself
+    role = Column(String, default="user")  # user | support | admin | superadmin (enforced by app/api/portal_deps.py)
+    status = Column(String, default="active")  # active | suspended (a suspended account cannot sign in or call the API)
 
     devices = relationship("Device", back_populates="owner")
     commands = relationship("Command", back_populates="owner")
@@ -684,3 +686,64 @@ class LLMUsage(Base):
     reasoning_tokens = Column(Integer, default=0)
     cost_usd = Column(String(32), default="0")  # decimal text, summed in Python (SQLite has no exact decimals)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+from app.database import portal_models  # noqa: E402,F401  (registers the web-portal tables on Base)
+
+
+class EmailDigestSchedule(Base):
+    """A recurring (or one-time) AI summary of the user's email, delivered as a real message into a chat.
+    Relative periods ("yesterday") are stored as a strategy and resolved when the schedule runs, never at creation."""
+    __tablename__ = "email_digest_schedules"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    name = Column(String(80), nullable=False)
+    account_ids = Column(Text, default="[]")            # JSON list of email_accounts.id (all must belong to the user)
+    summary_type = Column(String, default="all")        # all | unread | important | needs_response
+    filters_json = Column(Text, default="{}")           # {"sender": "", "subject": "", "keyword": ""}
+    date_strategy = Column(String, default="yesterday")
+    custom_start = Column(String, nullable=True)        # YYYY-MM-DD, only for the "custom" strategy
+    custom_end = Column(String, nullable=True)          # inclusive
+    frequency = Column(String, default="daily")         # once | daily | weekdays | weekly | monthly | custom
+    run_time = Column(String, default="08:00")          # HH:MM in the schedule's own timezone
+    run_date = Column(String, nullable=True)            # YYYY-MM-DD, once
+    weekdays_json = Column(Text, default="[]")          # Monday = 0 (weekly / custom)
+    day_of_month = Column(Integer, default=1)           # monthly
+    tz_name = Column(String, nullable=True)             # IANA name, preferred when valid
+    tz_offset_minutes = Column(Integer, default=0)      # fixed offset used when tz_name is empty
+    destination_conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
+    destination_mode = Column(String, default="default")  # existing | dedicated | default
+    summary_format = Column(String, default="detailed")   # detailed | brief
+    notify = Column(Integer, default=1)
+    is_enabled = Column(Integer, default=1)
+    next_run_at = Column(DateTime, nullable=True, index=True)  # UTC
+    last_run_at = Column(DateTime, nullable=True)
+    last_status = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailDigestExecution(Base):
+    """One run of the email summary pipeline (typed in chat, from the Mail screen, or by a schedule). The source of
+    truth for progress and result: the apps restore it from here after a reconnect. Holds no email bodies."""
+    __tablename__ = "email_digest_executions"
+    id = Column(Integer, primary_key=True, index=True)
+    schedule_id = Column(Integer, ForeignKey("email_digest_schedules.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    execution_key = Column(String(160), unique=True, nullable=False)  # idempotency: one row per schedule slot / request
+    trigger = Column(String, default="chat")            # chat | mail | schedule | run_now
+    status = Column(String, default="queued")           # queued | running | completed | partial | failed | missed
+    stage = Column(String, nullable=True)
+    request_json = Column(Text, default="{}")           # account ids, strategy, filters (no email content)
+    conversation_id = Column(Integer, nullable=True)
+    requested_period_start = Column(DateTime, nullable=True)  # UTC, inclusive
+    requested_period_end = Column(DateTime, nullable=True)    # UTC, exclusive
+    total_emails = Column(Integer, default=0)
+    total_threads = Column(Integer, default=0)
+    processed_emails = Column(Integer, default=0)
+    summary_message_id = Column(Integer, nullable=True)
+    result_json = Column(Text, nullable=True)           # structured summary (no raw bodies)
+    error_code = Column(String, nullable=True)
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime, default=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)

@@ -10,6 +10,7 @@ String errorMessageOf(Object e, [String fallback = 'Something went wrong. Please
   if (e is DioException) {
     final d = e.response?.data;
     if (d is Map && d['detail'] is String) return d['detail'] as String;
+    if (d is Map && d['detail'] is Map && (d['detail'] as Map)['message'] is String) return (d['detail'] as Map)['message'] as String; // {code, message} errors
     return 'Cannot reach the server. Check your connection and try again.';
   }
   return fallback;

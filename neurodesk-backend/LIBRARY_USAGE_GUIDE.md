@@ -1,4 +1,4 @@
-# Complete Library Usage Guide for NeuroDesk AI Backend
+# Complete Library Usage Guide for NeuroDesk Ai Backend
 
 ## 📦 Installed Libraries Overview
 
@@ -52,7 +52,7 @@
 from fastapi import FastAPI, Depends, HTTPException, status
 from pydantic import BaseModel
 
-app = FastAPI(title="NeuroDesk AI", version="1.0.0")
+app = FastAPI(title="NeuroDesk Ai", version="1.0.0")
 
 # Define data model
 class Item(BaseModel):
@@ -62,7 +62,7 @@ class Item(BaseModel):
 # Create endpoint
 @app.get("/")
 async def root():
-    return {"message": "Welcome to NeuroDesk AI"}
+    return {"message": "Welcome to NeuroDesk Ai"}
 
 # POST endpoint with data validation
 @app.post("/items/")

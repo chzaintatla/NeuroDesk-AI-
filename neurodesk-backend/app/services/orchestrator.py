@@ -182,6 +182,17 @@ async def run_calls(db: Session, user: User, device_id: int, text: str, calls: L
         if started is not None:
             return started
 
+    if call.get("tool") in ("email.send", "email.compose") and conv is not None:
+        # an email is never sent straight from a request: the draft is shown first and only an approval sends it (mail_draft.py)
+        from app.services import mail_draft
+        if index + 1 < len(calls):
+            msg = conversation_service.add_message(db, conv, "assistant", "I will draft the email first (you approve it before it is sent). "
+                                                   "The steps after it did not start: ask for them again once the email is done.", "text", None, {"status": "stopped"})
+            await conversation_service.push_message(db, user.id, msg)
+        drafted = await mail_draft.begin(db, user, device_id, conv, mail_draft.fields_from(args), source or "mobile")
+        if drafted is not None:
+            return drafted
+
     if tool.needs_browser:
         args, selection = selection_service.resolve_browser(db, user.id, device_id, state, args, in_chat=conv is None or selection_service.chat_used_browser(db, conv))
         calls = [*calls[:index], {**call, "arguments": args}, *calls[index + 1:]]

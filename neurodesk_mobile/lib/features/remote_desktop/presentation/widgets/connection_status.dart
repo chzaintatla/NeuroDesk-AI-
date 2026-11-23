@@ -6,9 +6,12 @@ import 'package:neurodesk/features/remote_desktop/presentation/controllers/remot
 
 /// Device, connection, resolution, frame rate, delay, quality, and the Reconnect and Disconnect buttons.
 class ConnectionStatusBar extends ConsumerWidget {
-  const ConnectionStatusBar({super.key, required this.deviceId, required this.onDisconnect});
+  const ConnectionStatusBar({super.key, required this.deviceId, required this.onDisconnect, this.rail});
   final int deviceId;
   final VoidCallback onDisconnect;
+
+  /// 'left' / 'right': sideways, the bar is split in two and shown down the two edges (see RemoteDesktopScreen).
+  final String? rail;
 
   static const qualities = [('auto', 'Auto'), ('low', 'Low'), ('balanced', 'Balanced'), ('high', 'High')];
 
@@ -35,6 +38,53 @@ class ConnectionStatusBar extends ConsumerWidget {
       if (s.video) '${s.fps} FPS',
       if (s.rttMs != null) '${s.rttMs} ms',
     ].join(' · ');
+    if (rail == 'left') {
+      // the left half: which PC, how it is doing
+      return Column(key: const ValueKey('rd_status_left'), mainAxisSize: MainAxisSize.min, children: [
+        const SizedBox(height: 8),
+        Tooltip(message: '${s.device?.name ?? tr('Remote Desktop')}\n$details', child: Column(children: [
+          Icon(Icons.circle, size: 10, color: colour),
+          const SizedBox(height: 6),
+          const Icon(Icons.computer_rounded, color: Colors.white70, size: 22),
+        ])),
+        const SizedBox(height: 6),
+        Tooltip(message: tr('Connection quality'), child: Icon(bars, key: const ValueKey('rd_signal'), color: barColour, size: 20)),
+        if (s.rttMs != null) Text('${s.rttMs}ms', style: const TextStyle(color: Colors.white60, fontSize: 10)),
+        if (s.video) Text('${s.fps}fps', style: const TextStyle(color: Colors.white60, fontSize: 10)),
+        const SizedBox(height: 4),
+      ]);
+    }
+    if (rail == 'right') {
+      // the right half: quality, reconnect, disconnect
+      return Column(key: const ValueKey('rd_status_right'), mainAxisSize: MainAxisSize.min, children: [
+        PopupMenuButton<String>(
+          key: const ValueKey('rd_quality'),
+          tooltip: tr('Streaming quality'),
+          enabled: s.phase == RemotePhase.active,
+          padding: EdgeInsets.zero,
+          icon: const Icon(Icons.high_quality_rounded, color: Colors.white, size: 22),
+          initialValue: s.quality,
+          onSelected: c.setQuality,
+          itemBuilder: (_) => [for (final q in qualities) PopupMenuItem(value: q.$1, child: Text(tr(q.$2)))],
+        ),
+        IconButton(
+          key: const ValueKey('rd_reconnect'),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 42, minHeight: 40),
+          tooltip: tr('Reconnect'),
+          onPressed: c.reconnect,
+          icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 22),
+        ),
+        IconButton(
+          key: const ValueKey('rd_disconnect'),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 42, minHeight: 40),
+          tooltip: tr('Disconnect'),
+          onPressed: onDisconnect,
+          icon: const Icon(Icons.call_end_rounded, color: Color(0xFFF87171), size: 22),
+        ),
+      ]);
+    }
     return Container(
       color: const Color(0xFF111827),
       padding: const EdgeInsets.only(left: 10),

@@ -277,6 +277,16 @@ def _body_text(part: dict) -> str:
     return ""
 
 
+def _attachments(part: dict) -> list:
+    """Names, types and sizes of the attachments in a payload (metadata only: the files are never downloaded)."""
+    found = []
+    if part.get("filename"):
+        found.append({"name": part["filename"], "type": part.get("mimeType", ""), "size": (part.get("body") or {}).get("size")})
+    for p in part.get("parts") or []:
+        found += _attachments(p)
+    return found
+
+
 def parse_message(raw: dict) -> dict:
     headers = (raw.get("payload") or {}).get("headers", [])
     date = _header(headers, "Date")
@@ -294,6 +304,10 @@ def parse_message(raw: dict) -> dict:
         "from_address": parseaddr(sender)[1].lower(),
         "reply_to": _header(headers, "Reply-To"),
         "to": _header(headers, "To"),
+        "cc": _header(headers, "Cc"),
+        "unread": "UNREAD" in raw.get("labelIds", []),
+        "important": "IMPORTANT" in raw.get("labelIds", []) or "STARRED" in raw.get("labelIds", []),
+        "attachments": _attachments(raw.get("payload") or {}),
         "subject": _header(headers, "Subject") or "(no subject)",
         "received_at": when.isoformat() + "Z" if when else None,
         "snippet": raw.get("snippet", ""),

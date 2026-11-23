@@ -310,7 +310,27 @@ def ui_tree(hwnd: int, limit: int = 120, name: str = "") -> dict:
                 break
         except Exception:
             continue
-    return {"ok": True, "hwnd": hwnd, "title": title or ai._title(hwnd), "elements": items, "truncated": len(items) >= limit}
+    return {"ok": True, "hwnd": hwnd, "title": title or ai._title(hwnd), "elements": items, "truncated": len(items) >= limit,
+            "readouts": _readouts(root)}
+
+
+def _readouts(root) -> list:
+    """Read-only text an app shows as its answer (a calculator's "Display is 25", a "Result: …" label). These are not
+    controls to click, so they are kept apart from the element list."""
+    out = []
+    try:
+        for el in root.descendants(control_type="Text"):
+            info = el.element_info
+            text = (info.name or "").strip()
+            if not text:
+                continue
+            if info.automation_id in ("CalculatorResults", "CalculatorExpression") or re.match(r"^(display|result|answer|total|output)\b", text, re.I):
+                out.append(text[:120])
+            if len(out) >= 4:
+                break
+    except Exception:
+        pass
+    return out
 
 
 _UI_CACHE: dict = {}

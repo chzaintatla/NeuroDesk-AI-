@@ -96,6 +96,8 @@ class RemoteDesktopBridge extends Notifier<RemoteDesktopState> {
         'requester': session['requester'],
         'code': session['code'],
         'expires_in': session['expires_in'],
+        // which phone: a PC that trusts it starts without the question (an older server sends none, so the PC just asks)
+        'phone_id': session['phone_id'] ?? '',
       });
       if (started['ok'] != true) {
         return await _refuse(sessionId, (started['error'] as String?) ?? 'The agent on this PC does not support Remote Desktop. Restart it to update it.');

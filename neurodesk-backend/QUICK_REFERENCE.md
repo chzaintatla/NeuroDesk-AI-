@@ -1,4 +1,4 @@
-# NeuroDesk AI - Quick Reference Cheat Sheet
+# NeuroDesk Ai - Quick Reference Cheat Sheet
 
 ## 📦 All Installed Libraries (60 packages)
 

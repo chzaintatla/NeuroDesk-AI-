@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neurodesk/core/animations.dart';
@@ -22,11 +23,24 @@ class NeuroMemoryScreen extends StatelessWidget {
         child: SubScreen(
           title: tr('Neuro Memory'),
           child: Column(children: [
-            TabBar(
-              labelColor: accentOf(context),
-              unselectedLabelColor: AppTheme.textLight,
-              indicatorColor: accentOf(context),
-              tabs: [Tab(text: tr('Notes')), Tab(text: tr('Habits')), Tab(text: tr('Choices'))],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Container(
+                height: 46,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(color: AppTheme.fill, borderRadius: BorderRadius.circular(16)),
+                child: TabBar(
+                  dividerColor: Colors.transparent,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(gradient: AppTheme.brandGradient, borderRadius: BorderRadius.circular(12)),
+                  labelColor: Colors.white,
+                  unselectedLabelColor: AppTheme.textLight,
+                  labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  unselectedLabelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                  splashBorderRadius: BorderRadius.circular(12),
+                  tabs: [Tab(text: tr('Notes')), Tab(text: tr('Habits')), Tab(text: tr('Choices'))],
+                ),
+              ),
             ),
             const Expanded(child: TabBarView(children: [_Notes(), _Habits(), _Choices()])),
           ]),
@@ -126,19 +140,21 @@ class _NotesState extends State<_Notes> {
               maxLines: 4,
               style: TextStyle(color: AppTheme.textDark),
               decoration: InputDecoration(
+                counterText: '',
                 hintText: tr(r'e.g. My FYP project is in F:\Fyp'),
                 suffixIcon: _saving
                     ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
                     : IconButton(icon: const Icon(Icons.add_circle), color: accentOf(context), tooltip: tr('Save note'), onPressed: _add),
               ),
             ),
+            const SizedBox(height: 12),
             TextField(
               controller: _query,
               onChanged: (_) => _load(),
               style: TextStyle(color: AppTheme.textDark),
-              decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: tr('Search notes'), isDense: true),
+              decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: tr('Search notes')),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             if (_error != null) _failed(_error!, _load),
             if (_notes == null && _error == null) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
             if (_notes != null && _notes!.isEmpty) _empty(_query.text.isEmpty ? 'No notes yet. Add one above.' : 'No notes match.'),
@@ -155,9 +171,7 @@ class _NotesState extends State<_Notes> {
                       tooltip: tr('Delete'),
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
+                        final ok = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
                             title: Text(tr('Delete this note?')),
                             content: Text('${n['content'] ?? ''}'),
                             actions: [
@@ -235,8 +249,8 @@ class _HabitsState extends ConsumerState<_Habits> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${h['habit']}', style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-                        Text('Used ${h['frequency']} times', style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
+                        Text('${h['habit']}', style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark)),
+                        Text(trf('Used {n} times', {'n': '${h['frequency']}'}), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
                       ]),
                     ),
                     TextButton.icon(onPressed: () => _run('${h['habit']}'), icon: const Icon(Icons.play_arrow, size: 18), label: Text(tr('Run'))),
@@ -265,7 +279,7 @@ class _Choices extends StatelessWidget {
             child: Row(children: [
               Icon(Icons.tune, color: accentOf(context)),
               const SizedBox(width: 14),
-              Expanded(child: Text(tr('View and change your defaults'), style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textDark))),
+              Expanded(child: Text(tr('View and change your defaults'), style: TextStyle(fontWeight: FontWeight.w600, color: AppTheme.textDark))),
               Icon(Icons.chevron_right, color: AppTheme.textLight),
             ]),
           ),

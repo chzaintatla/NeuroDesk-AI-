@@ -1,4 +1,4 @@
-# NeuroDesk AI — final report (phases 1–8, 2026-10-11)
+# NeuroDesk Ai — final report (phases 1–8, 2026-10-11)
 
 Companion documents: `repository-audit.md`, `architecture-and-data-flow.md`, `ui-issues.md`, `feature-gap-analysis.md`, `implementation-plan.md`, `test-report.md`, `email-setup.md`, `coding-apps.md`.
 

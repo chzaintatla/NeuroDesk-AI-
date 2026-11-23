@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:neurodesk/core/i18n.dart';
 import 'package:neurodesk/features/auth/views/login_screen.dart';
+import 'package:neurodesk/features/premium/paywall_screen.dart';
 
 /// First-launch onboarding: one PageView over a fixed, colour-shifting
 /// background. The illustrations are built from layers (PNG + code-drawn
@@ -107,7 +108,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with TickerProvider
     }
     Navigator.of(context).pushReplacement(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 650),
-      pageBuilder: (_, _, _) => const LoginScreen(),
+      pageBuilder: (_, _, _) => const PaywallScreen(next: LoginScreen()),
       transitionsBuilder: (_, a, _, child) {
         final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
         return FadeTransition(opacity: c, child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(c), child: child));
@@ -192,7 +193,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with TickerProvider
         child: Row(children: [
           Image.asset('assets/images/applogo.png', width: 28, height: 28, errorBuilder: (_, _, _) => const Icon(Icons.memory, color: _purple)),
           const SizedBox(width: 10),
-          Text('NeuroDesk AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: dark ? Colors.white : const Color(0xFF1E1B4B))),
+          Text('NeuroDesk Ai', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: dark ? Colors.white : const Color(0xFF1E1B4B))),
           const Spacer(),
           IgnorePointer(
             ignoring: skipOpacity < 0.5,

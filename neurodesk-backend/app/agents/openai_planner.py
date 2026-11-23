@@ -12,7 +12,7 @@ log = logging.getLogger("neurodesk.openai_planner")
 
 MAX_CALLS = 6
 
-SYSTEM = """You are the planner of NeuroDesk AI, which operates the user's own Windows PC through the functions you are given.
+SYSTEM = """You are the planner of NeuroDesk Ai, which operates the user's own Windows PC through the functions you are given.
 Rules:
 - Act only by calling functions. Use exactly their argument names; never invent tools. You cannot run code yourself.
 - Keep the user's paths EXACTLY as written; never invent a path or a user name. A relative name means a folder/file inside the workspace in use.

@@ -1,23 +1,38 @@
 {
   "summary": {
     "sites_tried": 18,
-    "sites_reached": 15,
-    "forms_with_fields": 14,
-    "fields_tried": 69,
-    "fields_filled": 68,
-    "fill_rate": 0.986,
-    "read_back_rate": 0.986
+    "sites_reached": 18,
+    "forms_with_fields": 16,
+    "fields_tried": 89,
+    "fields_filled": 86,
+    "fill_rate": 0.966,
+    "read_back_rate": 0.966
   },
   "sites": [
     {
       "url": "https://demoqa.com/automation-practice-form",
-      "reached": false,
-      "error": "no answer in time: TimeoutError"
+      "reached": true,
+      "title": "Practice Form",
+      "fields": 13,
+      "tried": 12,
+      "filled": 10,
+      "read_back_matches": 10,
+      "failed": {
+        "react_select_3_input": "use_pick",
+        "subjectsinput": "use_pick"
+      },
+      "login_wall": false
     },
     {
       "url": "https://www.selenium.dev/selenium/web/web-form.html",
-      "reached": false,
-      "error": "no answer in time: TimeoutError"
+      "reached": true,
+      "title": "Web form",
+      "fields": 13,
+      "tried": 8,
+      "filled": 8,
+      "read_back_matches": 8,
+      "failed": {},
+      "login_wall": false
     },
     {
       "url": "https://httpbin.org/forms/post",
@@ -109,8 +124,14 @@
     },
     {
       "url": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Your_first_form",
-      "reached": false,
-      "error": "no answer in time: TimeoutError"
+      "reached": true,
+      "title": "Your first form",
+      "fields": 0,
+      "tried": 0,
+      "filled": 0,
+      "read_back_matches": 0,
+      "failed": {},
+      "login_wall": false
     },
     {
       "url": "https://getbootstrap.com/docs/5.3/forms/overview/",

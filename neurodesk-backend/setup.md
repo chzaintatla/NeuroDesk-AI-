@@ -1,4 +1,4 @@
-# NeuroDesk AI Backend - Setup & Run Instructions
+# NeuroDesk Ai Backend - Setup & Run Instructions
 
 Follow these steps to set up the environment and run the backend server.
 

@@ -76,7 +76,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           children: staggerList([
             ScaleIn(child: PulseGlow(color: AppTheme.primaryBlue, child: Image.asset('assets/images/applogo.png', width: 120, height: 120))),
             SizedBox(height: responsive.paddingMargin20),
-            Text(tr('NeuroDesk AI'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: Color(0xFFE8EBF3))),
+            Text(tr('NeuroDesk Ai'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: Color(0xFFE8EBF3))),
             const SizedBox(height: 6),
             Text(tr('Your Personal AI Assistant'), style: const TextStyle(fontSize: 13, color: Color(0xFF8E97AA))),
             const SizedBox(height: 36),

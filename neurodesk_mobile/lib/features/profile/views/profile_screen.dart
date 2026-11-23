@@ -105,7 +105,6 @@ class _Header extends StatelessWidget {
             child: Container(
               width: 42,
               height: 42,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: NeuroColors.glass(context), border: Border.all(color: NeuroColors.border(context))),
               child: Icon(icon, size: 21, color: NeuroColors.title(context), semanticLabel: tr(tip)),
             ),
           ),
@@ -116,7 +115,7 @@ class _Header extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 16, 8),
           child: Row(children: [
-            Expanded(child: Text(tr('Profile'), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: NeuroColors.title(context)))),
+            const Expanded(child: ScreenTitle('Profile')),
             button(Icons.qr_code_scanner_rounded, 'Scan QR', onScan),
             const SizedBox(width: 10),
             button(Icons.settings_rounded, 'Settings', onSettings),

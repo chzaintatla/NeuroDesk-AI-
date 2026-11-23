@@ -58,6 +58,7 @@ class RemoteDesktopSession:
         self.id = f"rd_{uuid.uuid4().hex}"
         self.user_id, self.device_id = user.id, device.id
         self.requester = str(user.email or user.name or "")[:120]
+        self.phone_id = ""  # the phone's own secret, handed only to the PC that is trusted by it (never logged)
         self.code = f"{secrets.randbelow(10000):04d}"
         self.created_at, self.expires_at = now, now + MAX_SESSION_SECONDS
         self.state = "waiting_for_pc"
@@ -128,7 +129,7 @@ def for_device(device_id: int) -> Optional[RemoteDesktopSession]:
 
 # ---------------------------------------------------------------- REST
 
-async def connect(db: Session, user: User, device_id: int) -> Tuple[RemoteDesktopSession, str, Device]:
+async def connect(db: Session, user: User, device_id: int, phone_id: Optional[str] = None) -> Tuple[RemoteDesktopSession, str, Device]:
     await sweep()
     device = db.query(Device).filter(Device.id == device_id, Device.user_id == user.id).first()
     if device is None:
@@ -145,6 +146,7 @@ async def connect(db: Session, user: User, device_id: int) -> Tuple[RemoteDeskto
             raise RemoteDesktopError("busy", "A remote desktop session of this PC is already open.", 409)
         await end(old, "replaced", "The phone started a new session.")  # e.g. the app was restarted; the PC asks again
     session = RemoteDesktopSession(user, device)
+    session.phone_id = phone_id or ""
     token = session.new_token("phone")
     _sessions[session.id] = session
     audit(session, "remote_connect", "the phone asked for remote access", "asked")

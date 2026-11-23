@@ -57,18 +57,20 @@ class _DefaultsScreenState extends State<DefaultsScreen> {
     }
   }
 
+  /// One setting: the name and its control on one line (the control is always the same width and sits on the right edge, so every
+  /// row lines up), and the explanation under them on its own line, cut with "…" when it is long.
   Widget _row(String title, String subtitle, Widget trailing) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: SoftCard(
-          padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(tr(title), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: AppTheme.textDark)),
-                Text(tr(subtitle), style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
-              ]),
-            ),
-            trailing,
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5, color: AppTheme.textDark))),
+              const SizedBox(width: 12),
+              SizedBox(width: 150, height: 40, child: Align(alignment: AlignmentDirectional.centerEnd, child: trailing)),
+            ]),
+            const SizedBox(height: 2),
+            Text(tr(subtitle), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: AppTheme.textLight)),
           ]),
         ),
       );
@@ -96,9 +98,11 @@ class _DefaultsScreenState extends State<DefaultsScreen> {
               _row('Browser', 'Used for websites, searches and email', _busyOr('preferred_browser', DropdownButton<String?>(
                 value: p['preferred_browser'] as String?,
                 underline: const SizedBox.shrink(),
+                isExpanded: true,
+                alignment: AlignmentDirectional.centerEnd,
                 items: [
-                  DropdownMenuItem<String?>(value: null, child: Text(tr('Ask me'))),
-                  for (final b in _browsers.entries) DropdownMenuItem(value: b.key, child: Text(tr(b.value))),
+                  DropdownMenuItem<String?>(value: null, child: Text(tr('Ask me'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  for (final b in _browsers.entries) DropdownMenuItem(value: b.key, child: Text(tr(b.value), maxLines: 1, overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => _set('preferred_browser', v),
               ))),
@@ -111,9 +115,11 @@ class _DefaultsScreenState extends State<DefaultsScreen> {
               _row('PC', 'Used when you have more than one PC', _busyOr('preferred_device', DropdownButton<String?>(
                 value: _devices.any((d) => '${d['id']}' == p['preferred_device']) ? p['preferred_device'] as String? : null,
                 underline: const SizedBox.shrink(),
+                isExpanded: true,
+                alignment: AlignmentDirectional.centerEnd,
                 items: [
-                  DropdownMenuItem<String?>(value: null, child: Text(tr('Ask me'))),
-                  for (final d in _devices) DropdownMenuItem(value: '${d['id']}', child: Text('${d['device_name'] ?? 'PC'}')),
+                  DropdownMenuItem<String?>(value: null, child: Text(tr('Ask me'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  for (final d in _devices) DropdownMenuItem(value: '${d['id']}', child: Text('${d['device_name'] ?? 'PC'}', maxLines: 1, overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => _set('preferred_device', v),
               ))),

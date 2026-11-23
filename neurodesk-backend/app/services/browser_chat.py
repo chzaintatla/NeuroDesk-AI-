@@ -48,7 +48,9 @@ SITES = {"youtube": "https://www.youtube.com", "gmail": "https://mail.google.com
          "github": "https://github.com", "linkedin": "https://www.linkedin.com", "facebook": "https://www.facebook.com", "twitter": "https://x.com",
          "x": "https://x.com", "instagram": "https://www.instagram.com", "daraz": "https://www.daraz.pk", "amazon": "https://www.amazon.com",
          "google flights": "https://www.google.com/travel/flights", "flights": "https://www.google.com/travel/flights", "wikipedia": "https://www.wikipedia.org",
-         "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai", "stack overflow": "https://stackoverflow.com", "stackoverflow": "https://stackoverflow.com"}
+         "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai", "stack overflow": "https://stackoverflow.com", "stackoverflow": "https://stackoverflow.com",
+         "maps": "https://maps.google.com", "google maps": "https://maps.google.com", "outlook": "https://outlook.live.com/mail", "gdrive": "https://drive.google.com",
+         "google drive": "https://drive.google.com", "whatsapp web": "https://web.whatsapp.com"}
 _BROWSER_WORD = r"(?P<browser>chrome|google\s+chrome|edge|microsoft\s+edge|brave|firefox)"
 START = re.compile(r"^\s*(?:start|open|use)?\s*(?:the\s+)?browser(?:\s+automation)?\s*[.!]*\s*$", re.I)
 OPEN_BROWSER = re.compile(rf"^\s*(?:please\s+)?(?:open|launch|start|use)\s+(?:the\s+)?{_BROWSER_WORD}(?:\s+browser)?\s*[.!]*\s*$", re.I)
@@ -241,6 +243,41 @@ async def dispatch(db: Session, user: User, device_id: int, conv: Optional[Conve
     return await create_and_dispatch(db, user, device_id, label, plan, source, conv.id if conv else None)
 
 
+# ---------------------------------------------------------------- asking where to open it first
+
+def intent_url(text: str) -> Optional[str]:
+    """The page a pending request opens, for a profile that has no NeuroDesk extension yet (it can open the page, not work in it)."""
+    from urllib.parse import quote
+    if text.startswith("@@mail "):  # an email draft: at least the compose page, filled in
+        try:
+            f = json.loads(text[7:])
+            return ("https://mail.google.com/mail/?view=cm&fs=1&to=" + quote(f["to"], safe="") + "&su=" + quote(f.get("subject") or "", safe="")
+                    + "&body=" + quote((f.get("body") or "")[:2000], safe=""))
+        except (ValueError, KeyError):
+            return None
+    m = NAVIGATE.match(text)
+    if m:
+        return _url_for(m.group("target"))
+    m = PLAY_ON_YT.match(text)
+    if m:
+        return "https://www.youtube.com/results?search_query=" + quote((m.group("q") or m.group("q2") or "").strip(" .?"))
+    m = SEARCH.match(text)
+    if m:
+        q = m.group("q")
+        y = re.search(r"\s+(?:on|in)\s+youtube\s*$", q, re.I)
+        if y:
+            return "https://www.youtube.com/results?search_query=" + quote(q[:y.start()].strip())
+        return "https://www.google.com/search?q=" + quote(re.sub(r"\s+(?:on|in)\s+(?:google|the\s+web)\s*$", "", q, flags=re.I).strip())
+    return None
+
+
+async def start_intent(db, user, device_id, conv, text: str, source: str = "mobile") -> Command:
+    """Ask first, then do it: which browser is installed on this PC, then which of its profiles, and only then the request itself
+    (YouTube, Gmail, GitHub, Maps, a website, a search...). `then_text` rides along on the choices and runs once the profile is ready."""
+    return await dispatch(db, user, device_id, conv, "discover", {}, "Find the browsers on this PC",
+                          {"kind": "discover", "browser": None, "then_text": text[:500]}, source)
+
+
 # ---------------------------------------------------------------- the chat
 
 async def handle(db: Session, user: User, device_id: Optional[int], text: str, conv: Optional[Conversation], source: str,
@@ -250,6 +287,14 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
     answered = await _answer_choice(db, user, device_id, text, conv, source)
     if answered is not None:
         return answered
+
+    if text.startswith("@@mail ") and conv.browser_install_id:  # an email asked for before the profile was chosen (see mail_draft.py)
+        from app.services import mail_draft
+        try:
+            fields = json.loads(text[7:])
+        except ValueError:
+            return None
+        return await mail_draft.open_in_profile(db, user, device_id, conv, fields, source)
 
     pending_msg, pending = _last(db, conv, "browser_confirm")
     if pending and not pending.get("done") and CONFIRM.match(text):
@@ -276,7 +321,7 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
         return await _pick_profile_by_name(db, user, device_id, conv, m.group("name"), source)
 
     if not conv.browser_install_id:
-        return None  # no profile chosen in this chat: everything else stays with the rest of NeuroDesk
+        return None  # no profile chosen in this chat: everything else stays with the rest of NeuroDesk (which asks browser, then profile)
     pc = conv.browser_device_id or device_id
 
     m = PLAY_ON_YT.match(text)  # "play lofi on youtube" / "open youtube and play lofi" is one step, not a two-step workflow
@@ -964,35 +1009,44 @@ async def _answer_choice(db, user, device_id, text, conv, source) -> Optional[Co
     db.commit()
     c = choices[idx - 1]
     if plan["type"] == CHOICE_BROWSER:
-        return await _show_profiles(db, user, device_id, conv, plan.get("browsers") or [], c["key"])
-    return await _use_profile(db, user, device_id, conv, c, source)
+        return await _show_profiles(db, user, device_id, conv, plan.get("browsers") or [], c["key"], plan.get("then_text"))
+    return await _use_profile(db, user, device_id, conv, c, source, plan.get("then_text"))
 
 
-async def _show_profiles(db, user, device_id, conv, browsers: list, key: str):
+async def _show_profiles(db, user, device_id, conv, browsers: list, key: str, then_text: Optional[str] = None):
     b = next((x for x in browsers if x["key"] == key), None)
     if b is None:
         return await _say(db, user, device_id, conv, "That browser is not installed on this PC.")
     profiles = b.get("profiles") or []
     if not profiles:
         return await _say(db, user, device_id, conv, f"{b['name']} has no profiles yet. Open it once, then try again.")
-    choices = [{"label": _profile_label(b, p), "browser": b["key"], "browser_name": b["name"], "profile_id": p.get("id"), "install_id": p.get("install_id"),
+    choices = [{"label": _profile_label(b, p), "full": _full_label(b, p), "browser": b["key"], "browser_name": b["name"], "profile_id": p.get("id"), "install_id": p.get("install_id"),
                 "name": p["name"], "email": p.get("email"), "connected": bool(p.get("connected"))} for p in profiles[:10]]
     connected = [c for c in choices if c["connected"]]
     if len(connected) == 1 and len(choices) == 1:
-        return await _use_profile(db, user, device_id, conv, connected[0], "mobile")
+        return await _use_profile(db, user, device_id, conv, connected[0], "mobile", then_text)
     text = f"Which {b['name']} profile?"
     if not connected:
         text += ("\n\nNone of them has the NeuroDesk Browser Agent extension yet, so I can open them but not work in them. "
                  "To automate one: install the extension in it (desktop app → Settings → Browser email) and enter the pairing code.")
     return await _say(db, user, device_id, conv, text, options=[f"{i + 1}. {c['label']}" for i, c in enumerate(choices)],
-                      plan={"type": CHOICE_PROFILE, "tool": "browser", "action": "ask", "choices": choices},
-                      meta={"kind": "browser_profiles", "choices": choices})
+                      plan={"type": CHOICE_PROFILE, "tool": "browser", "action": "ask", "choices": choices, **({"then_text": then_text} if then_text else {})},
+                      meta={"kind": "browser_profiles", "choices": choices, **({"then_text": then_text} if then_text else {})})
 
 
 def _profile_label(b: dict, p: dict) -> str:
+    """Short, so the profile's own name is still readable on a phone: "Work (me@x.com) · main — ready". Firefox's "default" and
+    "default-release" differ only by the end of the name, which a long label used to cut off."""
+    who = f" ({p['email']})" if p.get("email") else ""
+    main = " · main" if p.get("last_used") and len(b.get("profiles") or []) > 1 else ""
+    state = " — ready" if p.get("connected") else ""
+    return f"{p['name']}{who}{main}{state}"
+
+
+def _full_label(b: dict, p: dict) -> str:
+    """What the chat shows once a profile is chosen: "Chrome · Work (me@company.com)"."""
     who = f" ({p['email']})" if p.get("email") else " (no account shown)"
-    state = "ready" if p.get("connected") else "extension not connected"
-    return f"{b['name'].split()[-1]} · {p['name']}{who} — {state}"
+    return f"{b['name'].split()[-1]} · {p['name']}{who}"
 
 
 async def _pick_profile_by_name(db, user, device_id, conv, name, source):
@@ -1001,17 +1055,20 @@ async def _pick_profile_by_name(db, user, device_id, conv, name, source):
     hits = [c for c in choices if name.lower() in c["name"].lower()]
     if len(hits) != 1:
         return await _say(db, user, device_id, conv, "Which profile? " + ", ".join(c["name"] for c in choices))
-    return await _use_profile(db, user, device_id, conv, hits[0], source)
+    return await _use_profile(db, user, device_id, conv, hits[0], source, meta.get("then_text"))
 
 
-async def _use_profile(db, user, device_id, conv, c: dict, source):
+async def _use_profile(db, user, device_id, conv, c: dict, source, then_text: Optional[str] = None):
     if not c.get("connected"):
-        return await dispatch(db, user, device_id, conv, "launch", {"browser": c["browser"], "profile_id": c.get("profile_id")},
-                              f"Open {c['browser_name']} ({c['name']})", {"kind": "launched", "choice": c}, source)
+        # no NeuroDesk extension in this profile: it can still be opened (on the page that was asked for), just not worked in
+        url = intent_url(then_text) if then_text else None
+        return await dispatch(db, user, device_id, conv, "launch", {"browser": c["browser"], "profile_id": c.get("profile_id"), **({"url": url} if url else {})},
+                              f"Open {c['browser_name']} ({c['name']})" + (f" at {url[:60]}" if url else ""), {"kind": "launched", "choice": c, "url": url}, source)
     conv.browser_install_id, conv.browser_device_id = c["install_id"], device_id
-    conv.browser_label = c["label"].split(" — ")[0]
+    conv.browser_label = c.get("full") or c["label"].split(" — ")[0]
     db.commit()
-    return await dispatch(db, user, device_id, conv, "state", {}, f"Connect to {conv.browser_label}", {"kind": "attached", "choice": c}, source, chained=True)
+    return await dispatch(db, user, device_id, conv, "state", {}, f"Connect to {conv.browser_label}",
+                          {"kind": "attached", "choice": c, **({"then_text": then_text} if then_text else {})}, source, chained=True)
 
 
 # ---------------------------------------------------------------- results from the PC
@@ -1095,6 +1152,10 @@ async def _on_result(db: Session, command: Command, status: str, output: str) ->
         await _result_message(db, uid, command, "failed", text, {"error_code": code})
         return True
 
+    if kind in ("mail_compose_open", "mail_send_find", "mail_sent", "mail_check") and user and conv:
+        from app.services import mail_draft
+        return await mail_draft.on_browser_result(db, command, plan, data, kind, user, conv)
+
     if kind == "discover":
         browsers = data.get("browsers") or []
         if not browsers:
@@ -1108,19 +1169,26 @@ async def _on_result(db: Session, command: Command, status: str, output: str) ->
             lines.append(f"- {b['name']} — {status}" + (f" ({b['limitation']})" if b.get("limitation") and not ready else ""))
         await _result_message(db, uid, command, "completed", "\n".join(lines), {"kind": "browser_list", "browsers": browsers})
         wanted = purpose.get("browser")
+        then_text = purpose.get("then_text")
         if wanted:
-            await _show_profiles(db, user, command.device_id, conv, browsers, wanted)
+            await _show_profiles(db, user, command.device_id, conv, browsers, wanted, then_text)
         else:
             choices = [{"label": f"{b['name']} — {'ready' if b['can_automate'] else ('running' if b['running'] else 'installed')}", "key": b["key"]} for b in browsers]
             await _say(db, user, command.device_id, conv, "Which browser?", options=[f"{i + 1}. {c['label']}" for i, c in enumerate(choices)],
-                       plan={"type": CHOICE_BROWSER, "tool": "browser", "action": "ask", "choices": choices, "browsers": browsers})
+                       plan={"type": CHOICE_BROWSER, "tool": "browser", "action": "ask", "choices": choices, "browsers": browsers,
+                             **({"then_text": then_text} if then_text else {})})
         return True
 
     if kind == "launched":
         c = purpose.get("choice") or {}
-        await _result_message(db, uid, command, "completed",
-                              f"Opened {c.get('browser_name')} in the {c.get('name')} profile. To let NeuroDesk work in it, install the NeuroDesk Browser Agent "
-                              "extension in this profile (desktop app → Settings → Browser email), then say \"browser automation\" again.")
+        if purpose.get("url"):
+            text = (f"Opened {purpose['url']} in {c.get('browser_name')} ({c.get('name')} profile). This profile doesn't have the NeuroDesk Browser Agent extension, "
+                    "so I opened the page but can't click or play inside it. To control pages (play, pause, compose, send), install the extension in this profile "
+                    "(desktop app → Settings → Browser email) and ask again.")
+        else:
+            text = (f"Opened {c.get('browser_name')} in the {c.get('name')} profile. To let NeuroDesk work in it, install the NeuroDesk Browser Agent "
+                    "extension in this profile (desktop app → Settings → Browser email), then say \"browser automation\" again.")
+        await _result_message(db, uid, command, "completed", text)
         return True
 
     if kind == "attached":
@@ -1131,6 +1199,9 @@ async def _on_result(db: Session, command: Command, status: str, output: str) ->
         if user and conv:  # a form asked for before the browser was chosen starts now
             from app.services import form_service
             await form_service.resume_pending(db, user, conv, command.device_id)
+        then_text = purpose.get("then_text")
+        if then_text and user and conv:  # "open YouTube" / "compose an email"...: asked before the browser was chosen, done now
+            await handle(db, user, command.device_id, then_text, conv, "mobile", in_workflow=True)
         return True
 
     if kind == "results":

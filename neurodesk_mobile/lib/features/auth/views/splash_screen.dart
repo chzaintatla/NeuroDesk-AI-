@@ -11,6 +11,10 @@ import 'package:neurodesk/features/auth/views/login_screen.dart';
 import 'package:neurodesk/features/dashboard/views/main_layout.dart';
 import 'package:neurodesk/features/dashboard/views/qr_scanner_screen.dart';
 import 'package:neurodesk/core/i18n.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+import 'package:neurodesk/features/premium/paywall_screen.dart';
+import 'package:neurodesk/features/premium/premium_service.dart';
+import 'package:neurodesk/features/profile/views/settings_screens.dart' show LanguageScreen;
 
 const _purple = Color(0xFF7C3AED);
 const _cyan = Color(0xFF22D3EE);
@@ -100,7 +104,8 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     Widget destination;
     if (isFirstOpen) {
       await prefs.setBool('first_open', false);
-      destination = const OnboardingScreen();
+      // first launch: language, then onboarding, then the paywall (see OnboardingScreen), then sign-in
+      destination = LanguageScreen(onContinue: (ctx) => Navigator.of(ctx).pushReplacement(MaterialPageRoute(builder: (_) => const OnboardingScreen())));
     } else if (!isLoggedIn) {
       destination = const LoginScreen();
     } else if (!await _validateToken()) {
@@ -110,6 +115,12 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       destination = const QRScannerScreen();
     } else {
       destination = const MainLayout();
+    }
+
+    // A returning, signed-in user who has no plan sees the paywall before Home; a premium user goes straight in.
+    if (!isFirstOpen && isLoggedIn && destination is! LoginScreen && mounted) {
+      final premium = await ProviderScope.containerOf(context, listen: false).read(premiumProvider.notifier).refresh();
+      if (!premium) destination = PaywallScreen(next: destination);
     }
 
     if (!mounted) return;

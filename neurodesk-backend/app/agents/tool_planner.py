@@ -18,7 +18,7 @@ log = logging.getLogger("neurodesk.planner")
 
 MAX_CALLS = 6
 
-_SYSTEM = """You are the planner of NeuroDesk AI, an assistant that operates the user's own Windows PC for them.
+_SYSTEM = """You are the planner of NeuroDesk Ai, an assistant that operates the user's own Windows PC for them.
 Reply with ONE JSON object and nothing else, in one of these shapes:
 
 1. Do something on the PC:

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:neurodesk/core/widgets/app_sheet.dart';
+import 'package:neurodesk/core/widgets/neuro_kit.dart' show ScreenTitle;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/theme.dart';
@@ -348,14 +350,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(tr('Task History'), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: dark ? AppTheme.textDark : _ink, height: 1.1)),
-                          const SizedBox(height: 3),
-                          Text(tr('Everything NeuroDesk did on your PC'), style: TextStyle(fontSize: 13, color: dark ? AppTheme.textLight : _grey)),
-                        ],
-                      ),
+                      child: const ScreenTitle('Task History'),
                     ),
                     _roundButton(
                       tooltip: _searching ? 'Close search' : 'Search',
@@ -411,7 +406,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              _Glass(radius: 20, opacity: 0.85, child: SizedBox(width: 40, height: 40, child: Center(child: child))),
+              SizedBox(width: 40, height: 40, child: Center(child: child)),
               if (dot) Positioned(right: 2, top: 2, child: Container(width: 9, height: 9, decoration: BoxDecoration(color: AppTheme.primaryBlue, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)))),
             ],
           ),
@@ -513,6 +508,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      backgroundColor: AppTheme.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
         void set(VoidCallback f) {
           setState(f);
@@ -525,7 +522,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 Text(tr(title).toUpperCase(), style: TextStyle(fontSize: 12, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: AppTheme.textLight)),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final o in opts) ChoiceChip(label: Text(tr(o.$2)), selected: o.$1 == value, onSelected: (_) => set(() => onPick(o.$1))),
+                  for (final o in opts) ChoiceChip(
+                    label: Text(tr(o.$2), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: o.$1 == value ? Colors.white : AppTheme.textDark)),
+                    selected: o.$1 == value,
+                    showCheckmark: false,
+                    selectedColor: AppTheme.primaryBlue,
+                    backgroundColor: AppTheme.surface,
+                    side: BorderSide(color: o.$1 == value ? AppTheme.primaryBlue : AppTheme.textLight.withValues(alpha: 0.25)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    onSelected: (_) => set(() => onPick(o.$1)),
+                  ),
                 ]),
               ]),
             );
@@ -550,7 +556,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 chips<_DateRange>('Date range', const [(_DateRange.any, 'Any time'), (_DateRange.today, 'Today'), (_DateRange.week, 'Last 7 days'), (_DateRange.month, 'Last 30 days')], _range, (v) => _range = v),
                 chips<TaskType?>('Task type', [(null, 'All types'), for (final t in TaskType.values) (t, typeLook(t, '').label)], _type, (v) => _type = v),
                 if (devices.length > 1) chips<int?>('Device', [(null, 'All devices'), for (final d in devices) (d.id, d.deviceName)], _device, (v) => _device = v),
-                const Divider(height: 24),
+                const SizedBox(height: 8),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.delete_sweep_outlined, color: _red),
@@ -569,9 +575,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   }
 
   Future<void> _confirmClear() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final ok = await AppSheet.dialog<bool>(context, builder: (ctx) => AlertDialog(
         title: Text(tr('Clear history?')),
         content: Text(tr('This removes every task from your history. It cannot be undone.')),
         actions: [
@@ -692,7 +696,7 @@ class _StatusTabs extends StatelessWidget {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       AnimatedDefaultTextStyle(
                         duration: kAnimFast,
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: f == selected ? Colors.white : AppTheme.textLight, fontFamily: DefaultTextStyle.of(context).style.fontFamily),
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 10, color: f == selected ? Colors.white : AppTheme.textLight, fontFamily: DefaultTextStyle.of(context).style.fontFamily),
                         child: Text(tr(_names[f]!)),
                       ),
                       if (f != HistoryFilter.all && (counts[f] ?? 0) > 0) ...[

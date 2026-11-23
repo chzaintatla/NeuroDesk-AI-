@@ -29,7 +29,7 @@ def _brevo_key() -> str:
 
 
 def _send_via_brevo(to_email: str, subject: str, text: str, html: str, sender: str,
-                    sender_name: str = "NeuroDesk AI", reply_to: str = "") -> bool:
+                    sender_name: str = "NeuroDesk Ai", reply_to: str = "") -> bool:
     """Brevo transactional email over HTTPS (port 443), so it works where SMTP is blocked."""
     payload = {
         "sender": {"name": sender_name, "email": sender},
@@ -78,17 +78,17 @@ def send_verification_email(to_email: str, otp: str, purpose: str = "verify") ->
 
     minutes = settings.OTP_EXPIRE_MINUTES
     if purpose == "reset":
-        subject = "NeuroDesk AI - Reset your password"
+        subject = "NeuroDesk Ai - Reset your password"
         intro = "Use this code to reset your password:"
         ignore = "If you didn't ask to reset your password, you can ignore this email; your password will not change."
     else:
-        subject = "NeuroDesk AI - Your verification code"
+        subject = "NeuroDesk Ai - Your verification code"
         intro = "Use this code to verify your email address:"
         ignore = "If you didn't create an account, you can ignore this email."
     text = f"{intro} {otp}\n\nThis code expires in {minutes} minutes. {ignore}"
     html = f"""\
 <div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:32px;background:#ffffff;border-radius:12px;border:1px solid #e5e7eb">
-  <h2 style="margin:0 0 8px;color:#111827">NeuroDesk AI</h2>
+  <h2 style="margin:0 0 8px;color:#111827">NeuroDesk Ai</h2>
   <p style="color:#374151">{intro}</p>
   <p style="font-size:34px;letter-spacing:8px;font-weight:bold;color:#2563eb;margin:16px 0">{otp}</p>
   <p style="color:#6b7280;font-size:13px">This code expires in {minutes} minutes. {ignore}</p>
@@ -99,7 +99,7 @@ def send_verification_email(to_email: str, otp: str, purpose: str = "verify") ->
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"] = f"NeuroDesk AI <{sender}>"
+    msg["From"] = f"NeuroDesk Ai <{sender}>"
     msg["To"] = to_email
     msg.attach(MIMEText(text, "plain"))
     msg.attach(MIMEText(html, "html"))
@@ -126,7 +126,7 @@ def send_user_email(to_email: str, subject: str, body: str, from_name: str, repl
     "<name> via NeuroDesk" and replies go to the user's own address. Returns True if accepted."""
     import html as _html
     user, password, sender = _credentials()
-    footer = f"Sent with NeuroDesk AI on behalf of {from_name} ({reply_to}). Reply to this email to answer them."
+    footer = f"Sent with NeuroDesk Ai on behalf of {from_name} ({reply_to}). Reply to this email to answer them."
     text = f"{body}\n\n--\n{footer}"
     html_body = "<br>".join(_html.escape(body).splitlines())
     html_doc = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#111827">{html_body}</div>'

@@ -54,7 +54,7 @@ class ConversationState {
   final bool showArchived;
   final String? error;
 
-  const ConversationState({this.activeId, this.activeTitle = 'NeuroDesk AI', this.items = const [], this.loadingList = false, this.showArchived = false, this.error});
+  const ConversationState({this.activeId, this.activeTitle = 'NeuroDesk Ai', this.items = const [], this.loadingList = false, this.showArchived = false, this.error});
 
   ConversationState copyWith({int? activeId, bool clearActive = false, String? activeTitle, List<Conversation>? items, bool? loadingList, bool? showArchived, String? error, bool clearError = false}) =>
       ConversationState(
@@ -127,7 +127,7 @@ class ConversationController extends Notifier<ConversationState> {
   /// A fresh, empty chat (it is saved only once something is sent).
   void startNew({bool forget = true}) {
     if (forget) _forgetIfPrivate(state.activeId);
-    state = state.copyWith(clearActive: true, activeTitle: 'NeuroDesk AI');
+    state = state.copyWith(clearActive: true, activeTitle: 'NeuroDesk Ai');
     _remember(null);
     ref.read(chatViewModelProvider.notifier).resetLocal();
   }
@@ -141,7 +141,7 @@ class ConversationController extends Notifier<ConversationState> {
     final ok = await ref.read(chatViewModelProvider.notifier).loadConversation(id);
     if (!ok) {
       // gone (deleted elsewhere) or unreachable: leave the user in a clean chat
-      state = state.copyWith(clearActive: true, activeTitle: 'NeuroDesk AI');
+      state = state.copyWith(clearActive: true, activeTitle: 'NeuroDesk Ai');
       await _remember(null);
       ref.read(chatViewModelProvider.notifier).resetLocal();
     }

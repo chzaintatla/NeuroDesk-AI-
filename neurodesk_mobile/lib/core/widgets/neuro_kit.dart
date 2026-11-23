@@ -8,6 +8,7 @@ import 'package:neurodesk/core/animations.dart';
 import 'package:neurodesk/core/i18n.dart';
 import 'package:neurodesk/core/network/pc_status.dart';
 import 'package:neurodesk/features/dashboard/viewmodels/device_viewmodel.dart';
+import 'package:neurodesk/features/dashboard/widgets/pc_sheet.dart';
 
 /// The app's shared look (the same as Home and Chat): gradient background with drifting orbs,
 /// glass cards, gradient icon tiles, a transparent app bar with a glass back button and the PC chip,
@@ -215,7 +216,6 @@ class GlassBackButton extends StatelessWidget {
               child: Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: NeuroColors.glass(context), border: Border.all(color: NeuroColors.border(context))),
                 child: Icon(icon, size: 20, color: NeuroColors.title(context), semanticLabel: tr('Back')),
               ),
             ),
@@ -224,9 +224,10 @@ class GlassBackButton extends StatelessWidget {
       );
 }
 
-/// Green dot + the paired PC's name (grey dot when it is offline), so it is always clear which PC is being controlled.
-class PcChip extends ConsumerWidget {
-  const PcChip({super.key});
+/// The one subtitle of every screen: a dot and the connected PC's name and state (grey dot when it is offline). Tapping it opens the
+/// PC's bottom sheet, the same one the Home screen opens.
+class PcSubtitle extends ConsumerWidget {
+  const PcSubtitle({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -235,39 +236,55 @@ class PcChip extends ConsumerWidget {
     final name = devices.isNotEmpty ? devices.first.deviceName : tr('No PC paired');
     final on = devices.isNotEmpty && pc.reachable;
     final dot = on ? const Color(0xFF10B981) : const Color(0xFF9CA3AF);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: NeuroColors.glass(context), borderRadius: BorderRadius.circular(20), border: Border.all(color: NeuroColors.border(context))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: dot)),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(devices.isNotEmpty ? '$name · ${tr(pc.label)}' : name,
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: NeuroColors.muted(context))),
-        ),
-      ]),
+    return GestureDetector(
+      key: const ValueKey('pc_subtitle'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showPcSheet(context, ref),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: dot)),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(devices.isNotEmpty ? '$name · ${tr(pc.label)}' : name,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: NeuroColors.muted(context))),
+          ),
+          const SizedBox(width: 2),
+          Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: NeuroColors.muted(context)),
+        ]),
+      ),
     );
   }
 }
 
-/// A sub-screen: gradient background, glass back button, title (20sp bold), optional subtitle, the PC chip,
-/// and optional actions on the right. The body sits below, inside the safe area.
+/// The heading of a main screen (Tools, History, Profile): the title at 22 / w600 and the connected PC as its only subtitle.
+class ScreenTitle extends StatelessWidget {
+  const ScreenTitle(this.title, {super.key, this.showPc = true});
+  final String title;
+  final bool showPc;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(tr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: NeuroColors.title(context))),
+        if (showPc) const PcSubtitle(),
+      ]);
+}
+
+/// A sub-screen: gradient background, glass back button, title (22 / w600), the connected PC as its only subtitle (tap: the PC's
+/// sheet), and optional actions on the right. The back button and the title are 16px apart. The body sits below, in the safe area.
 class NeuroScaffold extends StatelessWidget {
   const NeuroScaffold({
     super.key,
     required this.title,
     required this.body,
-    this.subtitle,
     this.actions = const [],
     this.showPc = true,
     this.onBack,
     this.backIcon = Icons.arrow_back_rounded,
     this.floatingActionButton,
     this.bottom,
-    this.leadingTile,
   });
   final String title;
-  final String? subtitle;
   final Widget body;
   final List<Widget> actions;
   final bool showPc;
@@ -275,7 +292,6 @@ class NeuroScaffold extends StatelessWidget {
   final IconData backIcon;
   final Widget? floatingActionButton;
   final Widget? bottom; // pinned under the body (a sticky button)
-  final Widget? leadingTile; // gradient tile before the title
 
   @override
   Widget build(BuildContext context) {
@@ -290,18 +306,11 @@ class NeuroScaffold extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 GlassBackButton(onPressed: onBack, icon: backIcon),
-                const SizedBox(width: 12),
-                if (leadingTile != null) ...[leadingTile!, const SizedBox(width: 12)],
+                const SizedBox(width: 16),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const SizedBox(height: 2),
-                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: NeuroColors.title(context))),
-                    if (subtitle != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: NeuroColors.muted(context))),
-                      ),
-                    if (showPc) const Padding(padding: EdgeInsets.only(top: 6), child: PcChip()),
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: NeuroColors.title(context))),
+                    if (showPc) const PcSubtitle(),
                   ]),
                 ),
                 ...actions,

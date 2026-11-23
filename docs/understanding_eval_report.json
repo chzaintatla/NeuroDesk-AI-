@@ -12,8 +12,8 @@
   "clarification_rate": 0.2009,
   "incorrect_action_proposal_rate": 0.0,
   "false_success_reporting_rate": 0.0,
-  "latency_ms_p50": 136.2,
-  "latency_ms_p95": 251.5
+  "latency_ms_p50": 147.9,
+  "latency_ms_p95": 246.9
  },
  "by_language": {
   "english": {
@@ -75,8 +75,8 @@
  "retrieval": {
   "cases": 120,
   "top_3_relevance": 0.9167,
-  "retrieval_latency_ms_p50": 5.52,
-  "retrieval_latency_ms_p95": 6.76
+  "retrieval_latency_ms_p50": 8.61,
+  "retrieval_latency_ms_p95": 12.57
  },
  "misses": [
   {

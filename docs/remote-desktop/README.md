@@ -17,6 +17,14 @@ phone --POST /api/remote/connect--> server --WS remote_desktop.start--> desktop 
 3. **The agent asks the person at the PC** (Yes/No box showing the same code). Nothing is captured or injected before a Yes. No API
    answers that question. Then a banner stays on top of every window; clicking it ends access. If the banner cannot be shown, the
    session is refused or ends.
+
+   **Trusted phones.** After a first Yes the PC also asks "Trust this phone?". On Yes, that phone (the account **plus** a random id
+   the phone made for itself and sends in `/connect`; the PC keeps only a hash in `%LOCALAPPDATA%\NeuroDesk\trusted_phones.json`)
+   starts next time without the question. The banner, the audit log and the confirmations for risky input stay. Another phone, or the
+   same account from another phone, is asked as usual. A trusted phone unused for 30 days is forgotten; Settings > Permissions lists
+   and removes them, and unpairing the PC clears the list. Only a Yes on the PC adds to it: `/remote/trusted` can list and remove, never add.
+   The id passes through the server (to reach the PC), so a compromised server could replay it for a trusted phone; untrusted phones
+   are unaffected.
 4. The phone sends a WebRTC offer; the agent answers with H.264 (VP8 fallback). Input goes over the data channel, with the server as fallback.
 
 ## Control modes

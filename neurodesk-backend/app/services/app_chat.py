@@ -319,6 +319,10 @@ def _desktop_text(op: str, plan: dict, data: dict) -> tuple:
             more = f" ({data['other_windows']} more window(s) of it stay as they were)" if data.get("other_windows") else ""
             return f"{titles} {verb} (checked){more}.", "app_window"
         return data.get("message") or f"{titles}: the window did not change as asked.", "app_window"
+    if op == "app_keys":
+        result = (data.get("result") or "").strip()
+        head = f"## ✅ Result: **{result}**\n\n" if result else ""  # the answer first, highlighted, above the "done" line
+        return head + f"Typed \"{data.get('typed') or a.get('text')}\" into {data.get('window') or a.get('name') or 'the app'}" + (" and pressed Enter" if data.get("enter") else "") + ".", "app_keys"
     if op == "app_kill":
         return (f"Ended {data.get('name')} ({len(data.get('ended') or [])} process(es), checked)." if data.get("verified")
                 else "I asked Windows to end it, but a process is still running."), "app_kill"

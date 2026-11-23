@@ -93,7 +93,7 @@ const Map<String, String> urdu = {
   'Approve or deny it in the window that opened.': 'کھلنے والی ونڈو میں اسے منظور یا مسترد کریں۔',
 
   // ---------------------------------------------------------------- dashboard
-  'NeuroDesk AI Dashboard': 'نیورو ڈیسک AI ڈیش بورڈ',
+  'NeuroDesk Ai Dashboard': 'نیورو ڈیسک AI ڈیش بورڈ',
   'Emergency Stop': 'ہنگامی روک',
   'Stop Now': 'ابھی روکیں',
   'This cancels every queued or running task on this PC and stops the agent from accepting new work until you resume it. Continue?':
@@ -365,12 +365,12 @@ const Map<String, String> urdu = {
   'Download the update': 'اپ ڈیٹ ڈاؤن لوڈ کریں',
 
   // ---------------------------------------------------------------- sign in / sign up / connection
-  'NeuroDesk AI': 'نیورو ڈیسک AI',
+  'NeuroDesk Ai': 'نیورو ڈیسک AI',
   'Your Personal AI Assistant': 'آپ کا ذاتی AI اسسٹنٹ',
   'Sign in': 'سائن ان',
   'Sign up': 'سائن اپ',
-  'Sign in to your NeuroDesk AI account': 'اپنے نیورو ڈیسک AI اکاؤنٹ میں سائن ان کریں',
-  'Join NeuroDesk AI and unlock the power of AI on your desktop.': 'نیورو ڈیسک AI میں شامل ہوں اور اپنے ڈیسک ٹاپ پر AI کی طاقت حاصل کریں۔',
+  'Sign in to your NeuroDesk Ai account': 'اپنے نیورو ڈیسک AI اکاؤنٹ میں سائن ان کریں',
+  'Join NeuroDesk Ai and unlock the power of AI on your desktop.': 'نیورو ڈیسک AI میں شامل ہوں اور اپنے ڈیسک ٹاپ پر AI کی طاقت حاصل کریں۔',
   'Email Address': 'ای میل ایڈریس',
   'Password': 'پاس ورڈ',
   'Confirm Password': 'پاس ورڈ کی تصدیق کریں',
