@@ -40,6 +40,7 @@ String formStartMessage(String address, String details) {
 String formStatusLabel(String status) => switch (status) {
       'WAITING_FOR_APPROVAL' => tr('Waiting for your approval'),
       'READY_FOR_REVIEW' => tr('Ready for your review'),
+      'WAITING_FOR_PAGE_CONFIRMATION' => tr('Confirm this page to continue'),
       'WAITING_FOR_USER_INPUT' => tr('Needs your details'),
       'WAITING_FOR_FILES' => tr('Needs a file'),
       'APPROVAL_INVALIDATED' => tr('Changed: needs approval again'),

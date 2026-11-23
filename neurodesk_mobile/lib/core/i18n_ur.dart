@@ -392,7 +392,6 @@ const Map<String, String> urdu = {
   'Back to folders': 'فولڈرز پر واپس',
   'This folder is empty.': 'یہ فولڈر خالی ہے۔',
   'Gmail in my browser (from my own address)': 'میرے براؤزر میں جی میل (میرے اپنے ایڈریس سے)',
-  'Outlook on my PC (from my own address)': 'میرے پی سی پر آؤٹ لک (میرے اپنے ایڈریس سے)',
   'NeuroDesk mail (sends now, no PC needed)': 'نیورو ڈیسک میل (ابھی بھیجتا ہے، پی سی کی ضرورت نہیں)',
   'Voice input is not available. Allow the microphone for NeuroDesk in your phone settings.': 'آواز سے لکھنا دستیاب نہیں۔ فون کی ترتیبات میں نیورو ڈیسک کے لیے مائیکروفون کی اجازت دیں۔',
 

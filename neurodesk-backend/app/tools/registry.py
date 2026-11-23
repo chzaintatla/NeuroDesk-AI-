@@ -609,16 +609,6 @@ def _window_snap(args, ctx):
     return f"Snap {label} to {pos}", _app_op("window", "snap", label, "window_op", {"name": label, "action": action})
 
 
-def _outlook_mail(args, ctx):
-    day = (_s(args, "day") or "today").lower()
-    if day not in ("today", "yesterday") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-        raise ToolError("INVALID_ARGUMENTS", "day must be today, yesterday or YYYY-MM-DD.")
-    sender = _s(args, "sender", 80)
-    a = {"day": day, "sender": sender, "limit": 40}
-    label = f"Read Outlook emails from {day}" + (f" from {sender}" if sender else "")
-    return label, _app_op("email", "read", "Outlook", "outlook_mail", a, purpose={"kind": "outlook_mail", "day": day, "sender": sender})
-
-
 def _app_scan(args, ctx):
     label = _app_name(args)
     return f"Scan the controls of {label}", _app_op("application", "scan", label, "app_scan", {"name": label})
@@ -754,8 +744,6 @@ _T = [
     Tool("window.restore", "Restore an app's window to normal size.", {"name": "*app name"}, "safe", _window_op("restore", "Restore")),
     Tool("window.close", "Close an app's window politely (it may ask to save; unsaved work is never discarded).", {"name": "*app name"}, "sensitive", _window_op("close", "Close")),
     Tool("window.snap", "Snap an app window to left, right, top, bottom, or maximize.", {"name": "*app name", "position": "*left|right|top|bottom|maximize"}, "safe", _window_snap),
-    Tool("outlook.read_mail", "Read the inbox of the desktop Outlook app for one day (and optionally one sender) and summarise it. Outlook must be open.",
-         {"day": "today|yesterday|YYYY-MM-DD (default today)", "sender": "sender name or address"}, "sensitive", _outlook_mail),
     Tool("app.scan","Read an open app's controls (buttons, menus, fields) and save them as a profile for that app.", {"name": "*app name"}, "safe", _app_scan),
     Tool("app.click", "Click a button, menu item, tab or list entry by its visible name in an open app (pick a project, New chat, account menu, Log out).",
          {"name": "*app name", "control": "*visible name of the control"}, "sensitive", _app_click),

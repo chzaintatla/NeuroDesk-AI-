@@ -77,44 +77,91 @@ def chat(client, auth, db, device):
     return Chat(client, auth, db, device)
 
 
-def test_outlook_mail_waits_for_approval_then_sends(chat, db):
-    chat.run("mail_send", {**MAIL, "via": "outlook"})
-    assert "nothing has been sent yet" in chat.last()["content"]
+@pytest.fixture()
+def server_mail(monkeypatch):
+    """NeuroDesk mail (sent by the server): the provider call is replaced by a recorder."""
+    from app.services import email_service
+    sent = []
+    monkeypatch.setattr(email_service, "send_user_email", lambda to, subject, body, name, reply_to: sent.append((to, subject, body)) or True)
+    return sent
+
+
+def test_mail_waits_for_approval_then_sends(chat, db, server_mail):
+    chat.run("mail_send", {**MAIL, "via": "neurodesk"})
+    assert "nothing has been sent yet" in chat.last()["content"] and "**From:**" in chat.last()["content"]
     assert chat.meta()["options"] == ["Approve and send", "Cancel"] and chat.meta()["fields"]["to"] == "ali@example.com"
-    db.expire_all()
-    assert not [c for c in db.query(Command).filter(Command.conversation_id == chat.conv) if "Outlook.Application" in (c.execution_plan or "")]  # nothing queued yet
+    assert server_mail == []  # nothing sent yet
     chat.say("Approve and send")
-    sent = [c for c in db.query(Command).filter(Command.conversation_id == chat.conv) if "Outlook.Application" in (c.execution_plan or "")]
-    assert len(sent) == 1 and json.loads(sent[0].execution_plan)["chained_from_allowed"] is True
+    assert server_mail == [("ali@example.com", "Meeting moved", MAIL["body"])]
     chat.say("yes")  # a second approval finds no open draft: nothing is sent twice
-    db.expire_all()
-    assert len([c for c in db.query(Command).filter(Command.conversation_id == chat.conv) if "Outlook.Application" in (c.execution_plan or "")]) == 1
+    assert len(server_mail) == 1
 
 
-def test_cancel_drops_the_draft(chat, db):
-    chat.run("mail_send", {**MAIL, "via": "outlook"})
+def test_cancel_drops_the_draft(chat, db, server_mail):
+    chat.run("mail_send", {**MAIL, "via": "neurodesk"})
     chat.say("cancel")
     assert "did not send" in chat.last()["content"]
     chat.say("send it")
-    db.expire_all()
-    assert not [c for c in db.query(Command).filter(Command.conversation_id == chat.conv) if "Outlook.Application" in (c.execution_plan or "")]
+    assert server_mail == []
 
 
-def test_a_suggestion_rewrites_the_draft_and_asks_again(chat, monkeypatch):
+def test_outlook_is_no_longer_a_way_to_send():
+    from app.api import quick_actions
+    assert "outlook" not in quick_actions.MAIL_VIA and "mail_outlook" not in quick_actions._ACTIONS
+    assert "outlook" not in mail_draft.VIA_LABEL
+
+
+def test_a_suggestion_rewrites_the_draft_and_asks_again(chat, monkeypatch, server_mail):
     monkeypatch.setattr(ai_service, "llm_json", lambda messages, **kw: json.dumps({"subject": "Meeting moved", "body": "Hi Ali, meeting at 4pm."}))
-    chat.run("mail_send", {**MAIL, "via": "outlook"})
+    chat.run("mail_send", {**MAIL, "via": "neurodesk"})
     chat.say("make it shorter")
     assert "version 2" in chat.last()["content"] and "Hi Ali, meeting at 4pm." in chat.last()["content"]
     assert chat.meta()["options"] == ["Approve and send", "Cancel"]
     chat.say("Approve and send")
-    assert chat.plan("powershell")["powershell_command"].count("Hi Ali, meeting at 4pm.") == 1  # the NEW text is what is sent
+    assert server_mail == [("ali@example.com", "Meeting moved", "Hi Ali, meeting at 4pm.")]  # the NEW text is what is sent
 
 
 def test_an_unrelated_message_does_not_touch_the_draft(chat):
-    chat.run("mail_send", {**MAIL, "via": "outlook"})
+    chat.run("mail_send", {**MAIL, "via": "neurodesk"})
     chat.say("open youtube")
     msg, meta = mail_draft._open(chat.db, chat.db.query(mail_draft.Conversation).get(chat.conv))
     assert msg is not None and meta["fields"]["body"] == MAIL["body"]  # still waiting for approval
+
+
+def test_with_a_connected_google_account_the_draft_shows_from_and_sends_through_the_composer(chat, db, user, monkeypatch):
+    """The unified path: From is the connected account, and the send is confirmed by the provider."""
+    from datetime import datetime, timedelta
+    from app.core.config import settings
+    from app.database.models import EmailAccount, EmailSendRecord
+    from app.services import gmail_service
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "cid")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "secret")
+    scopes = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
+    for addr in ("me@gmail.com", "work@example.com"):
+        db.add(EmailAccount(user_id=user.id, email=addr, refresh_token_enc=gmail_service.encrypt("r"), access_token_enc=gmail_service.encrypt("a"),
+                            access_expires_at=datetime.utcnow() + timedelta(minutes=30), scopes=scopes))
+    db.commit()
+    calls = []
+
+    def fake(method, url, headers=None, body=None):
+        calls.append(url)
+        if url.endswith("/messages/send"):
+            return 200, {"id": "g1", "threadId": "t"}
+        return 200, {"labelIds": ["SENT"]}
+    monkeypatch.setattr(gmail_service, "_http", fake)
+    chat.run("mail_send", {**MAIL, "via": "gmail"})
+    meta = chat.meta()
+    assert meta["fields"]["via"] == "gmail_api" and "**From:** work@example.com" in chat.last()["content"]  # newest connected account
+    assert "Use me@gmail.com" in meta["options"]  # another account is an explicit choice, never a silent switch
+    chat.say("Use me@gmail.com")
+    assert "**From:** me@gmail.com" in chat.last()["content"]
+    assert not [u for u in calls if u.endswith("/messages/send")]  # still nothing sent
+    chat.say("Approve and send")
+    assert len([u for u in calls if u.endswith("/messages/send")]) == 1 and "Sent" in chat.last()["content"] and "g1" in chat.last()["content"]
+    rec = db.query(EmailSendRecord).filter_by(user_id=user.id).one()
+    assert rec.verified == 1 and rec.provider_message_id == "g1"
+    chat.say("yes")
+    assert len([u for u in calls if u.endswith("/messages/send")]) == 1
 
 
 def test_gmail_asks_browser_and_profile_opens_the_draft_then_sends_only_after_approval(chat):

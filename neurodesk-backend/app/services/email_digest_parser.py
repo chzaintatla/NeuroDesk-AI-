@@ -84,7 +84,7 @@ def parse_schedule(text: str) -> Optional[dict]:
 def parse(text: str, tz_minutes: int = 0, now: Optional[datetime] = None) -> dict:
     t = text.strip()
     low = t.lower()
-    out = {"period": None, "filters": {"unread": False, "important": False, "needs_response": False, "sender": "", "subject": "", "keyword": ""},
+    out = {"period": None, "filters": {"unread": False, "important": False, "needs_response": False, "sender": "", "subject": "", "keyword": "", "label": ""},
            "account_hint": None, "all_accounts": False, "schedule": parse_schedule(t), "ask": None, "ask_options": []}
 
     # ---- period
@@ -124,6 +124,9 @@ def parse(text: str, tz_minutes: int = 0, now: Optional[datetime] = None) -> dic
     m = re.search(r"\bsubject\s+(?:line\s+)?(?:contains?|containing|has|is|matches)\s+[\"“']?([\w -]{2,40}?)[\"”']?(?:$|[?.!,]| and )", low)
     if m and not f["subject"]:
         f["subject"] = m.group(1).strip()
+    lab = re.search(r"\b(?:in|under)\s+(?:the\s+)?[\"']?([\w][\w /-]{1,40}?)[\"']?\s+(?:label|folder)\b|\b(?:label|folder)\s+[\"']?([\w][\w /-]{1,40}?)[\"']?(?=\s*(?:$|[,.]|\bemails?\b|\bmail\b))", t, re.I)
+    if lab:
+        out["filters"]["label"] = (lab.group(1) or lab.group(2)).strip()
     sender = _FROM_NAME.search(t)
     who = sender.group(1).strip().strip('"') if sender else ""
     if who and (natural_day(who, tz_minutes, now) or re.match(r"\d", who) or who.lower() in

@@ -302,6 +302,9 @@ def build_query(start: datetime, end: datetime, filters: dict) -> str:
         q.append("is:unread")
     if filters.get("important"):
         q.append("is:important")
+    lab = re.sub(r"[^\w\- /]", "", str(filters.get("label") or "")).strip()
+    if lab:  # Gmail's label: search syntax writes spaces as dashes ("Project X" -> label:project-x); nested labels keep their slash
+        q.append("label:" + re.sub(r"[ ]+", "-", lab).lower())
     for key, op in (("sender", "from"), ("subject", "subject"), ("keyword", "")):
         v = re.sub(r"[^\w@.+\- ]", " ", str(filters.get(key) or "")).strip()
         if v:
@@ -653,7 +656,7 @@ def result_record(retrieval: Retrieval, threads: list, items: dict, accounts: li
 
 def filters_text(filters: dict) -> str:
     bits = [k.replace("_", " ") for k in ("unread", "important", "needs_response") if filters.get(k)]
-    bits += [f"{k}: {filters[k]}" for k in ("sender", "subject", "keyword") if filters.get(k)]
+    bits += [f"{k}: {filters[k]}" for k in ("label", "sender", "subject", "keyword") if filters.get(k)]
     return ", ".join(bits)
 
 

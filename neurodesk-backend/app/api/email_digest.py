@@ -51,6 +51,18 @@ def account(account_id: int, user: User = Depends(get_current_user), db: Session
     return dg.account_out(db, a)
 
 
+@router.get("/accounts/{account_id}/labels")
+async def account_labels(account_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The account's Gmail labels (folders) the user can summarise: system folders first, then their own. Names only, never mail."""
+    a = db.query(EmailAccount).filter(EmailAccount.id == account_id, EmailAccount.user_id == user.id).first()
+    if a is None:
+        raise _bad("EMAIL_ACCOUNT_NOT_CONNECTED", "Email account not found.", 404)
+    try:
+        return {"account_id": a.id, "labels": await asyncio.get_running_loop().run_in_executor(None, gmail_service.list_labels, db, a)}
+    except gmail_service.GmailError as exc:
+        raise _bad(dg._code_of(exc), exc.message, 401 if exc.code == "reconnect" else 502)
+
+
 # ---------------------------------------------------------------- manual summaries
 
 class Filters(BaseModel):
@@ -60,6 +72,7 @@ class Filters(BaseModel):
     sender: str = Field("", max_length=80)
     subject: str = Field("", max_length=80)
     keyword: str = Field("", max_length=80)
+    label: str = Field("", max_length=80)  # a Gmail label / folder name (see GET /email/accounts/{id}/labels)
 
 
 class SummarizeIn(BaseModel):
@@ -251,7 +264,7 @@ def _validate(db: Session, user: User, s: EmailDigestSchedule, data: dict) -> No
             setattr(s, col, data[k])
     if "filters" in data:
         f = data["filters"] or {}
-        s.filters_json = json.dumps({k: f.get(k, "") for k in ("sender", "subject", "keyword")})
+        s.filters_json = json.dumps({k: f.get(k, "") for k in ("label", "sender", "subject", "keyword")})
     if "weekdays" in data:
         s.weekdays_json = json.dumps(data["weekdays"] or [])
     if "notify" in data:

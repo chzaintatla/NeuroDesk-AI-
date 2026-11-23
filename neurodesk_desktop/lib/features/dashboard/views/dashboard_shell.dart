@@ -22,6 +22,7 @@ import '../../agent/viewmodels/agent_provider.dart';
 const _nav = <(String, String, String?)>[
   ('Dashboard', 'assets/images/home.svg', '/dashboard'),
   ('Task History', 'assets/images/history.svg', '/history'),
+  ('Email', 'assets/images/email.svg', '/email'),
   ('LEARNING & MEMORY', '', null),
   ('Neuro Memory', 'assets/images/memory.svg', '/memory'),
   ('Smart Habits', 'assets/images/automation (2).svg', '/habits'),

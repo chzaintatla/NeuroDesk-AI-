@@ -13,6 +13,7 @@ import 'package:neurodesk_desktop/core/theme.dart';
 import 'package:neurodesk_desktop/features/about/views/about_screen.dart';
 import 'package:neurodesk_desktop/features/dashboard/views/dashboard_screen.dart';
 import 'package:neurodesk_desktop/features/dashboard/views/dashboard_shell.dart';
+import 'package:neurodesk_desktop/features/email/views/email_workspace_screen.dart';
 import 'package:neurodesk_desktop/features/history/views/task_history_screen.dart';
 import 'package:neurodesk_desktop/features/memory/views/memory_screen.dart';
 import 'package:neurodesk_desktop/features/settings/views/settings_screen.dart';
@@ -21,6 +22,7 @@ import 'package:neurodesk_desktop/features/tools/views/habits_screen.dart';
 final _routes = <String, Widget Function()>{
   '/dashboard': () => const DashboardScreen(),
   '/history': () => const TaskHistoryScreen(),
+  '/email': () => const EmailWorkspaceScreen(),
   '/memory': () => const MemoryScreen(),
   '/habits': () => const HabitsScreen(),
   '/settings': () => const SettingsScreen(),

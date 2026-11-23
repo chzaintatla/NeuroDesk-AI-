@@ -747,3 +747,47 @@ class EmailDigestExecution(Base):
     error_message = Column(Text, nullable=True)
     started_at = Column(DateTime, default=datetime.utcnow)
     completed_at = Column(DateTime, nullable=True)
+
+
+class EmailDraft(Base):
+    """One email being composed: the single workflow for new mail, replies and forwards (chat, REST and the apps all edit this row).
+    from_address is always the connected account's own address, set by the server, never typed by the client."""
+    __tablename__ = "email_drafts"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    email_account_id = Column(Integer, ForeignKey("email_accounts.id"), index=True, nullable=False)
+    conversation_id = Column(Integer, nullable=True, index=True)
+    kind = Column(String, default="new")                 # new | reply | forward
+    from_address = Column(String, nullable=False)
+    to_json = Column(Text, default="[]")
+    cc_json = Column(Text, default="[]")
+    bcc_json = Column(Text, default="[]")
+    subject = Column(String, default="")
+    body = Column(Text, default="")
+    attachment_ids_json = Column(Text, default="[]")     # ids of chat attachments (attachments.id) owned by the user
+    source_message_id = Column(String, nullable=True)    # provider message being replied to / forwarded
+    thread_id = Column(String, nullable=True)
+    version = Column(Integer, default=1)                 # every edit bumps it; a send names the version it shows
+    draft_status = Column(String, default="draft")       # draft | sending | sent | failed | unknown | cancelled
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailSendRecord(Base):
+    """The outcome of one send attempt. idempotency_key (draft id + version) is unique: the same draft version can never be sent twice,
+    and an uncertain result is recorded as "unknown" and is not retried automatically."""
+    __tablename__ = "email_send_records"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    email_account_id = Column(Integer, ForeignKey("email_accounts.id"), index=True, nullable=False)
+    draft_id = Column(Integer, nullable=True, index=True)
+    provider_message_id = Column(String, nullable=True)
+    provider_thread_id = Column(String, nullable=True)
+    idempotency_key = Column(String(160), unique=True, nullable=False)
+    recipients_json = Column(Text, default="[]")
+    subject = Column(String, default="")
+    send_status = Column(String, default="sending")      # sending | sent | unconfirmed | failed | unknown
+    verified = Column(Integer, default=0)                # 1 when the provider's Sent folder shows the message
+    sent_at = Column(DateTime, nullable=True)
+    error_code = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)

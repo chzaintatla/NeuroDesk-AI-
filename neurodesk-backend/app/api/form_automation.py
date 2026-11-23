@@ -144,6 +144,29 @@ def get_review(session_id: int, user: User = Depends(get_current_user), db: Sess
     return fs.review(db, _session(db, user, session_id))
 
 
+@router.get("/sessions/{session_id}/pages")
+def get_pages(session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Every page read so far with its answers (page-by-page view for the final review and for reconnecting clients)."""
+    s = _session(db, user, session_id)
+    r = fs.review(db, s)
+    pages = {}
+    for f in r["fields"]:
+        pages.setdefault(f["page"], []).append({k: f[k] for k in ("key", "label", "type", "required", "display", "validation", "options", "low_confidence")})
+    return {"session_id": s.id, "status": s.workflow_status, "current_page": fs.current_page(db, s), "total_pages_known": fs.total_pages(db, s),
+            "pages": [{"page": n, "fields": fl} for n, fl in sorted(pages.items())]}
+
+
+@router.post("/sessions/{session_id}/pages/confirm")
+async def confirm_page(session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The user confirms the answers on the current page; only then does the form's Next button get pressed."""
+    s = _session(db, user, session_id)
+    try:
+        await fs.confirm_page(db, user, s)
+    except fs.FormError as exc:
+        raise _err(exc)
+    return session_out(db, s)
+
+
 class ApproveIn(BaseModel):
     draft_version: int
     final_confirm: bool = False

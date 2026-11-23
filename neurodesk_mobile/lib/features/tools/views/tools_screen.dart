@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:neurodesk/core/network/task_origin.dart';
 import 'package:flutter/material.dart';
 import 'package:neurodesk/features/tools/views/email_digest_ui.dart';
+import 'package:neurodesk/features/tools/views/email_workspace.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:neurodesk/core/widgets/ui_kit.dart';
 import 'package:neurodesk/features/tools/views/create_task_screen.dart';
@@ -169,6 +170,8 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const CreateTaskScreen())), badge: 'New'),
         _ToolCard('Email', 'Compose and open mail', 'email', Icons.mail_rounded, NeuroColors.email,
             (c) => _openGroup(c, _view('email', label: tr('Email'), description: 'Compose and open mail')), count: _count('email')),
+        _ToolCard('Email Workspace', 'Accounts, inbox, compose, reply and forward', 'email', Icons.alternate_email_rounded, NeuroColors.email,
+            (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const EmailWorkspaceScreen())), badge: 'New'),
         _ToolCard('AI Email Summary', 'Summaries of your inbox, by day or range', 'email', Icons.auto_awesome_rounded, NeuroColors.email,
             (c) async => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const EmailSummaryScreen())), badge: 'New'),
       ];
@@ -333,8 +336,7 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
 
 const _choiceLabels = {
   'neurodesk': 'NeuroDesk mail (sends now, no PC needed)',
-  'gmail': 'Gmail in my browser (from my own address)',
-  'outlook': 'Outlook on my PC (from my own address)',
+  'gmail': 'Gmail (my connected account, or my browser)',
 };
 
 String _choiceLabel(String o) => _choiceLabels[o] ?? (o.isEmpty ? o : o[0].toUpperCase() + o.substring(1));
@@ -370,7 +372,6 @@ class _ActionsScreenState extends State<ActionsScreen> with TaskOriginScreen<Act
     'mail_send': 'Write and send an email',
     'mail_compose': 'Opens a Gmail draft on your PC',
     'mail_gmail': 'Opens Gmail in the browser',
-    'mail_outlook': 'Opens Outlook mail',
   };
   static const _colors = <String, List<Color>>{
     'sys_restart': NeuroColors.amber,
@@ -378,7 +379,6 @@ class _ActionsScreenState extends State<ActionsScreen> with TaskOriginScreen<Act
     'sys_cancel': NeuroColors.habits,
     'sys_info': NeuroColors.screen,
     'mail_gmail': [Color(0xFFF87171), Color(0xFFDC2626)],
-    'mail_outlook': [Color(0xFF60A5FA), Color(0xFF2563EB)],
     'web_youtube': [Color(0xFFF87171), Color(0xFFDC2626)],
     'web_gmail': [Color(0xFFFB923C), Color(0xFFEA4335)],
     'web_github': [Color(0xFF6B7280), Color(0xFF111827)],

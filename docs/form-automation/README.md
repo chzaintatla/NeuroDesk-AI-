@@ -54,3 +54,12 @@ Real Chrome 13 (incl. custom drop-down + split date), backend 63 form tests (`te
 ## Known limits
 Date pickers that open a calendar popup (not three boxes or a text box) still need manual input. Custom lists whose options are only created while open may not
 be read. Going back needs the form's own Back button. Templates match by site and label wording. Not tried on real Google/Microsoft Forms.
+
+## Per-page review (added 2026-11-24)
+On a multi-page form each page is now **filled, read back, and shown for review before the form's Next button is pressed**:
+`VALIDATING_FORM` -> `WAITING_FOR_PAGE_CONFIRMATION` (card "Page N review", buttons *Confirm page N* / *Cancel the form*) -> `NAVIGATING_NEXT_PAGE` ->
+`DISCOVERING_FIELDS` (next page read) -> ... -> final review and the existing hash-bound approval.
+- Chat: `confirm page` (also `next`, `looks good`), `set <field> to …` refills the page and asks again, `cancel the form` never clicks Next.
+- REST: `POST /form-automation/sessions/{id}/pages/confirm` (409 if nothing is waiting, or the page has problems), `GET …/pages` lists every page read so far.
+- Events: `form.page.review_ready`, `form.page.validated`, `form.page.navigation_started`.
+- Editing an earlier page (walking back and forward again) does not ask for each page again; it returns to the final review with a new draft version.

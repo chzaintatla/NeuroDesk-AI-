@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:neurodesk_desktop/core/network/task_origin.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,6 +61,15 @@ class ApiClient {
       headers: headers,
       body: body != null ? jsonEncode(body) : null,
     );
+  }
+
+  /// Uploads one file (multipart) with the user's sign-in; used for email attachments.
+  Future<http.Response> postFile(String endpoint, File file, {String field = 'file'}) async {
+    final headers = await _getHeaders(isFormData: true);
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$endpoint'))
+      ..headers.addAll(headers)
+      ..files.add(await http.MultipartFile.fromPath(field, file.path));
+    return http.Response.fromStream(await req.send());
   }
 
   /// Raw bytes (a file a task produced), with the user's sign-in.

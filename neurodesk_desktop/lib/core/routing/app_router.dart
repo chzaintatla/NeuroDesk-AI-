@@ -11,6 +11,7 @@ import '../../features/auth/views/forgot_password_screen.dart';
 import '../../features/auth/views/new_password_screen.dart';
 import '../../features/connection/views/desktop_connection_screen.dart';
 import '../../features/dashboard/views/dashboard_shell.dart';
+import '../../features/email/views/email_workspace_screen.dart';
 import '../../features/dashboard/views/dashboard_screen.dart';
 import '../../features/history/views/task_history_screen.dart';
 import '../../features/about/views/about_screen.dart';
@@ -25,9 +26,9 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/splash',
-    // Tasks are run from the phone only; the PC app is for monitoring. Old links to the task screens land on the dashboard.
+    // Most tasks are run from the phone and the PC app monitors them; email (inbox, composer, summaries) is also available here. Other old task links land on the dashboard.
     redirect: (context, state) {
-      const gone = ['/chat', '/schedules', '/files', '/apps', '/browser', '/forms', '/terminal', '/email', '/system'];
+      const gone = ['/chat', '/schedules', '/files', '/apps', '/browser', '/forms', '/terminal', '/system'];
       final p = state.uri.path;
       return gone.any((g) => p == g || p.startsWith('$g/')) ? '/dashboard' : null;
     },
@@ -59,6 +60,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(path: '/dashboard', builder: (_, _) => const DashboardScreen()),
           GoRoute(path: '/history', builder: (_, _) => const TaskHistoryScreen()),
+          GoRoute(path: '/email', builder: (_, _) => const EmailWorkspaceScreen()),
           GoRoute(path: '/habits', builder: (_, _) => const HabitsScreen()),
           GoRoute(path: '/memory', builder: (_, _) => const MemoryScreen()),
           GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),

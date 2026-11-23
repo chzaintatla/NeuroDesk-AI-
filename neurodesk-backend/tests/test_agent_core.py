@@ -64,7 +64,6 @@ SAMPLES = {
     "window.close": {"name": "Notepad"},
     "window.snap": {"name": "Chrome", "position": "left"},
     "app.type": {"name": "Calculator", "text": "10+2*5/8+2+5"},
-    "outlook.read_mail": {"day": "yesterday", "sender": "ali"},
     "app.scan": {"name": "Claude"}, "app.click": {"name": "Claude", "control": "New chat"}, "app.send_prompt": {"name": "Claude", "text": "hello"},
     "app.kill": {"name": "Notepad"},
     "cursor.open": {"path": r"F:\\Fyp"},

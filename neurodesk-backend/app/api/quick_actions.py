@@ -588,7 +588,7 @@ def _folder_zip(p):
 
 
 # ------------------------------------------------------------ email: send it, do not just open a compose window
-MAIL_VIA = ("neurodesk", "gmail", "outlook")
+MAIL_VIA = ("neurodesk", "gmail")  # Outlook is no longer offered (kept out of every list and send path)
 
 
 def _mail_fields(p):
@@ -607,30 +607,22 @@ def _mail_fields(p):
 
 def _mail_send(p):
     """gmail: opens Gmail's compose in the browser and presses Send (Ctrl+Enter) once it has loaded.
-    outlook: sends through Outlook on the PC. neurodesk: sent by the server (see run_action), not by the PC."""
+    neurodesk: sent by the server (see run_action), not by the PC."""
     to, subject, body, via = _mail_fields(p)
-    if via == "outlook":
-        script = (
-            "try { $o = New-Object -ComObject Outlook.Application } catch { throw 'Outlook is not set up on this PC. Choose Gmail or NeuroDesk mail instead.' }; "
-            f"$m = $o.CreateItem(0); $m.To = {_ps_str(to)}; $m.Subject = {_ps_str(subject)}; $m.Body = {_ps_str(body)}; $m.Send(); "
-            f"'Sent the email to ' + {_ps_str(to)} + ' from Outlook.'"
-        )
-        plan = _plan("email", "send", to, script)
-    else:  # gmail
-        url = f"https://mail.google.com/mail/?view=cm&fs=1&to={_enc(to)}&su={_enc(subject, 200)}&body={_enc(body, 2000)}"
-        script = (
-            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName Microsoft.VisualBasic; "
-            + _start(url) + "; "
-            "$w = $null; for ($i = 0; $i -lt 40 -and -not $w; $i++) { Start-Sleep -Milliseconds 500; "
-            "$w = Get-Process | Where-Object { $_.MainWindowTitle -match 'Gmail|Compose|Inbox' } | Select-Object -First 1 }; "
-            "if (-not $w) { throw 'Gmail did not open. Make sure you are signed in to Gmail in your browser.' }; "
-            "if ($w.MainWindowTitle -match 'Sign in|Google Accounts') { throw 'Gmail asks you to sign in first.' }; "
-            "Start-Sleep -Seconds 4; [Microsoft.VisualBasic.Interaction]::AppActivate($w.Id) | Out-Null; Start-Sleep -Milliseconds 600; "
-            "[System.Windows.Forms.SendKeys]::SendWait('^{ENTER}'); Start-Sleep -Seconds 3; "
-            "$after = (Get-Process -Id $w.Id -ErrorAction SilentlyContinue).MainWindowTitle; "
-            f"'Pressed Send in Gmail for the email to ' + {_ps_str(to)} + '. Check Gmail if you want to be sure it went.'"
-        )
-        plan = _plan("email", "send", to, script)
+    url = f"https://mail.google.com/mail/?view=cm&fs=1&to={_enc(to)}&su={_enc(subject, 200)}&body={_enc(body, 2000)}"
+    script = (
+        "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName Microsoft.VisualBasic; "
+        + _start(url) + "; "
+        "$w = $null; for ($i = 0; $i -lt 40 -and -not $w; $i++) { Start-Sleep -Milliseconds 500; "
+        "$w = Get-Process | Where-Object { $_.MainWindowTitle -match 'Gmail|Compose|Inbox' } | Select-Object -First 1 }; "
+        "if (-not $w) { throw 'Gmail did not open. Make sure you are signed in to Gmail in your browser.' }; "
+        "if ($w.MainWindowTitle -match 'Sign in|Google Accounts') { throw 'Gmail asks you to sign in first.' }; "
+        "Start-Sleep -Seconds 4; [Microsoft.VisualBasic.Interaction]::AppActivate($w.Id) | Out-Null; Start-Sleep -Milliseconds 600; "
+        "[System.Windows.Forms.SendKeys]::SendWait('^{ENTER}'); Start-Sleep -Seconds 3; "
+        "$after = (Get-Process -Id $w.Id -ErrorAction SilentlyContinue).MainWindowTitle; "
+        f"'Pressed Send in Gmail for the email to ' + {_ps_str(to)} + '. Check Gmail if you want to be sure it went.'"
+    )
+    plan = _plan("email", "send", to, script)
     plan["ask_first"] = True  # sending mail on the user's behalf always gets a question
     plan["via"] = via
     return f"Send an email to {to}", plan
@@ -895,7 +887,6 @@ _ACTIONS: Dict[str, tuple] = {
         {"name": "body", "label": "Message", "placeholder": "Write your message", "multiline": True},
     ], _gmail_compose),
     "mail_gmail": ("email", "Open Gmail", "mail", [], _site("https://mail.google.com", "Gmail")),
-    "mail_outlook": ("email", "Open Outlook", "markunread_mailbox", [], _site("https://outlook.live.com/mail", "Outlook")),
     # Applications (hidden from the Tools catalog: the phone's Apps screen drives these)
     "app_open": ("apps", "Open app", "apps", [{"name": "name", "label": "App name", "required": True}], _app_open),
     "app_close": ("apps", "Close app", "close", [{"name": "pid", "label": "Process id", "required": True}], _app_close),
@@ -1032,7 +1023,7 @@ async def run_action(req: RunAction, user: User = Depends(get_current_user), db:
 # Actions that, from the Tools screen, work exactly like the same request typed in the chat: they ask where to open it
 # (browser, then profile) before anything opens, and an email is shown for approval before it is sent.
 _WEB_TEXT = {
-    "web_gmail": "open gmail", "mail_gmail": "open gmail", "web_github": "open github", "web_maps": "open google maps", "mail_outlook": "open outlook",
+    "web_gmail": "open gmail", "mail_gmail": "open gmail", "web_github": "open github", "web_maps": "open google maps",
 }
 
 

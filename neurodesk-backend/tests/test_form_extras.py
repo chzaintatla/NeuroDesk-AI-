@@ -27,6 +27,7 @@ def two_page_review(chat):
     chat.pc(page1({}))
     chat.pc({"results": {k: {"ok": True, "value": v} for k, v in chat.plan()["args"]["values"].items()}})
     chat.pc(page1({"full_name": "Zain", "email": "z@example.com"}))
+    chat.say("confirm page")
     chat.pc({"clicked": "next", "url": URL})
     chat.pc(page2({}))
     chat.pc({"results": {"role": {"ok": True, "value": "Developer"}}})

@@ -250,6 +250,28 @@ def list_message_ids(db: Session, account: EmailAccount, query: str, limit: int 
             return ids[:limit], False
 
 
+def list_page(db: Session, account: EmailAccount, query: str = "", label_ids: Optional[list] = None, limit: int = 20,
+              page_token: Optional[str] = None) -> tuple:
+    """(message metadata list, next page token) for the inbox / a label / a search: one page, newest first, no bodies."""
+    token = access_token(db, account)
+    params = [("maxResults", str(max(1, min(limit, 50)))), ("includeSpamTrash", "false")]
+    if query:
+        params.append(("q", query))
+    for lid in label_ids or []:
+        params.append(("labelIds", lid))
+    if page_token:
+        params.append(("pageToken", page_token))
+    data = _call("GET", f"{_API}/messages?" + urllib.parse.urlencode(params), token=token)
+    out = []
+    for m in data.get("messages", []):
+        try:
+            out.append(get_message(db, account, m["id"], full=False))
+        except GmailError as exc:
+            if exc.code != "not_found":  # a message deleted while listing is skipped
+                raise
+    return out, data.get("nextPageToken")
+
+
 def _header(headers: list, name: str) -> str:
     for h in headers:
         if h.get("name", "").lower() == name.lower():
@@ -341,29 +363,80 @@ def messages_between(db: Session, account: EmailAccount, start_utc: datetime, en
     return {"messages": messages, "complete": complete, "query": query}
 
 
+_SYSTEM_LABELS = {"INBOX": "Inbox", "STARRED": "Starred", "IMPORTANT": "Important", "UNREAD": "Unread", "SENT": "Sent", "DRAFT": "Drafts",
+                  "SPAM": "Spam", "TRASH": "Trash", "CATEGORY_PERSONAL": "Personal", "CATEGORY_SOCIAL": "Social", "CATEGORY_PROMOTIONS": "Promotions",
+                  "CATEGORY_UPDATES": "Updates", "CATEGORY_FORUMS": "Forums"}
+
+
+def list_labels(db: Session, account: EmailAccount) -> list:
+    """[{id, name, type}] system folders first (those worth summarising), then the user's own labels, sorted by name."""
+    token = access_token(db, account)
+    data = _call("GET", f"{_API}/labels", token=token)
+    out = []
+    for lab in data.get("labels", []):
+        lid, kind = lab.get("id", ""), lab.get("type", "user")
+        if kind == "system" and lid not in _SYSTEM_LABELS:
+            continue
+        out.append({"id": lid, "name": _SYSTEM_LABELS.get(lid, lab.get("name", lid)), "type": kind})
+    return sorted(out, key=lambda x: (x["type"] != "system", x["name"].lower()))
+
+
 # ---------------------------------------------------------------- sending
+
+def _verify_sent(token: str, message_id: Optional[str]) -> bool:
+    try:
+        check = _call("GET", f"{_API}/messages/{message_id}?format=minimal", token=token)
+        return "SENT" in (check.get("labelIds") or [])
+    except GmailError:
+        return False
+
+
+def build_mime(sender: str, to: list, cc: list, bcc: list, subject: str, body: str, attachments: Optional[list] = None,
+               in_reply_to: str = "", references: str = ""):
+    """The message. `sender` is always the connected account's address. attachments: [(filename, bytes, mime_type)]."""
+    from email.mime.application import MIMEApplication
+    from email.mime.multipart import MIMEMultipart
+    from email.utils import formataddr  # noqa: F401
+    if attachments:
+        mime = MIMEMultipart("mixed")
+        mime.attach(MIMEText(body, "plain", "utf-8"))
+        for name, data, mtype in attachments:
+            part = MIMEApplication(data, _subtype=(mtype or "application/octet-stream").split("/")[-1])
+            part.add_header("Content-Disposition", "attachment", filename=name)
+            mime.attach(part)
+    else:
+        mime = MIMEText(body, "plain", "utf-8")
+    mime["To"] = ", ".join(to)
+    if cc:
+        mime["Cc"] = ", ".join(cc)
+    if bcc:
+        mime["Bcc"] = ", ".join(bcc)
+    mime["From"] = sender
+    mime["Subject"] = subject
+    if in_reply_to:
+        mime["In-Reply-To"] = in_reply_to
+        mime["References"] = (references + " " + in_reply_to).strip()
+    return mime
+
+
+def send_message(db: Session, account: EmailAccount, to: list, cc: list, bcc: list, subject: str, body: str,
+                 attachments: Optional[list] = None, thread_id: Optional[str] = None, in_reply_to: str = "", references: str = "") -> dict:
+    """Sends from `account` (From is the account's own address, never anything else) and checks Gmail has it in Sent."""
+    token = access_token(db, account)
+    mime = build_mime(account.email, to, cc, bcc, subject, body, attachments, in_reply_to, references)
+    payload = {"raw": base64.urlsafe_b64encode(mime.as_bytes()).decode()}
+    if thread_id:
+        payload["threadId"] = thread_id
+    sent = _call("POST", f"{_API}/messages/send", token=token, json_body=payload)
+    return {"id": sent.get("id"), "thread_id": sent.get("threadId"), "to": ", ".join(to), "subject": subject,
+            "verified": _verify_sent(token, sent.get("id")), "link": f"https://mail.google.com/mail/u/0/#sent/{sent.get('id')}"}
+
 
 def send_reply(db: Session, account: EmailAccount, original: dict, body: str) -> dict:
     """Replies in the original's thread (In-Reply-To / References / threadId), then checks Gmail has it in Sent."""
-    token = access_token(db, account)
     to = original.get("reply_to") or original.get("from")
     subject = original.get("subject") or ""
     if not subject.lower().startswith("re:"):
         subject = "Re: " + subject
-    mime = MIMEText(body, "plain", "utf-8")
-    mime["To"] = to
-    mime["From"] = account.email
-    mime["Subject"] = subject
-    if original.get("message_id_header"):
-        mime["In-Reply-To"] = original["message_id_header"]
-        mime["References"] = (original.get("references", "") + " " + original["message_id_header"]).strip()
-    raw = base64.urlsafe_b64encode(mime.as_bytes()).decode()
-    sent = _call("POST", f"{_API}/messages/send", token=token, json_body={"raw": raw, "threadId": original.get("thread_id")})
-    verified = False
-    try:
-        check = _call("GET", f"{_API}/messages/{sent.get('id')}?format=minimal", token=token)
-        verified = "SENT" in (check.get("labelIds") or [])
-    except GmailError:
-        verified = False
-    return {"id": sent.get("id"), "thread_id": sent.get("threadId"), "to": to, "subject": subject, "verified": verified,
-            "link": f"https://mail.google.com/mail/u/0/#sent/{sent.get('id')}"}
+    return send_message(db, account, [to], [], [], subject, body, thread_id=original.get("thread_id"),
+                        in_reply_to=original.get("message_id_header") or "", references=original.get("references", ""))

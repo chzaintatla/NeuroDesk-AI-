@@ -203,7 +203,7 @@ async def _create_schedule(db, user, device_id, conv, req, ids, tz_name, tz_off)
     f = parsed["filters"]
     s = EmailDigestSchedule(user_id=user.id)
     data = {"name": f"{sc['frequency'].capitalize()} email summary {sc['time']}", "account_ids": ids, "summary_type": parser.summary_type_of(f),
-            "filters": {k: f.get(k, "") for k in ("sender", "subject", "keyword")}, "date_strategy": period["strategy"], "custom_start": period.get("start"),
+            "filters": {k: f.get(k, "") for k in ("label", "sender", "subject", "keyword")}, "date_strategy": period["strategy"], "custom_start": period.get("start"),
             "custom_end": period.get("end"), "frequency": sc["frequency"], "run_time": sc["time"], "weekdays": sc.get("weekdays", []),
             "day_of_month": sc.get("day_of_month", 1), "tz_name": tz_name, "tz_offset_minutes": tz_off, "destination_mode": "existing",
             "destination_conversation_id": conv.id, "summary_format": "detailed", "notify": True, "is_enabled": True}

@@ -465,7 +465,13 @@ def test_multi_page_form_moves_on_after_each_page(chat, db):
     chat.pc(schema(page1, has_submit=False, has_next=True))
     assert op(chat) == "form_fill"
     chat.pc({"results": {k: {"ok": True, "value": v} for k, v in chat.plan()["args"]["values"].items()}})
+    before = len(chat.tasks())
     chat.pc(schema(filled({"full_name": "Zain", "email": "z@example.com"}, page1), has_submit=False, has_next=True))
+    # per-page review: the page is shown and nothing moves on until the user confirms it
+    assert session_of(chat).workflow_status == "WAITING_FOR_PAGE_CONFIRMATION" and len(chat.tasks()) == before
+    assert "Page 1 review" in chat.last()["content"] and "Zain" in chat.last()["content"]
+    chat.say("confirm page")
+    assert session_of(chat).workflow_status == "NAVIGATING_NEXT_PAGE"
     assert op(chat) == "form_nav" and chat.plan()["args"] == {"which": "next"}
     chat.pc({"clicked": "next", "url": URL})
     assert op(chat) == "form_schema" and chat.plan()["purpose"]["mode"] == "discover"
@@ -473,6 +479,44 @@ def test_multi_page_form_moves_on_after_each_page(chat, db):
     keys = [f.stable_key for f in db.query(FormField).filter(FormField.session_id == session_of(chat).id).order_by(FormField.position)]
     assert keys == ["full_name", "email", "role", "p2_full_name"]  # a repeated key on page 2 gets its own entry
     assert op(chat) == "form_fill" and set(chat.plan()["args"]["values"]) == {"role", "full_name"}  # only this page's fields
+
+
+def _page_one_waiting(chat):
+    page1 = [fld("full_name", "Full name", required=True), fld("email", "Email", "email", True)]
+    connect(chat)
+    chat.say(f"fill the form {URL}\nFull name: Zain\nemail z@example.com")
+    chat.pc({"url": URL, "title": "x", "tab_id": 5})
+    chat.pc(schema(page1, has_submit=False, has_next=True))
+    chat.pc({"results": {k: {"ok": True, "value": v} for k, v in chat.plan()["args"]["values"].items()}})
+    chat.pc(schema(filled({"full_name": "Zain", "email": "z@example.com"}, page1), has_submit=False, has_next=True))
+    assert session_of(chat).workflow_status == "WAITING_FOR_PAGE_CONFIRMATION"
+    return page1
+
+
+def test_editing_a_page_waiting_for_confirmation_refills_and_asks_again(chat):
+    page1 = _page_one_waiting(chat)
+    chat.say("set full name to Zain U")
+    assert op(chat) == "form_fill" and chat.plan()["args"]["values"] == {"full_name": "Zain U"}
+    chat.pc({"results": {"full_name": {"ok": True, "value": "Zain U"}}})
+    chat.pc(schema(filled({"full_name": "Zain U", "email": "z@example.com"}, page1), has_submit=False, has_next=True))
+    assert session_of(chat).workflow_status == "WAITING_FOR_PAGE_CONFIRMATION" and "Zain U" in chat.last()["content"]
+
+
+def test_cancel_while_waiting_for_page_confirmation_never_clicks_next(chat):
+    _page_one_waiting(chat)
+    chat.say("cancel the form")
+    assert session_of(chat).workflow_status == "CANCELLED"
+    assert not [t for t in chat.tasks() if json.loads(t.execution_plan)["args"].get("which") == "next"]
+
+
+def test_page_confirmation_endpoint_and_pages_listing(chat, client, auth):
+    _page_one_waiting(chat)
+    sid = session_of(chat).id
+    pages = client.get(f"/form-automation/sessions/{sid}/pages", headers=auth).json()
+    assert pages["status"] == "WAITING_FOR_PAGE_CONFIRMATION" and pages["pages"][0]["page"] == 1
+    r = client.post(f"/form-automation/sessions/{sid}/pages/confirm", headers=auth)
+    assert r.status_code == 200 and op(chat) == "form_nav"
+    assert client.post(f"/form-automation/sessions/{sid}/pages/confirm", headers=auth).status_code == 409  # one confirmation, one click
 
 
 # ---------------------------------------------------------------- security

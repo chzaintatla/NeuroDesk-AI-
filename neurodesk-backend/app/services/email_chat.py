@@ -229,13 +229,9 @@ async def handle(db: Session, user: User, device_id: Optional[int], text: str, c
     if digest is not None:
         return digest
 
-    if OUTLOOK.search(text) and SUMMARY.search(text) and device_id is not None:
-        # the desktop Outlook app (Outlook, Hotmail and work accounts added to it) is read on the PC by the agent
-        day, label_day, who = _day_of(text, tz_offset(db, user.id))
-        from app.services import app_inventory_service as apps
-        return await apps.dispatch(db, user, device_id, "outlook_mail", {"day": day, "sender": who, "limit": 40},
-                                   f"Read Outlook emails {label_day}" + (f" from {who}" if who else ""), conv.id,
-                                   {"kind": "outlook_mail", "day": day, "sender": who}, source)
+    if OUTLOOK.search(text) and SUMMARY.search(text):
+        return await _say(db, user, device_id, conv, "Outlook is not supported any more. I can summarise the Gmail accounts you connected: say "
+                          "\"summarise today's emails\" or \"summarise yesterday's unread emails\".")
 
     if SWITCH.search(text):
         browser_mail.clear(db, conv)

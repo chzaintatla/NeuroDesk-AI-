@@ -168,6 +168,7 @@ class _EmailDigestSheetState extends State<EmailDigestSheet> {
   bool _enabled = true;
   bool _saving = false;
   bool _loading = true;
+  Map<String, dynamic> _filters = {}; // sender / subject / keyword / label of an existing schedule are kept; the label can come from the summary screen
 
   @override
   void initState() {
@@ -177,6 +178,7 @@ class _EmailDigestSheetState extends State<EmailDigestSheet> {
       _name.text = widget.existing != null ? (e['name'] as String? ?? '') : '';
       _accountIds.addAll(((e['account_ids'] as List?) ?? []).map((x) => x as int));
       _type = e['summary_type'] as String? ?? 'all';
+      _filters = {...((e['filters'] as Map?)?.cast<String, dynamic>() ?? {})};
       _strategy = e['date_strategy'] as String? ?? e['strategy'] as String? ?? 'yesterday';
       if (_strategy == 'date') _strategy = 'custom';
     }
@@ -251,6 +253,7 @@ class _EmailDigestSheetState extends State<EmailDigestSheet> {
       if (_destMode == 'existing') 'destination_conversation_id': _destChat,
       'notify': _notify,
       'is_enabled': _enabled,
+      if (_filters.isNotEmpty) 'filters': _filters,
     };
     try {
       if (widget.existing == null) {
@@ -476,6 +479,8 @@ class _EmailSummaryScreenState extends State<EmailSummaryScreen> {
   bool _important = false;
   final _sender = TextEditingController();
   final _keyword = TextEditingController();
+  List<Map<String, dynamic>> _labels = [];
+  String _label = '';
   bool _loading = true;
   bool _running = false;
   String? _stage;
@@ -495,6 +500,7 @@ class _EmailSummaryScreenState extends State<EmailSummaryScreen> {
         if (usable.length == 1) _ids.add(usable.first['id'] as int);
         _loading = false;
       });
+      _loadLabels();
     }).catchError((Object e) {
       if (!mounted) return;
       setState(() {
@@ -518,7 +524,7 @@ class _EmailSummaryScreenState extends State<EmailSummaryScreen> {
         'strategy': _strategy,
         if (_strategy == 'custom' && _range != null) 'start': DateFormat('yyyy-MM-dd').format(_range!.start),
         if (_strategy == 'custom' && _range != null) 'end': DateFormat('yyyy-MM-dd').format(_range!.end),
-        'filters': {'unread': _unread, 'important': _important, 'sender': _sender.text.trim(), 'keyword': _keyword.text.trim()},
+        'filters': {'unread': _unread, 'important': _important, 'sender': _sender.text.trim(), 'keyword': _keyword.text.trim(), 'label': _label},
         'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
       };
 
@@ -581,6 +587,20 @@ class _EmailSummaryScreenState extends State<EmailSummaryScreen> {
     }
   }
 
+  /// The folders / labels of the one chosen account (several accounts: no folder filter, since labels differ per account).
+  Future<void> _loadLabels() async {
+    if (_ids.length != 1) {
+      if (mounted) setState(() { _labels = []; _label = ''; });
+      return;
+    }
+    try {
+      final r = await apiClient.get('/email/accounts/${_ids.first}/labels');
+      if (mounted) setState(() { _labels = ((r.data as Map)['labels'] as List).cast<Map<String, dynamic>>(); _label = ''; });
+    } catch (_) {
+      if (mounted) setState(() { _labels = []; _label = ''; });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return NeuroScaffold(
@@ -601,7 +621,7 @@ class _EmailSummaryScreenState extends State<EmailSummaryScreen> {
                     FilterChip(
                       label: Text('${a['email'] ?? a['display_name'] ?? 'Gmail'}${a['supports_summary'] == true ? '' : ' (chat only)'}'),
                       selected: _ids.contains(a['id']),
-                      onSelected: a['supports_summary'] == true ? (v) => setState(() => v ? _ids.add(a['id'] as int) : _ids.remove(a['id'] as int)) : null,
+                      onSelected: a['supports_summary'] == true ? (v) { setState(() => v ? _ids.add(a['id'] as int) : _ids.remove(a['id'] as int)); _loadLabels(); } : null,
                     ),
                 ]),
               const SizedBox(height: 16),
@@ -630,6 +650,19 @@ class _EmailSummaryScreenState extends State<EmailSummaryScreen> {
                 FilterChip(label: Text(tr('Important only')), selected: _important, onSelected: (v) => setState(() => _important = v)),
               ]),
               const SizedBox(height: 8),
+              if (_labels.isNotEmpty) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: _label,
+                  isExpanded: true,
+                  decoration: InputDecoration(hintText: tr('Folder / label (optional)')),
+                  items: [
+                    DropdownMenuItem(value: '', child: Text(tr('Any folder'))),
+                    for (final l in _labels) DropdownMenuItem(value: l['name'] as String, child: Text(l['name'] as String)),
+                  ],
+                  onChanged: (v) => setState(() => _label = v ?? ''),
+                ),
+                const SizedBox(height: 8),
+              ],
               TextField(controller: _sender, decoration: InputDecoration(hintText: tr('From (name or address, optional)'))),
               const SizedBox(height: 8),
               TextField(controller: _keyword, decoration: InputDecoration(hintText: tr('Keyword (optional)'))),
@@ -650,6 +683,7 @@ class _EmailSummaryScreenState extends State<EmailSummaryScreen> {
                     'account_ids': _ids.toList(),
                     'summary_type': _important ? 'important' : (_unread ? 'unread' : 'all'),
                     'date_strategy': _strategy,
+                    if (_label.isNotEmpty) 'filters': {'label': _label},
                   }),
                 ),
               ],

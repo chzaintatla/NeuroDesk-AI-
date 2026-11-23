@@ -37,10 +37,10 @@ MAX_FIX_TRIES = 2  # automatic re-reads after the site rejects a submission, the
 ALLOWED_PORTS = {None, 80, 443, 8080, 8443}
 
 STATES = ["CREATED", "URL_VALIDATION", "OPENING_FORM", "DISCOVERING_FIELDS", "MAPPING_FIELDS", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES",
-          "FILLING_FORM", "VALIDATING_FORM", "READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "SUBMITTING",
+          "FILLING_FORM", "VALIDATING_FORM", "WAITING_FOR_PAGE_CONFIRMATION", "NAVIGATING_NEXT_PAGE", "READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "SUBMITTING",
           "VERIFYING_SUBMISSION", "COMPLETED", "VALIDATION_FAILED", "SUBMISSION_FAILED", "RESULT_UNKNOWN", "BLOCKED", "CANCELLED"]
 TERMINAL = {"COMPLETED", "CANCELLED", "BLOCKED", "SUBMISSION_FAILED"}
-_EDITABLE = ["MAPPING_FIELDS", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "FILLING_FORM", "VALIDATING_FORM", "READY_FOR_REVIEW",
+_EDITABLE = ["MAPPING_FIELDS", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "FILLING_FORM", "VALIDATING_FORM", "WAITING_FOR_PAGE_CONFIRMATION", "READY_FOR_REVIEW",
              "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "VALIDATION_FAILED"]
 TRANSITIONS = {
     "CREATED": ["URL_VALIDATION", "CANCELLED"],
@@ -51,7 +51,9 @@ TRANSITIONS = {
     "WAITING_FOR_USER_INPUT": ["MAPPING_FIELDS", "WAITING_FOR_FILES", "FILLING_FORM", "CANCELLED", "BLOCKED"],
     "WAITING_FOR_FILES": ["MAPPING_FIELDS", "WAITING_FOR_USER_INPUT", "FILLING_FORM", "CANCELLED", "BLOCKED"],
     "FILLING_FORM": ["VALIDATING_FORM", "DISCOVERING_FIELDS", "WAITING_FOR_USER_INPUT", "BLOCKED", "CANCELLED", "VALIDATION_FAILED"],
-    "VALIDATING_FORM": ["READY_FOR_REVIEW", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "VALIDATION_FAILED", "BLOCKED", "CANCELLED", "FILLING_FORM", "DISCOVERING_FIELDS"],
+    "VALIDATING_FORM": ["WAITING_FOR_PAGE_CONFIRMATION", "NAVIGATING_NEXT_PAGE", "READY_FOR_REVIEW", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "VALIDATION_FAILED", "BLOCKED", "CANCELLED", "FILLING_FORM", "DISCOVERING_FIELDS"],
+    "WAITING_FOR_PAGE_CONFIRMATION": ["NAVIGATING_NEXT_PAGE", "FILLING_FORM", "VALIDATING_FORM", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "CANCELLED", "BLOCKED"],
+    "NAVIGATING_NEXT_PAGE": ["DISCOVERING_FIELDS", "VALIDATION_FAILED", "BLOCKED", "CANCELLED"],
     "READY_FOR_REVIEW": ["WAITING_FOR_APPROVAL", "FILLING_FORM", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "CANCELLED", "BLOCKED", "VALIDATING_FORM"],
     "WAITING_FOR_APPROVAL": ["SUBMITTING", "APPROVAL_INVALIDATED", "READY_FOR_REVIEW", "FILLING_FORM", "CANCELLED", "BLOCKED", "VALIDATING_FORM"],
     "APPROVAL_INVALIDATED": ["READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "FILLING_FORM", "VALIDATING_FORM", "WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "CANCELLED"],
@@ -181,7 +183,8 @@ _EVENT_FOR = {"DISCOVERING_FIELDS": "form.discovery.started", "WAITING_FOR_USER_
               "FILLING_FORM": "form.filling.started", "READY_FOR_REVIEW": "form.review.ready", "WAITING_FOR_APPROVAL": "form.approval.received",
               "APPROVAL_INVALIDATED": "form.approval.invalidated", "SUBMITTING": "form.submission.started", "COMPLETED": "form.submission.completed",
               "SUBMISSION_FAILED": "form.submission.failed", "RESULT_UNKNOWN": "form.result.unknown", "CANCELLED": "form.session.cancelled",
-              "VALIDATION_FAILED": "form.validation.completed", "OPENING_FORM": "form.session.created"}
+              "VALIDATION_FAILED": "form.validation.completed", "WAITING_FOR_PAGE_CONFIRMATION": "form.page.review_ready",
+              "NAVIGATING_NEXT_PAGE": "form.page.navigation_started", "OPENING_FORM": "form.session.created"}
 
 
 async def set_status(db: Session, s: FormSession, new: str, reason: Optional[str] = None) -> None:
@@ -943,19 +946,58 @@ async def _readback(db, user, s, data):
             await _say(db, user, s, "This page has problems to fix before moving on: " + ", ".join(p.rstrip(" *") for p in result["problems"]) + ".")
             return True
         if not walk:
-            page["moved_next"] = True
-            _set_pj(db, s, page)
-            for f in fields_of(db, s):
-                m = meta_of(f)
-                m["on_page"] = False
-                f.field_metadata_json = _j(m)
-            db.commit()
+            # per-page review: nothing moves on until the user has seen this page's answers and confirmed them
+            await _page_review(db, user, s, mism)
+            return True
         await _dispatch(db, user, s, "form_nav", {"which": "next"}, "Go to the next page of the form", "form_nav", which="next")
         return True
     if mism:
         await _say(db, user, s, "The form shows different values than I entered for: " + ", ".join(mism) + ". They are marked in the review.")
     await _review(db, user, s)
     return True
+
+
+async def _page_review(db, user, s, mism=None):
+    """Shows this page's answers and waits for the user to confirm the page before the form's Next button is pressed."""
+    await set_status(db, s, "WAITING_FOR_PAGE_CONFIRMATION")
+    cur, total = current_page(db, s), total_pages(db, s)
+    rows = []
+    for f in fields_of(db, s):
+        m = meta_of(f)
+        if not m.get("on_page") or m.get("unsupported"):
+            continue
+        rows.append({"key": f.stable_key, "label": f.label.rstrip(" *"), "display": display_value(f), "required": bool(f.required), "validation": f.validation_status})
+    lines = [f"**Page {cur} review** — {s.form_title or 'Form'} ({s.domain})", ""]
+    for r in rows:
+        lines.append(f"- **{r['label']}**{' *' if r['required'] else ''}: {r['display']}")
+    for a in attachments_of(db, s):
+        if a.upload_status not in ("failed", "rejected"):
+            lines.append(f"- 📎 **{a.field_key}**: {a.original_filename}")
+    if mism:
+        lines.append("\n⚠️ The form shows different values than I entered for: " + ", ".join(mism) + ".")
+    lines += ["", "Nothing has moved on yet and nothing is submitted. Say `set <field> to <value>` to change an answer, **`confirm page`** to continue to the next page, or `cancel the form`."]
+    await _say(db, user, s, "\n".join(lines), meta={"kind": "form_page_review", "page": cur, "total_known": total, "draft_version": s.draft_version, "fields": rows},
+               options=[f"Confirm page {cur}", "Cancel the form"])
+
+
+async def confirm_page(db: Session, user: User, s: FormSession) -> None:
+    """The user confirmed the current page: only now is the form's Next button pressed (and the answers of this page are final for that click)."""
+    if s.workflow_status != "WAITING_FOR_PAGE_CONFIRMATION":
+        raise FormError("not_waiting", "There is no page waiting for confirmation.", 409)
+    blocking = validate(db, s)["problems"]
+    if blocking:
+        raise FormError("page_invalid", "This page still has problems: " + ", ".join(p.rstrip(" *") for p in blocking) + ".", 409)
+    await set_status(db, s, "NAVIGATING_NEXT_PAGE")
+    page = _pj(s)
+    page["moved_next"] = True
+    _set_pj(db, s, page)
+    for f in fields_of(db, s):
+        m = meta_of(f)
+        m["on_page"] = False
+        f.field_metadata_json = _j(m)
+    db.commit()
+    await event(s.user_id, s, "form.page.validated", page=current_page(db, s))
+    await _dispatch(db, user, s, "form_nav", {"which": "next"}, "Go to the next page of the form", "form_nav", which="next")
 
 
 async def _page_read(db, user, s, data):
@@ -1118,7 +1160,7 @@ async def set_field(db: Session, user: User, s: FormSession, key: str, value, so
         await _say(db, user, s, f"Going back to page {pg} to change **{f.label.rstrip(' *')}**, then forward again.")
         await _dispatch(db, user, s, "form_nav", {"which": "back"}, f"Go back to page {pg}", "form_nav", which="back")
         return f
-    if s.workflow_status in ("READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "VALIDATION_FAILED"):
+    if s.workflow_status in ("READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "VALIDATION_FAILED", "WAITING_FOR_PAGE_CONFIRMATION"):
         await set_status(db, s, "FILLING_FORM") if "FILLING_FORM" in TRANSITIONS[s.workflow_status] else None
         await _fill(db, user, s) if s.workflow_status == "FILLING_FORM" else None
     elif s.workflow_status in ("WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "MAPPING_FIELDS"):
@@ -1182,7 +1224,7 @@ async def _file_checked(db, user, s, data, purpose):
 async def _after_file_known(db, user, s):
     if s.workflow_status in ("WAITING_FOR_USER_INPUT", "WAITING_FOR_FILES", "MAPPING_FIELDS"):
         await _next_step(db, user, s)
-    elif s.workflow_status in ("READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "VALIDATION_FAILED"):
+    elif s.workflow_status in ("READY_FOR_REVIEW", "WAITING_FOR_APPROVAL", "APPROVAL_INVALIDATED", "VALIDATION_FAILED", "WAITING_FOR_PAGE_CONFIRMATION"):
         await set_status(db, s, "FILLING_FORM")
         await _after_fill(db, user, s)
 
@@ -1362,6 +1404,7 @@ async def retry(db: Session, user: User, s: FormSession) -> None:
 _URL = re.compile(r"https?://[^\s<>\"']+")
 START = re.compile(r"^\s*(?:please\s+)?(?:open|fill|complete|apply|register|submit|go\s+to)\b.*\b(?:form|application|survey|registration|questionnaire)\b|^\s*fill\s+(?:in|out)\b", re.I)
 APPROVE = re.compile(r"^\s*(?:i\s+)?(?:approve|approved)(?:\s+(?:it|this|the\s+draft|and\s+submit))?\s*[.!]*$|^\s*yes[,.]?\s*(?:approve|submit)(?:\s+it)?\s*[.!]*$", re.I)
+PAGE_CONFIRM = re.compile(r"^\s*(?:yes[,.]?\s*)?(?:confirm(?:\s+page(?:\s+\d+)?)?|next(?:\s+page)?|go\s+to\s+the\s+next\s+page|continue(?:\s+to\s+the\s+next\s+page)?|looks?\s+good|ok(?:ay)?|yes)\s*[.!]*\s*$", re.I)
 CONFIRM_FINAL = re.compile(r"^\s*(?:yes[,.]?\s*)?i\s+confirm(?:\s+(?:the\s+)?(?:declaration|it|everything))?\s*[.!]*$", re.I)
 SUBMIT_NOW = re.compile(r"^\s*submit(?:\s+(?:it|the\s+form|now))?\s*[.!]*$", re.I)
 CANCEL = re.compile(r"^\s*(?:cancel|stop|abort|discard)\s+(?:the\s+)?(?:form|application|this)\b.*$|^\s*cancel\s*[.!]*$", re.I)
@@ -1673,6 +1716,9 @@ async def _chat_action(db, user, device_id, text, conv, s):
     st = s.workflow_status
     if CHECK_RESULT.match(text) and st in ("RESULT_UNKNOWN", "SUBMITTING", "VERIFYING_SUBMISSION"):
         await check_result(db, user, s)
+        return True
+    if st == "WAITING_FOR_PAGE_CONFIRMATION" and PAGE_CONFIRM.match(text):
+        await confirm_page(db, user, s)
         return True
     if RETRY.match(text) and st in ("BLOCKED",) + tuple(_EDITABLE):
         await retry(db, user, s)
