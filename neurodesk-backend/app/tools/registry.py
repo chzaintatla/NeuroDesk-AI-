@@ -345,7 +345,7 @@ def _window(code: int, verb: str):
             + _FIND_WIN
             + "if (-not $ws) { throw ($label + ' is not open.') }; "
             f"[NeuroDesk.Front]::ShowWindow($ws[0].MainWindowHandle, {code}) | Out-Null; "
-            + ("[NeuroDesk.Front]::SetForegroundWindow($ws[0].MainWindowHandle) | Out-Null; " if code != 6 else "")
+            + ("[NeuroDesk.Front]::To($ws[0].MainWindowHandle) | Out-Null; " if code != 6 else "")
             + f"'{verb} ' + $label + '.'"
         )
         return f"{verb} {label}", _plan("application", "focus" if code != 6 else "minimize", label, script)

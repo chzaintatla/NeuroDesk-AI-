@@ -162,11 +162,16 @@ def _media(label: str, key: str):
 _APP_NAME_OK = re.compile(r"[A-Za-z0-9 ._()+&'\-]{1,80}")
 
 
-# Brings a window to the front (restoring it if minimised).
+# Brings a window to the front (restoring it if minimised). This runs in a background process, which Windows only lets
+# take the front after an input event of its own: To() sends an Alt tap first.
 _FOCUS = (
     "if (-not ('NeuroDesk.Front' -as [type])) { Add-Type -Namespace NeuroDesk -Name Front -MemberDefinition "
     '\'[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); '
-    '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);\' }; '
+    '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); '
+    '[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); '
+    '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); '
+    "public static bool To(IntPtr h) { if (IsIconic(h)) ShowWindow(h, 9); keybd_event(0x12, 0, 0, UIntPtr.Zero); "
+    "keybd_event(0x12, 0, 2, UIntPtr.Zero); return SetForegroundWindow(h); }' }; "
 )
 
 # Names people say -> the name Windows knows the app by.
@@ -209,7 +214,7 @@ def _app_open(p):
         "$short = ($label -split ' ')[-1]; "
         "function Find-Win { Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like \"*$label*\" -or $_.ProcessName -ieq ($label -replace ' ', '') -or $_.MainWindowTitle -like \"* - $short\") } | Select-Object -First 1 }; "
         "$w = Find-Win; "
-        "if ($w) { [NeuroDesk.Front]::ShowWindow($w.MainWindowHandle, 9) | Out-Null; [NeuroDesk.Front]::SetForegroundWindow($w.MainWindowHandle) | Out-Null; "
+        "if ($w) { [NeuroDesk.Front]::To($w.MainWindowHandle) | Out-Null; "
         "$label + ' is already open; brought it to the front.' } else { "
         "if ($app) { Start-Process ('shell:AppsFolder\\' + $app.AppID) } else { try { Start-Process $n -ErrorAction Stop } catch { throw ('Could not find an app called ' + $n + ' on this PC.') } }; "
         "for ($i = 0; $i -lt 30 -and -not $w; $i++) { Start-Sleep -Milliseconds 500; $w = Find-Win }; "
@@ -805,7 +810,7 @@ def _screenshot_send(p):
             _FOCUS + f"$label = {_ps_str(focus)}; $short = ($label -split ' ')[-1]; "
             '$w = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like "*$label*" -or $_.MainWindowTitle -like "* - $short") } | Select-Object -First 1; '
             "if (-not $w) { throw ($label + ' is not open, so there is nothing of it to capture.') }; "
-            "[NeuroDesk.Front]::ShowWindow($w.MainWindowHandle, 9) | Out-Null; [NeuroDesk.Front]::SetForegroundWindow($w.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 700; "
+            "[NeuroDesk.Front]::To($w.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 700; "
         )
     script += (
         "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "

@@ -487,6 +487,9 @@ class WindowsAdapter(PlatformAdapter):
         return {"name": (res.get("app") or {}).get("name"), "verified": bool(res.get("verified")), "message": res.get("message")}
 
     def open_url(self, url: str) -> None:
+        from agent.services import window_front
+
+        window_front.follow({"agent_type": "browser_open"})  # or the browser opens behind the window in use
         if not webbrowser.open(url):
             raise RemoteError("launch_failed", "The PC has no browser set to open web pages.")
 

@@ -805,6 +805,18 @@ async def post_window_action(req: WindowActionRequest):
     return await run_in_threadpool(app_inventory.window_action, req.hwnd, req.pid or 0, req.action)
 
 
+class WindowFollowRequest(BaseModel):
+    plan: dict = {}
+
+
+@app.post("/window/follow")
+async def post_window_follow(req: WindowFollowRequest):
+    """Sent just before a task runs: whatever it opens is brought to the front (agent/services/window_front.py)."""
+    from agent.services import window_front
+
+    return {"ok": True, "watching": await run_in_threadpool(window_front.follow, req.plan)}
+
+
 @app.post("/window/snap")
 async def post_window_snap(req: WindowSnapRequest):
     if stop_control.is_stopped():

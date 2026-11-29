@@ -411,6 +411,8 @@ def bring_to_front(hwnd: int) -> bool:
         if u.IsIconic(h):
             u.ShowWindow(h, SW["restore"])
         fg = u.GetForegroundWindow()
+        if int(fg or 0) == int(hwnd):
+            return True  # already there: an extra Alt tap would only open its menu bar
         fg_thread = u.GetWindowThreadProcessId(fg, None) if fg else 0
         me = k.GetCurrentThreadId()
         attached = bool(fg_thread and fg_thread != me and u.AttachThreadInput(me, fg_thread, True))

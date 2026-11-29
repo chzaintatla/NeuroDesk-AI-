@@ -226,6 +226,8 @@ class AgentNotifier extends Notifier<AgentState> {
   }
 
   Future<void> _runCommand(int commandId, Map<String, dynamic> plan, String psCommand) async {
+    await _followOpenedWindows(plan);
+
     // Multi-step plans (from the AI Brain's decomposition) go through the
     // Python automation agent's /plan/execute, which runs the steps in order
     // and reconciles benign per-step failures. Single-step commands keep
@@ -508,6 +510,20 @@ class AgentNotifier extends Notifier<AgentState> {
       await _reportStatus(commandId, ok ? 'completed' : 'failed', res.statusCode == 200 ? res.body : jsonEncode({'ok': false, 'error': 'Agent error ${res.statusCode}'}));
     } catch (e) {
       await _reportStatus(commandId, 'failed', jsonEncode({'ok': false, 'code': 'agent_unavailable', 'error': 'The NeuroDesk agent on this PC is not running and could not be started. Start it from Settings → Agent.', 'detail': '$e'}));
+    }
+  }
+
+  /// Windows opens things started in the background behind the window in use, so the Python agent is told about the
+  /// task first and brings whatever it opens to the front. The task runs even if the agent cannot be asked.
+  Future<void> _followOpenedWindows(Map<String, dynamic> plan) async {
+    try {
+      await _postAgent(
+        '/window/follow',
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'plan': plan}),
+      ).timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('[Agent] Could not ask the agent to bring new windows to the front: $e');
     }
   }
 
